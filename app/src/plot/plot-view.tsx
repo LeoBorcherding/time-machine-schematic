@@ -188,7 +188,9 @@ export function PlotView({
     const m = plotModel(spec, { params, t, scales, hidden, symbolColors });
     if (colormap) m.series = m.series.map((s) => (isGrid(s) ? { ...s, colormap } : s));
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
-    if (spec.animate && ext.current?.key === key) m.extent = union(ext.current.extent, m.extent);
+    // A window that follows time (axisRange) has to move, so it never grows-only.
+    if (spec.animate && !spec.axisRange && ext.current?.key === key)
+      m.extent = union(ext.current.extent, m.extent);
     ext.current = { key, extent: m.extent };
     return m;
   }, [spec, params, t, scales, hidden, symbolColors, colormap]);

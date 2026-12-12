@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
 import type { PlotSpec } from "../contract";
-import { defaultParams, resolveSeries, type Scales } from "../data";
+import { defaultParams, resolveSeries, type Scales, withAxisRange } from "../data";
 import type { Nav } from "../engine";
 import type { UserFormula } from "../formula/spec";
 import { blankFormula, useUserFormulas } from "../formula/store";
@@ -375,8 +375,11 @@ export function PlotWorkspace({
     if (!overlay) return null;
     return overlaySpec(
       shownKeys.map((k) => {
-        const spec = (states[k] as Extract<SpecState, { status: "ready" }>).spec;
-        return { spec, series: resolveSeries(spec, { ...defaultParams(spec.params), ...ws.params[k] }) };
+        const raw = (states[k] as Extract<SpecState, { status: "ready" }>).spec;
+        const p = { ...defaultParams(raw.params), ...ws.params[k] };
+        // The combined plot is static: bake each part's param-driven ranges in.
+        const spec = withAxisRange(raw, p);
+        return { spec, series: resolveSeries(spec, p) };
       }),
     );
   }, [overlay, shownKeys, states, ws.params]);
