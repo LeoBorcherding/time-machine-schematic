@@ -132,9 +132,36 @@ export function computeExtent(
 }
 
 /** Bakes `build` at `params` (spec defaults otherwise) into a JSON-safe plot for the store and the agent. */
+const okRange = (r: unknown): r is [number, number] =>
+  Array.isArray(r) && r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[0] < r[1];
+
+/**
+ * The spec with `axisRange` evaluated at these params and time written into `axes.*.range`. A range
+ * that comes back broken (or a throw) leaves that axis as it was.
+ */
+export function withAxisRange<S extends Pick<PlotSpec, "axes" | "axisRange" | "params">>(
+  spec: S,
+  params?: Record<string, number>,
+  t = 0,
+): S {
+  if (!spec.axisRange) return spec;
+  let r: ReturnType<NonNullable<PlotSpec["axisRange"]>>;
+  try {
+    r = spec.axisRange({ ...defaultParams(spec.params), ...params }, t) ?? {};
+  } catch {
+    return spec;
+  }
+  const axes = { ...spec.axes };
+  for (const k of ["x", "y", "z"] as const) {
+    const a = axes[k];
+    if (a && okRange(r[k])) axes[k] = { ...a, range: [r[k]![0], r[k]![1]] };
+  }
+  return { ...spec, axes };
+}
+
 export function toPlotJSON(spec: PlotSpec, params?: Record<string, number>, t = 0, look?: Look): PlotJSON {
   const p = { ...defaultParams(spec.params), ...params };
-  const { build: _build, ...rest } = spec;
+  const { build: _build, axisRange: _range, ...rest } = withAxisRange(spec, p, t);
   return {
     ...rest,
     ...(look && spec.dims === 3 ? { look } : {}),

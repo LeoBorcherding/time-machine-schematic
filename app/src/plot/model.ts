@@ -1,7 +1,7 @@
 import { colorsFor } from "@/symbols/colors";
 import { GREY, type SymbolId } from "@/symbols/contract";
 import type { PlotSpec, Series } from "./contract";
-import { type AxisKey, computeExtent, type Extent, resolveSeries, type Scales } from "./data";
+import { type AxisKey, computeExtent, type Extent, resolveSeries, type Scales, withAxisRange } from "./data";
 import { axisTitle } from "./scale";
 import { seriesColors } from "./style";
 
@@ -18,7 +18,7 @@ export interface PlotModel {
 }
 
 export function plotModel(
-  spec: PlotSpec,
+  given: PlotSpec,
   opts: {
     params?: Record<string, number>;
     t?: number;
@@ -28,6 +28,8 @@ export function plotModel(
     series?: Series[];
   } = {},
 ): PlotModel {
+  // Ranges that follow params or time are evaluated here, so 2D, 3D and exports all see them.
+  const spec = withAxisRange(given, opts.params, opts.t ?? 0);
   const series = opts.series ?? resolveSeries(spec, opts.params ?? {}, opts.t ?? 0);
   const symbolColors = opts.symbolColors ?? colorsFor(spec);
   const scales: Scales = {
