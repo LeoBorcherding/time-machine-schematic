@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createContext, runInContext, Script } from "node:vm";
 import { LAB_SCRIPTS } from "@/tm/runtime";
+import { HIS_FILE, hisProgram, hisSpec } from "./his-source";
 
 const repo = join(process.cwd(), "..");
 const require = createRequire(import.meta.url);
@@ -107,12 +108,20 @@ export function nodeLab(extra: string[] = []) {
   const ctx = createContext({ console });
   for (const f of [...LAB_SCRIPTS, ...extra])
     runInContext(readFileSync(join(repo, f), "utf8"), ctx, { filename: f });
+  const his = new Map<string, unknown>();
+  const hisFn = (name: string) => {
+    if (!his.has(name))
+      his.set(name, runInContext(hisProgram(readRepoFile(HIS_FILE), ...hisSpec(name)), ctx));
+    return his.get(name);
+  };
   return <T = unknown>(name: string) =>
-    (name.startsWith("page:")
-      ? nodePage(name.slice(5))
-      : name.startsWith("data:")
-        ? readFileSync(join(repo, name.slice(5)), "utf8")
-        : runInContext(name, ctx)) as T;
+    (name.startsWith("his:")
+      ? hisFn(name.slice(4))
+      : name.startsWith("page:")
+        ? nodePage(name.slice(5))
+        : name.startsWith("data:")
+          ? readFileSync(join(repo, name.slice(5)), "utf8")
+          : runInContext(name, ctx)) as T;
 }
 
 export const readRepoFile = (path: string) => readFileSync(join(repo, path), "utf8");

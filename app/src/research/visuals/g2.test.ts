@@ -60,13 +60,6 @@ const olRead = (level: number, probe?: string) =>
       sel.value=first;orbitalLevels.draw(${level});lv.value=prev;lv.onchange();
       return out;})())`),
   ) as { facts: string[]; rate: string; ratio: string; year: string; label: string };
-/** "1 − 3.345×10⁻⁶" -> 3.345e-6 */
-const ratioValue = (text: string) => {
-  const m = /([0-9.]+)×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/.exec(text);
-  const e = [...(m?.[2] ?? "")].map((c) => "-0123456789"["⁻⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)]).join("");
-  return Number(`${m?.[1]}e${e}`);
-};
-
 describe("g2 visuals", () => {
   it("lists every GIF once, points at real defs and records the comparison", () => {
     expect(visuals.length).toBe(13);
@@ -82,6 +75,11 @@ describe("g2 visuals", () => {
         expect(v.plots.length).toBeGreaterThan(0);
         expect(v.live, v.id).toBeTruthy();
         expect(v.differences?.length, v.id).toBeGreaterThan(0);
+        for (const d of v.differences ?? []) {
+          expect(["cosmetic", "missing-feature", "value"]).toContain(d.severity);
+          // a value difference is only left when its cause is in his own material
+          if (d.severity === "value") expect(d.text, v.id).toMatch(/^His material: /);
+        }
       } else {
         expect(v.plots.length, v.id).toBe(0);
         expect(v.reason).toBeTruthy();
@@ -99,6 +97,13 @@ describe("g2 visuals", () => {
       "one-emitter-pulse-cut": [["frequency", 50e6]],
       "one-emitter-source-trace": [["frequency", 50e6]],
     });
+    // his pulse-frequency select (time_machine.html:112): 25, 50 and 100 MHz, 50 selected
+    for (const id of ["one-emitter-pulse-cut", "one-emitter-source-trace"])
+      expect(def(id).params?.[0]?.options).toEqual([
+        { value: 25e6, label: "25 MHz" },
+        { value: 50e6, label: "50 MHz" },
+        { value: 100e6, label: "100 MHz" },
+      ]);
   });
 
   for (const d of light)
@@ -119,28 +124,29 @@ describe("g2 visuals", () => {
     const f0 = at("lattice-release-scene");
     expect(xy(f0[1]).x).toEqual(T.sites.map((s: A) => s[0] * T.frames[0].spacingAU));
     expect(f0[1]?.label).toContain("Spacing between rings 1.000 AU · Since release 0.00 years");
-    expect(f0[2]?.label).toContain(
-      "Clock at the empty center 234 ns/h · Compactness (1 = black hole) 1.3e-10",
+    expect(f0[2]?.label).toBe(
+      "Clock at the empty center 234 ns/h · Compactness (1 = black hole) 1.3e-10 · Too small to show on the bar.",
     );
     expect(f0[0]?.label).toBe(
       "Holding the shape would take 1.45×10²² N on every ring. Magnets supply 6.4×10⁻¹⁷ of it.",
     );
-    // his GIF's frames: 1.06 y -> 0.949 AU, 246 ns/h; 2.13 y -> 0.783 AU, 298; 3.19 y -> 0.436 AU, 535
-    for (const [years, text, lag] of [
-      [1.06, "0.949 AU · Since release 1.06 years", "246 ns/h · Compactness (1 = black hole) 1.4e-10"],
-      [2.13, "0.783 AU · Since release 2.13 years", "298 ns/h · Compactness (1 = black hole) 1.7e-10"],
-      [3.19, "0.436 AU · Since release 3.19 years", "535 ns/h · Compactness (1 = black hole) 3.0e-10"],
+    // the GIF's frames n (0.06 s each) and what it prints on them
+    for (const [n, i, text, lag] of [
+      [20, 55, "0.949 AU · Since release 1.06 years", "246 ns/h · Compactness (1 = black hole) 1.4e-10"],
+      [40, 110, "0.783 AU · Since release 2.13 years", "298 ns/h · Compactness (1 = black hole) 1.7e-10"],
+      [55, 151, "0.552 AU · Since release 2.92 years", "423 ns/h · Compactness (1 = black hole) 2.3e-10"],
+      [65, 178, "0.297 AU · Since release 3.44 years", "785 ns/h · Compactness (1 = black hole) 4.3e-10"],
+      [79, 192, "0.041 AU · Since release 3.71 years", "5,701 ns/h · Compactness (1 = black hole) 3.0e-9"],
     ] as const) {
-      const i = T.frames.findIndex((f: { years: number }) => Math.abs(f.years - years) < 0.006);
-      const fi = at("lattice-release-scene", {}, (8 * (i + 0.5)) / T.frames.length);
+      const fi = at("lattice-release-scene", {}, 0.06 * n + 0.03);
       expect(xy(fi[1]).x).toEqual(T.sites.map((s: A) => s[0] * T.frames[i].spacingAU));
       expect(xy(fi[1]).z).toEqual(T.sites.map((s: A) => s[2] * T.frames[i].spacingAU));
       expect(fi[1]?.label).toContain(text);
       expect(fi[2]?.label).toContain(lag);
     }
-    // the last frame is his 0.041 AU at 3.71 years
-    const end = at("lattice-release-scene", {}, 8 - 1e-6);
-    expect(end[1]?.label).toContain("0.041 AU · Since release 3.71 years");
+    // the last ten GIF frames hold his final frame, then it loops
+    expect(at("lattice-release-scene", {}, 4.2)[1]?.label).toContain("0.041 AU");
+    expect(at("lattice-release-scene", {}, 4.8 + 0.01)[1]?.label).toContain("1.000 AU");
     // the wire only walks along his 24 edges
     const w = xy(f0[0]);
     const key = (x: number, y: number, z: number) => [x, y, z].map((v) => v.toFixed(6)).join(",");
@@ -156,7 +162,7 @@ describe("g2 visuals", () => {
     expect(seen.size).toBe(48);
   });
 
-  it("lattice-pull-held-still is −shapeCoefficient × site, drawn ×0.1", () => {
+  it("lattice-pull-held-still is −shapeCoefficient × site, drawn at 0.1 AU per G·M/AU²", () => {
     const T = g("latticeTest");
     const s = at("lattice-pull-held-still");
     const v = s[2];
@@ -168,16 +174,20 @@ describe("g2 visuals", () => {
       expect(v.dirs[i]).toBeCloseTo(-0.1 * T.shapeCoefficient * c, 6);
     });
     expect(xy(s[1]).x).toEqual(T.sites.map((p: A) => p[0]));
-    expect(s[0]?.label).toContain("0.041 AU in 3.71 years");
+    expect(s[0]?.label).toBe("Released, it shrinks from 1 AU to 0.041 AU in 3.71 years");
+    expect(v.label).toBe(
+      "Arrows show the pull left over on each ring, from the gravity of the other eleven.",
+    );
   });
 
   it("level-7-formation: his page's 3.01 years, 1 AU, 1,000 rings; positions are fieldLab.snapshot", () => {
     const F = g("fieldLab");
     const AU = g("levelEight").AU;
     const n7 = F.configuration(7, 0);
-    for (const t of [0, 2.5, 7.3, 11.9]) {
+    // one trip around the centre per 4.8 s GIF loop
+    for (const t of [0, 1.1, 2.9, 4.7, 4.8 + 1.1]) {
       const s = at("level-7-formation", {}, t);
-      const b = F.snapshot(n7, (t / 12) * n7.count).bodies;
+      const b = F.snapshot(n7, ((t / 4.8) % 1) * n7.count).bodies;
       expect(xy(s[1]).x[0]).toBe(b[0].p[0] / AU);
       expect(xy(s[3]).x[0]).toBe(b[1].p[0] / AU);
       expect(xy(s[3]).y[0]).toBe(b[1].p[1] / AU);
@@ -231,49 +241,67 @@ describe("g2 visuals", () => {
     expect(Math.hypot(p.x[0] ?? 0, p.y[0] ?? 0, p.z?.[0] ?? 0)).toBeCloseTo(300, 6); // 300,000 km orbit
   });
 
-  it("level-7-clocks: his page's four probe clocks; 12.0 ms/h, 39.9 s, 79.5 s, 105.5 s", () => {
+  it("level-7-clocks: his page's printed rate; the GIF's days and every readout it prints", () => {
     const F = g("fieldLab");
     const YEAR = g("levelEight").YEAR;
     expect(YEAR / F.DAY).toBe(365.25);
-    const s = at("level-7-clocks");
-    // his own readouts, read here straight from the page for each probe
-    const ids = ["core7", "exterior7", "rider7", "ringcore7"];
-    const printed = ["12.04 ms", "19.91 µs", "46.01 µs", "90.4 µs"];
-    ids.forEach((id, i) => {
-      const his = olRead(7, id);
-      expect(his.rate).toBe(`${printed[i]} per distant hour`);
-      const l = xy(s[i]);
-      expect(l.x.length).toBe(120);
-      const rate = ratioValue(his.ratio); // his printed 4-digit rate, s per s
-      for (const k of [0, 37, 80, 119]) {
-        const lag = (l.y[k] ?? 0) / ((l.x[k] ?? 0) * F.DAY);
-        expect(lag).toBeCloseTo(rate, 15);
-      }
-      if (i) expect(s[i]?.label).toBe(`${his.label}: ${his.rate}`);
-    });
-    expect(olRead(7, "core7").year).toBe("1.759 min");
-    // the numbers the GIF prints for the clock on the central mass
-    const core = xy(s[0]);
-    const rate = (core.y[0] ?? 0) / ((core.x[0] ?? 0) * F.DAY);
-    expect(rate).toBeCloseTo(3.345e-6, 15); // his 1 − 3.345×10⁻⁶
-    expect(rate * 3600e3).toBeCloseTo(12.04, 2);
-    expect(rate * 138 * F.DAY).toBeCloseTo(39.88, 2);
-    expect(rate * 275 * F.DAY).toBeCloseTo(79.48, 2);
-    expect(core.x.at(-1)).toBe(365.25);
-    expect(core.y.at(-1)).toBeCloseTo(105.56, 2); // four-digit rate; the GIF prints 105.5
-    expect(s[0]?.label).toBe(
-      "Clock on the central mass (207,000 planets' worth of mass below it): it loses 12.0 milliseconds per distant hour, or 1.76 minutes per distant year; ten years, about 17.6 minutes",
+    const his = olRead(7, "core7");
+    expect(his.rate).toBe("12.04 ms per distant hour");
+    expect(his.ratio).toBe("1 − 3.345×10⁻⁶");
+    const rate = 3.345e-6;
+    // the GIF's frames k (0.125 s each): day round(365.25 k / 69), then one distant year
+    const frame = (k: number) => at("level-7-clocks", {}, 0.125 * k + 0.06);
+    const s0 = frame(0);
+    const l = xy(s0[0]);
+    expect(l.x).toEqual([0, 365.25]);
+    for (const [k, x] of [
+      [0, 0],
+      [1, 365.25],
+    ] as const)
+      expect(l.y[k]).toBe(rate * x * F.DAY);
+    expect(s0[0]?.label).toBe(
+      "Clock on the central mass (207,000 planets' worth of mass below it): it loses 12.0 milliseconds per distant hour, or 1.76 minutes per distant year",
     );
-    // the marker at the GIF's days 138 and 275 and at the end of the year
-    const marker = (day: number) => at("level-7-clocks", {}, (8 * (day - 1)) / 364.25).at(-1);
-    expect(marker(138)?.label).toBe(
-      "day 138 on the distant clock, 12:00:00 · central-mass clock 11:59:20.12, 39.9 s behind",
+    for (const [k, day, label] of [
+      [0, 0, "Clock on the central mass 12:00:00.00 · 0.0 s behind"],
+      [1, 5, "Clock on the central mass 11:59:58.55 · 1.4 s behind"],
+      [26, 138, "Clock on the central mass 11:59:20.12 · 39.9 s behind"],
+      [2, 11, "Clock on the central mass 11:59:56.82 · 3.2 s behind"],
+      [3, 16, "Clock on the central mass 11:59:55.38 · 4.6 s behind"],
+      [25, 132, "Clock on the central mass 11:59:21.85 · 38.1 s behind"],
+      [27, 143, "Clock on the central mass 11:59:18.67 · 41.3 s behind"],
+      [50, 265, "Clock on the central mass 11:58:43.41 · 76.6 s behind"],
+      [51, 270, "Clock on the central mass 11:58:41.97 · 78.0 s behind"],
+      [52, 275, "Clock on the central mass 11:58:40.52 · 79.5 s behind"],
+      [53, 281, "Clock on the central mass 11:58:38.79 · 81.2 s behind"],
+      [54, 286, "Clock on the central mass 11:58:37.34 · 82.7 s behind"],
+      [68, 360, "Clock on the central mass 11:58:15.96 · 104.0 s behind"],
+      [69, 365, "Clock on the central mass 11:58:14.51 · 105.5 s behind"],
+    ] as const) {
+      const s = frame(k);
+      const h = s[1];
+      if (h?.kind !== "hline") throw new Error("no distant observer");
+      expect(h.y).toBe(0);
+      expect(h.label).toBe(
+        `Distant observer · At rest, far outside the formation · 12:00:00 · day ${day} on this clock`,
+      );
+      expect(xy(s[2]).x).toEqual([day]);
+      expect(xy(s[2]).y[0]).toBe(rate * day * F.DAY);
+      expect(s[2]?.label).toBe(label);
+    }
+    const year = frame(80);
+    expect(year[1]?.label).toBe(
+      "Distant observer · At rest, far outside the formation · 12:00:00 · one distant year",
     );
-    expect(marker(275)?.label).toBe(
-      "day 275 on the distant clock, 12:00:00 · central-mass clock 11:58:40.52, 79.5 s behind",
+    // like the GIF, the year frames keep the day-365 readings
+    expect(xy(year[2]).x).toEqual([365]);
+    expect(year[2]?.label).toBe(
+      "After one distant year · Clock on the central mass 11:58:14.51 · 1 min 45.5 s behind",
     );
-    expect(xy(marker(138)).y[0]).toBeCloseTo(rate * 138 * F.DAY, 9);
-    expect(at("level-7-clocks", {}, 8 - 1e-9).at(-1)?.label).toContain("11:58:14.44, 105.6 s behind");
+    expect(year[0]?.label).toBe(
+      "Clock on the central mass (207,000 planets' worth of mass below it). Ten years there would leave you about 17.6 minutes younger than everyone far away.",
+    );
+    expect(frame(104)[2]?.label).toContain("0.0 s behind"); // loops after 13.01 s
   });
 
   it("black-hole-check uses his horizon formula and his model radius", () => {
@@ -281,31 +309,64 @@ describe("g2 visuals", () => {
     const F = g("fieldLab");
     const mass =
       (F.configuration(7, 0).primaryMass / F.configuration(6, 0).m) * g("ringExperiment").latticeMassKg;
+    const rs = E.setup({ mass: mass / E.SUN, spin: 0 }).horizon / 1000;
+    for (const [t, first] of [
+      [0, true],
+      [1.7, true],
+      [1.8, false],
+      [4.6, false],
+      [4.7, true],
+    ] as const) {
+      const s = at("black-hole-check", {}, t);
+      expect(xy(s[1]).x).toEqual([rs, rs]);
+      expect(xy(s[2]).x).toEqual([rs]);
+      expect(xy(s[3]).x).toEqual([350000, 350000]);
+      expect(xy(s[4]).x).toEqual([350000]);
+      expect(xy(s[0]).x).toEqual([rs, 350000]);
+      // the GIF's two frames: the Schwarzschild marker highlighted for 1.74 s, then the model radius
+      expect((xy(s[2]) as { size?: number }).size).toBe(first ? 9 : 5);
+      expect((xy(s[4]) as { size?: number }).size).toBe(first ? 5 : 9);
+    }
     const s = at("black-hole-check");
-    expect(xy(s[1]).x[0]).toBe(E.setup({ mass: mass / E.SUN, spin: 0 }).horizon / 1000);
-    expect(xy(s[1]).x[0]).toBeCloseTo(2.3412, 3);
-    expect(xy(s[2]).x[0]).toBe(F.configuration(7, 0).primaryRadius / 1000);
-    expect(xy(s[2]).x[0]).toBe(350000);
-    expect(xy(s[0]).x).toEqual([xy(s[1]).x[0], 350000]);
-    expect((xy(s[2]).x[0] ?? 0) / (xy(s[1]).x[0] ?? 1)).toBeCloseTo(149494, -1);
+    expect(rs).toBeCloseTo(2.3412, 3);
+    expect(F.configuration(7, 0).primaryRadius / 1000).toBe(350000);
+    expect(350000 / rs).toBeCloseTo(149494, -1);
     // his page prints the same compactness: 6.69e-6 = 2.34 km / 350,000 km
-    expect(((xy(s[1]).x[0] ?? 0) / 350000).toExponential(2)).toBe("6.69e-6");
+    expect((rs / 350000).toExponential(2)).toBe("6.69e-6");
+    expect(olRead(7, "core7").facts[3]).toBe("Central mass compactness6.69e-6");
     expect(s[0]?.label).toBe(
-      "The modeled radius is about 150,000 times larger. Same mass in both comparisons: about 0.79 Suns",
+      "The modeled radius is about 150,000 times larger. Same mass in both comparisons: about 0.79 Suns. A radius comparison in the spherical model. The central body stays at its modeled size.",
     );
     expect(s[1]?.label).toBe("Schwarzschild radius 2.34 km");
-    expect(s[2]?.label).toBe("Radius in the model 350,000 km");
+    expect(s[3]?.label).toBe("Radius in the model 350,000 km");
   });
 
-  it("nested-zoom plots read latticeTest.natural, latticeInspection.scene and chamberLocal", () => {
-    const N = g("latticeTest").natural;
+  it("nested-zoom plots read fieldLab.snapshot, latticeInspection.scene and chamberLocal", () => {
     const I = g("latticeInspection");
+    const F = g("fieldLab");
+    const AU = g("levelEight").AU;
+    const n7 = F.configuration(7, 0);
     const f = at("nested-zoom-formation");
-    expect(xy(f[2]).x).toEqual(N.sites.map((s: A) => s[0] * N.radiusAU));
-    expect(xy(f[2]).y).toEqual(N.sites.map((s: A) => s[1] * N.radiusAU));
-    expect(xy(f[2]).z).toEqual(N.sites.map((s: A) => s[2] * N.radiusAU));
+    const b = F.snapshot(n7, 0).bodies;
+    const rings = b.filter((q: A) => q.type === "ring");
+    expect(xy(f[2]).x).toEqual(rings.map((q: A) => q.p[0] / AU));
+    expect(xy(f[2]).y).toEqual(rings.map((q: A) => q.p[1] / AU));
+    expect(xy(f[2]).z).toEqual(rings.map((q: A) => q.p[2] / AU));
     expect(xy(f[2]).x.length).toBe(12);
-    expect(xy(f[0]).x.length).toBe(2 * N.edges.length + 1);
+    expect(xy(f[1]).x).toEqual([b[0].p[0] / AU]);
+    // the same orbit as the explainer's Level 7: radius 1 AU / (2 sin 15°), the page's 1 AU spacing
+    const o = xy(f[0]);
+    for (const k of [0, 30, 61, 96])
+      expect(Math.hypot(o.x[k] ?? 0, o.y[k] ?? 0, o.z?.[k] ?? 0)).toBeCloseTo(
+        1 / (2 * Math.sin(Math.PI / 12)),
+        6,
+      );
+    for (const t of [0, 1.3, 3.8]) {
+      const core = F.chamberLocal(t, 5, "traveling").find((q: A) => q.type === "core");
+      const m = xy(at("nested-zoom-magnet", {}, t)[0]);
+      expect(m.x).toEqual([-core.n[0], core.n[0]]);
+      expect(m.z).toEqual([-core.n[2], core.n[2]]);
+    }
     const ring = at("nested-zoom-ring");
     const R = I.scene(["0"]);
     expect(xy(ring[2]).x).toEqual(R.bodies.slice(1).map((b: A) => b.p[0]));
@@ -339,37 +400,88 @@ describe("g2 visuals", () => {
     }
   });
 
-  it("swing-cancels equals emittedPulse lag and steadyLag; 0.9957 at ±0.13, 0.9003 at ±0.5", () => {
+  it("swing-cancels equals emittedPulse lag and steadyLag on every frame the GIF prints", () => {
     const m = g("emittedPulse").model(
       { geometry: "single", timing: "flat", frequency: 50e6, coupling: "square" },
       g("fieldLab").C,
     );
-    for (const t of [0, 1.9, 4, 6.2, 8, 8.7]) {
-      const A = 0.25 * (1 - Math.cos(Math.PI * Math.min(1, t / 8)));
-      const s = at("swing-cancels", {}, t);
+    // every frame of the GIF (duplicates merged): swing size, average clock rate, lost per hour
+    const gif: [number, number, number][] = [
+      [0.0, 1.0, 0],
+      [0.0, 1.0, 0],
+      [0.01, 1.0, 0],
+      [0.01, 1.0, 0],
+      [0.02, 0.9999, 0],
+      [0.02, 0.9999, 0],
+      [0.03, 0.9998, 1],
+      [0.04, 0.9997, 1],
+      [0.05, 0.9995, 2],
+      [0.06, 0.9992, 3],
+      [0.07, 0.9989, 4],
+      [0.08, 0.9985, 6],
+      [0.09, 0.998, 7],
+      [0.1, 0.9973, 10],
+      [0.12, 0.9966, 12],
+      [0.13, 0.9957, 15],
+      [0.14, 0.9947, 19],
+      [0.16, 0.9936, 23],
+      [0.17, 0.9923, 28],
+      [0.19, 0.9908, 33],
+      [0.2, 0.9892, 39],
+      [0.22, 0.9874, 45],
+      [0.23, 0.9855, 52],
+      [0.25, 0.9833, 60],
+      [0.27, 0.981, 68],
+      [0.28, 0.9785, 77],
+      [0.3, 0.9758, 87],
+      [0.31, 0.973, 97],
+      [0.33, 0.9699, 108],
+      [0.34, 0.9667, 120],
+      [0.36, 0.9633, 132],
+      [0.37, 0.9597, 145],
+      [0.38, 0.956, 158],
+      [0.4, 0.9521, 172],
+      [0.41, 0.9481, 187],
+      [0.42, 0.944, 202],
+      [0.43, 0.9397, 217],
+      [0.44, 0.9354, 232],
+      [0.45, 0.9311, 248],
+      [0.46, 0.9267, 264],
+      [0.47, 0.9224, 279],
+      [0.48, 0.9181, 295],
+      [0.48, 0.914, 310],
+      [0.49, 0.9101, 324],
+      [0.49, 0.9066, 336],
+      [0.5, 0.9036, 347],
+      [0.5, 0.9013, 355],
+      ...Array.from({ length: 12 }, (): [number, number, number] => [0.5, 0.9003, 359]),
+    ];
+    expect(gif.length).toBe(59);
+    gif.forEach(([A, rate, lost], i) => {
+      // merged frame i is the GIF's frame f = i + 1 (its first two frames are identical)
+      const s = at("swing-cancels", {}, i ? (i + 1) * 0.08 + 0.04 : 0.04);
+      expect(s[0]?.label).toBe(`Swing size ±${A.toFixed(2)}`);
+      expect(s[1]?.label).toBe(
+        `average · Average clock rate ${rate.toFixed(4)} s/s · Lost per hour: ${lost} s`,
+      );
+    });
+    // the curve and the average are his lag and steadyLag, slid f / 18 of a cycle
+    for (const f of [0, 13, 30, 47, 52, 59]) {
+      const u = Math.min(1, f / 48);
+      const A = 0.5 * u * u * (3 - 2 * u);
+      const s = at("swing-cancels", {}, f * 0.08 + 0.04);
       const c = xy(s[0]);
       expect(c.x.length).toBe(321);
       expect(c.x.at(-1)).toBe(4);
-      c.x.forEach((x, i) => {
-        expect(c.y[i]).toBe(1 - m.lag(A * Math.cos(2 * Math.PI * x)));
-      });
+      for (const i of [0, 17, 160, 320])
+        expect(c.y[i]).toBe(1 - m.lag(A * Math.cos(2 * Math.PI * ((c.x[i] ?? 0) - f / 18))));
       const h = s[1];
       if (h?.kind !== "hline") throw new Error("no hline");
       expect(h.y).toBe(1 - m.steadyLag(A));
-      expect(s[0]?.label).toBe(`Swing size ±${A.toFixed(2)}`);
     }
-    const full = at("swing-cancels", {}, 8);
-    expect(full[0]?.label).toBe("Swing size ±0.50");
-    expect(full[1]?.label).toBe("average · Average clock rate 0.9003 s/s · Lost per hour: 359 s");
-    expect(at("swing-cancels", {}, 0)[1]?.label).toBe(
-      "average · Average clock rate 1.0000 s/s · Lost per hour: 0 s",
-    );
-    // his GIF's second frame: ±0.13 -> 0.9957 s/s, 15 s lost per hour
-    const t13 = (8 / Math.PI) * Math.acos(1 - 0.13 / 0.25);
-    const s13 = at("swing-cancels", {}, t13);
-    expect(s13[0]?.label).toBe("Swing size ±0.13");
-    expect(s13[1]?.label).toBe("average · Average clock rate 0.9957 s/s · Lost per hour: 15 s");
-    expect(1 - m.steadyLag(0.13)).toBeCloseTo(0.9957, 4);
+    // frame 59 holds for 1.6 s, then the run starts over
+    expect(at("swing-cancels", {}, 6.3)).toEqual(at("swing-cancels", {}, 59 * 0.08 + 0.01));
+    expect(at("swing-cancels", {}, 6.33)[0]?.label).toBe("Swing size ±0.00");
   });
 
   for (const [id, pattern] of [
@@ -429,6 +541,8 @@ describe("g2 visuals", () => {
       expect(xy(s[1]).z).toEqual(f.chambers.map((c: A) => c.center[2]));
       expect(xy(s[1]).x.length).toBe(12);
       expect(xy(s[2]).x.length).toBe(72);
+      expect(s.length).toBe(4); // edges, centres, spheres, core magnets: no outer magnets in the GIF's glyph
+      expect((s[0] as { dashed?: boolean }).dashed).toBeUndefined();
       expect(xy(s[2]).z?.[0]).toBe(f.chambers[0].sources[0].off[2]);
       expect(xy(s[0]).x.length).toBe(61); // 30 icosahedron edges, each walked both ways
     }
@@ -437,28 +551,44 @@ describe("g2 visuals", () => {
     expect(s[1]?.label).toBe("7.00 m to each chamber center · About 18.6 m across");
     expect(at("hyper-time-cube-geometry", { radiusM: 4.826 })[1]?.label).toContain("4.83 m");
 
+    // one GIF loop (4.8 s) is one 5 s cycle of his frame
     for (const [t, stroke, way] of [
-      [0.5, 0.25 * Math.sin(2 * Math.PI * 0.1), "outward"],
-      [1.25, 0.25, "outward"],
-      [2, 0.25 * Math.sin(2 * Math.PI * 0.4), "inward"],
-      [3.75, -0.25, "inward"],
+      [0.48, 0.25 * Math.sin(2 * Math.PI * 0.1), "outward"],
+      [1.2, 0.25, "outward"],
+      [1.92, 0.25 * Math.sin(2 * Math.PI * 0.4), "inward"],
+      [3.6, -0.25, "inward"],
+      [4.8 + 0.48, 0.25 * Math.sin(2 * Math.PI * 0.1), "outward"],
     ] as const) {
       const e = at("hyper-time-cube-emitter", {}, t);
-      const fe = frame({ cornerStroke: 0.25 }, t);
+      const time = ((t / 4.8) % 1) * 5;
+      const fe = frame({ cornerStroke: 0.25 }, time);
       expect(fe.chambers[0].stroke).toBeCloseTo(stroke, 12);
-      expect(xy(e[2]).x).toEqual(fe.chambers.map((c: A) => c.center[0]));
-      expect(xy(e[2]).y).toEqual(fe.chambers.map((c: A) => c.center[1]));
-      expect(Math.hypot(xy(e[2]).x[0] ?? 0, xy(e[2]).y[0] ?? 0, xy(e[2]).z?.[0] ?? 0)).toBeCloseTo(
+      const centres = e[14];
+      const ghosts = e[13];
+      if (Math.abs(stroke) < 0.249) expect(centres?.label).toBe(`All 12 sliding ${way}`);
+      expect(ghosts?.label).toBe("Ghost outline marks the resting position.");
+      expect(xy(centres).x).toEqual(fe.chambers.map((c: A) => c.center[0]));
+      expect(xy(centres).y).toEqual(fe.chambers.map((c: A) => c.center[1]));
+      expect(Math.hypot(xy(centres).x[0] ?? 0, xy(centres).y[0] ?? 0, xy(centres).z?.[0] ?? 0)).toBeCloseTo(
         7 + stroke,
         9,
       );
-      expect(Math.hypot(xy(e[1]).x[0] ?? 0, xy(e[1]).y[0] ?? 0, xy(e[1]).z?.[0] ?? 0)).toBeCloseTo(7, 9);
-      expect(xy(e[3]).x[0]).toBe(fe.chambers[0].sources[0].on[0]);
-      if (Math.abs(stroke) < 0.249) expect(e[2]?.label).toContain(`All 12 sliding ${way}`);
+      expect(Math.hypot(xy(ghosts).x[0] ?? 0, xy(ghosts).y[0] ?? 0, xy(ghosts).z?.[0] ?? 0)).toBeCloseTo(
+        7,
+        9,
+      );
+      // guide line j runs ± cornerStroke along chamber j's direction
+      for (const j of [0, 5, 11]) {
+        const gl = xy(e[1 + j]);
+        const d = fe.chambers[j].direction;
+        expect(gl.x).toEqual([d[0] * 6.75, d[0] * 7.25]);
+        expect(gl.z).toEqual([d[2] * 6.75, d[2] * 7.25]);
+      }
+      expect(xy(e[15]).x[0]).toBe(fe.chambers[0].sources[0].on[0]);
+      expect(e.length).toBe(17); // no outer magnets
     }
-    expect(at("hyper-time-cube-emitter", {}, 1.25)[2]?.label).toContain("stroke +0.250 m");
-    const half = at("hyper-time-cube-emitter", { cornerStroke: 0.1 }, 1.25);
-    expect(xy(half[2]).x).toEqual(frame({ cornerStroke: 0.1 }, 1.25).chambers.map((c: A) => c.center[0]));
+    const half = at("hyper-time-cube-emitter", { cornerStroke: 0.1 }, 1.2);
+    expect(xy(half[14]).x).toEqual(frame({ cornerStroke: 0.1 }, 1.25).chambers.map((c: A) => c.center[0]));
   });
 
   it("one-emitter plots equal emittedPulse at(p).sample(t) at the GIF's 46.5, 92.9, 139.4 and 180 ns", () => {
@@ -468,9 +598,16 @@ describe("g2 visuals", () => {
     const m = model(50e6);
     expect(m.pulseWidth * 1e9).toBeCloseTo(80, 9); // four cycles at 50 MHz
     const step = 110 / 80;
-    for (const ns of [0, 46.5, 92.9, 139.4, 179.9]) {
-      const t = (8 * ns) / 180;
-      const T = ((t / 8) % 1) * 180e-9;
+    // the GIF's frames f (0.07 s each) at 180 f / 62 ns: 0, 46.5, 92.9, 139.4 and 180 ns
+    for (const [f, ns] of [
+      [0, 0],
+      [16, 46.5],
+      [32, 92.9],
+      [48, 139.4],
+      [62, 180],
+    ] as const) {
+      const t = 0.07 * f + 0.03;
+      const T = ((180 * f) / 62) * 1e-9;
       const s = at("one-emitter-pulse-cut", {}, t);
       expect(s.length).toBe(2); // the cut and the emitter, nothing else
       const h = s[0];
@@ -496,8 +633,9 @@ describe("g2 visuals", () => {
       // the trace is drawn up to this time only
       const tr = xy(at("one-emitter-source-trace", {}, t)[0]);
       const a = m.at([0.5, 0, 0]);
-      expect(tr.x.at(-1)).toBeCloseTo(ns, 9);
-      expect(Math.max(...tr.x)).toBeCloseTo(ns, 9);
+      const end = Math.min((180 * f) / 62, m.pulseWidth * 1e9);
+      expect(tr.x.at(-1)).toBeCloseTo(end, 9);
+      expect(Math.max(...tr.x)).toBeCloseTo(end, 9);
       expect(tr.x.length).toBeGreaterThanOrEqual(2);
       tr.x.forEach((v, i) => {
         expect(tr.y[i]).toBe(a.sample(v * 1e-9 + 0.5 / C));
@@ -505,22 +643,26 @@ describe("g2 visuals", () => {
       expect(at("one-emitter-source-trace", {}, t)[0]?.label).toBe(`${ns.toFixed(1)} ns after firing`);
     }
     // at 46.5 ns the pulse has reached 13.9 m and not 28 m; by 139.4 ns the centre is silent again
-    const cut = (ns: number) =>
-      at("one-emitter-pulse-cut", {}, (8 * ns) / 180)[0] as Extract<Series, { kind: "heatmap" }>;
-    expect(cut(46.5).v[40 * 81 + 44]).not.toBe(0); // 5.5 m out
-    expect(cut(46.5).v[40 * 81 + 62]).toBe(0); // 30 m out
-    expect(cut(139.4).v[40 * 81 + 44]).toBe(0);
-    expect(cut(139.4).v[40 * 81 + 62]).not.toBe(0);
-    // four cycles, then silence: nothing after 80 ns at 50 MHz, after 40 ns at 100 MHz
-    const end = xy(at("one-emitter-source-trace", {}, 8 - 1e-9)[0]);
-    expect(Math.max(...end.y.slice(end.x.findIndex((v) => v > 81)).map(Math.abs))).toBe(0);
+    const cut = (f: number) =>
+      at("one-emitter-pulse-cut", {}, 0.07 * f + 0.03)[0] as Extract<Series, { kind: "heatmap" }>;
+    expect(cut(16).v[40 * 81 + 44]).not.toBe(0); // 5.5 m out at 46.5 ns
+    expect(cut(16).v[40 * 81 + 62]).toBe(0); // 30 m out
+    expect(cut(48).v[40 * 81 + 44]).toBe(0);
+    expect(cut(48).v[40 * 81 + 62]).not.toBe(0);
+    // the last frame holds to the end of the 5.29 s loop, then it starts over
+    expect(at("one-emitter-pulse-cut", {}, 5.2)[0]?.label).toBe("ψ·r · 180.0 ns after firing");
+    expect(at("one-emitter-pulse-cut", {}, 5.3)[0]?.label).toBe("ψ·r · 0.0 ns after firing");
+    // four cycles, then silence: the trace stops at his pulseWidth, 80 ns at 50 MHz, 40 ns at 100 MHz
+    const end = xy(at("one-emitter-source-trace", {}, 5.2)[0]);
+    expect(end.x.at(-1)).toBe(m.pulseWidth * 1e9);
+    expect(end.x.at(-1)).toBeCloseTo(80, 9);
     expect(Math.max(...end.y.map(Math.abs))).toBeGreaterThan(0.5);
-    const at100 = xy(at("one-emitter-source-trace", { frequency: 100e6 }, 8 - 1e-9)[0]);
+    const at100 = xy(at("one-emitter-source-trace", { frequency: 100e6 }, 5.2)[0]);
     const a100 = model(100e6).at([0.5, 0, 0]);
     at100.x.forEach((v, i) => {
       expect(at100.y[i]).toBe(a100.sample(v * 1e-9 + 0.5 / C));
     });
-    expect(Math.max(...at100.y.slice(at100.x.findIndex((v) => v > 41)).map(Math.abs))).toBe(0);
+    expect(at100.x.at(-1)).toBeCloseTo(40, 9);
   });
 
   it.skipIf(!process.env.TM_SLOW)(

@@ -49,6 +49,11 @@ export interface PlotDef {
    * build and handed over verbatim as text by `get<string>("data:<path>")`.
    */
   data?: string[];
+  /**
+   * Private top-level functions of lab/viewer.js the factory calls, run as he wrote them (see
+   * his-source.ts): `get<Function>("his:<name>")`.
+   */
+  his?: string[];
 }
 
 export const lin = (a: number, b: number, n: number) =>

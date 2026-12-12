@@ -179,7 +179,16 @@ const drafts: Draft[] = [
     group: "chambers",
     sections: [],
     gifs: [],
-    related: ["time-chamber", "time-ring"],
+    related: ["field-interference", "time-chamber", "time-ring"],
+  },
+  {
+    id: "field-interference",
+    title: "Gravity, magnetism and their interference",
+    group: "chambers",
+    sections: [{ page: "time_machine.html", id: "notes-title" }],
+    gifs: [],
+    formulas: ["code-field-energy-split", "code-overlap-far", "code-em-source", "code-dipole"],
+    related: ["magnetic-sources", "time-chamber"],
   },
   // Orbits
   {

@@ -404,6 +404,27 @@ export const symbols: SymbolDef[] = [
     source: { file: "lab/temporal-sources.js", lines: [26, 27] },
   },
   {
+    id: "Bvec",
+    tex: "\\mathbf{B}",
+    meaning: "magnetic field of one magnet (vector)",
+    unit: "T",
+    source: { file: "lab/temporal-sources.js", lines: [6, 8] },
+  },
+  {
+    id: "uMag",
+    tex: "u",
+    meaning: "magnetic field energy density",
+    unit: "J/m³",
+    source: { file: "lab/temporal-sources.js", lines: [5, 6] },
+  },
+  {
+    id: "Uov",
+    tex: "U",
+    meaning: "interference (overlap) energy of two magnets' fields",
+    unit: "J",
+    source: { file: "lab/temporal-sources.js", lines: [9, 10] },
+  },
+  {
     id: "Eself",
     tex: "E",
     meaning: "exterior field energy of a dipole sphere",

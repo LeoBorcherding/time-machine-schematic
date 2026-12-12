@@ -57,6 +57,13 @@ function wire(segs: P3[][]): P3[] {
   return out;
 }
 
+/**
+ * Frame number of a GIF that plays `frames` frames of `dt` seconds and loops after `loop` seconds
+ * (frames past the last one hold it): the timeline of the original, read from its frame delays.
+ */
+const gifFrame = (t: number, dt: number, last: number, loop: number) =>
+  Math.min(last, Math.floor((((t % loop) + loop) % loop) / dt + 1e-9));
+
 const box = (label: string, unit: string, half: number) => ({
   x: { label: `x (${label})`, unit, range: [-half, half] as [number, number] },
   y: { label: `y (${label})`, unit, range: [-half, half] as [number, number] },
@@ -181,11 +188,7 @@ function nearest(C: P3[]) {
 function cubeParts(f: Any, which: "off" | "on"): Series[] {
   const all: Any[] = f.chambers.flatMap((c: Any) => c.sources);
   const of = (type: string) => all.filter((s) => s.type === type).map((s) => s[which] as P3);
-  return [
-    pts("six spheres per chamber", of("body"), 5),
-    pts("core magnets", of("core"), 3),
-    pts("outer magnets", of("magnet"), 2.5),
-  ];
+  return [pts("six spheres per chamber", of("body"), 5), pts("core magnets", of("core"), 3)];
 }
 
 // --- stasis-wave engine (one per reader) -----------------------------------------------------------
@@ -228,15 +231,22 @@ const single = (get: LabGetter, frequency: number) =>
       get<Any>("fieldLab").C,
     ),
   );
+/** His pulse-frequency select (time_machine.html:112): 25, 50 (selected) and 100 MHz. */
 const frequencyParam = {
   id: "frequency",
-  sym: "f",
+  sym: "f" as const,
   label: "frequency (Hz)",
   min: 25e6,
   max: 100e6,
-  step: 25e6,
   value: 50e6,
+  options: [
+    { value: 25e6, label: "25 MHz" },
+    { value: 50e6, label: "50 MHz" },
+    { value: 100e6, label: "100 MHz" },
+  ],
 };
+/** The GIF's clock: 63 frames, frame f at 180 f / 62 ns after firing, the last held to the 5.29 s loop. */
+const firingNs = (t: number) => (180 * gifFrame(t, 0.07, 62, 5.29)) / 62;
 
 export const defs: PlotDef[] = [
   // lattice-release.gif
@@ -251,10 +261,11 @@ export const defs: PlotDef[] = [
     dims: 3,
     animate: true,
     axes: box("AU", "AU", 1.05),
-    note: "His precomputed release run (193 frames, generator research-archive/temporal-field-tests/magnetic-lattice/interplanetary-3d/calculate.py), played over 8 s. Each point is one seven-planet ring with its central mass.",
+    note: "Released from rest: gravity pulls every ring toward the middle. His precomputed release run (193 frames, generator research-archive/temporal-field-tests/magnetic-lattice/interplanetary-3d/calculate.py), on the GIF's timeline: 80 frames of 0.06 s, GIF frame n showing his frame n × 192/70, the last ten holding his final frame. Each point is one seven-planet ring with its central mass.",
     series: (get, _p, t) => {
       const T = get<Any>("latticeTest");
-      const i = Math.floor(((t / 8) % 1) * T.frames.length) % T.frames.length;
+      const last = T.frames.length - 1;
+      const i = Math.min(last, Math.round((gifFrame(t, 0.06, 79, 4.8) * last) / 70));
       const f = T.frames[i];
       const P: P3[] = T.sites.map((s: P3) => s.map((v) => v * f.spacingAU));
       return [
@@ -268,7 +279,7 @@ export const defs: PlotDef[] = [
           6,
         ),
         pts(
-          `Clock at the empty center ${f.centerNsHour.toFixed(0)} ns/h · Compactness (1 = black hole) ${f.compactness.toExponential(1)}`,
+          `Clock at the empty center ${Math.round(f.centerNsHour).toLocaleString("en-US")} ns/h · Compactness (1 = black hole) ${f.compactness.toExponential(1)} · Too small to show on the bar.`,
           [[0, 0, 0]],
           3,
           { sym: "Lam" },
@@ -286,7 +297,7 @@ export const defs: PlotDef[] = [
     extraScripts: [LATTICE],
     dims: 3,
     axes: box("AU", "AU", 1.05),
-    note: "His generator (interplanetary-3d/calculate.py:149-157) checks that the gravity of the other eleven rings on each ring is −shapeCoefficient × its site vector, in units of G·M/AU². Arrows are drawn at 0.1× that length. The spinning panel of the GIF is not computed anywhere in his code or data and is not drawn.",
+    note: "His generator (interplanetary-3d/calculate.py:149-157) checks that the gravity of the other eleven rings on each ring is −shapeCoefficient × its site vector, in units of G·M/AU². Arrows are drawn at 0.1 AU per G·M/AU², a display scale (the GIF states none). The spinning panel of the GIF is not computed anywhere in his code or data and is not drawn.",
     series: (get) => {
       const T = get<Any>("latticeTest");
       const P: P3[] = T.sites;
@@ -299,7 +310,7 @@ export const defs: PlotDef[] = [
         pts("12 rings, held still", P, 6),
         {
           kind: "vectors",
-          label: `pull from the other eleven: ${T.shapeCoefficient.toFixed(3)} G·M/AU² toward the centre (drawn ×0.1)`,
+          label: "Arrows show the pull left over on each ring, from the gravity of the other eleven.",
           origins: Float32Array.from(P.flat()),
           dirs: Float32Array.from(P.flat(), (v) => -0.1 * T.shapeCoefficient * v),
         },
@@ -319,7 +330,7 @@ export const defs: PlotDef[] = [
     dims: 3,
     animate: true,
     axes: box("AU", "AU", 2.2),
-    note: "The periods, the spacing and the 1,000 are the text his Level 6 and Level 7 pages print (the model in orbital-levels.js is private). Positions are fieldLab's Level 7 layout, which has the same twelve rings on the same orbit. One trip around the centre is played in 12 s, his own compression. Positions are to scale; dot sizes are not.",
+    note: "The periods, the spacing and the 1,000 are the text his Level 6 and Level 7 pages print (the model in orbital-levels.js is private). Positions are fieldLab's Level 7 layout, which has the same twelve rings on the same orbit. One trip around the centre is played in 4.8 s, as in the GIF (80 frames of 0.06 s). Positions are to scale; dot sizes are not.",
     series: (get, _p, t) => {
       const m = level7(get);
       const AU: number = m.E.AU;
@@ -327,7 +338,7 @@ export const defs: PlotDef[] = [
       const guide = memo(get, "g2-l7-orbit", () =>
         lin(0, m.n7.count, 97).map((ph) => au(m.F.snapshot(m.n7, ph).bodies[1])),
       );
-      const bodies: Any[] = m.F.snapshot(m.n7, ((t / 12) % 1) * m.n7.count).bodies;
+      const bodies: Any[] = m.F.snapshot(m.n7, ((t / 4.8) % 1) * m.n7.count).bodies;
       const rings = bodies.filter((b) => b.type === "ring").map(au);
       // his two printed periods, as a ratio in the same unit
       const trips = (Number.parseFloat(m.period7) * m.E.YEAR) / 3600 / Number.parseFloat(m.period6);
@@ -377,37 +388,45 @@ export const defs: PlotDef[] = [
     topics: ["ring-array"],
     source: { file: "assets/sim/orbital-levels.js", lines: [162, 222] },
     calls:
-      "his page's #clockRatio and #clockRate text for each #clockProbe option at #level 7 after orbitalLevels.draw(7) (clockCompare.update({lagPerHour: 3600 × chosen.lag})); behind = that ratio × days × fieldLab.DAY",
+      "his page's #clockRatio text at #level 7, #clockProbe core7, after orbitalLevels.draw(7) (clockCompare.update({lagPerHour})): 1 − 3.345×10⁻⁶; behind = 3.345e-6 × days × fieldLab.DAY",
     pages: [OL],
     animate: true,
     axes: {
-      x: { label: "distant days", sym: "t", unit: "days" },
-      y: { label: "seconds behind the distant observer", sym: "Lam", unit: "s", scale: "log" },
+      x: { label: "distant days", sym: "t", unit: "days", range: [0, 365.25] },
+      y: { label: "seconds behind the distant observer", sym: "Lam", unit: "s" },
     },
-    note: "Each line is one clock of his Level 7 probe menu, at the constant rate his page prints for it to four digits (his clockModel(): weak field, potential plus v²/2c², computed inside his script). The GIF shows the clock on the central mass; the other three are the clocks listed beside it on the page. A year is levelEight.YEAR, 365.25 days.",
+    note: "Compare both clock readings at distant noon. The gap grows a little each day. The rate is the four-digit ratio his page prints for the Level 7 central-mass clock (1 − 3.345×10⁻⁶; his clockModel() is private to orbital-levels.js), which is the rate the GIF's own readouts use. GIF timeline: 70 frames of 0.125 s, frame k at distant day round(365.25 k / 69), then the 'one distant year' frames held for the rest of the 13 s loop; like the GIF, they show the day-365 readings.",
     series: (get, _p, t) => {
       const m = level7(get);
       const DAY: number = m.F.DAY;
       const year = m.E.YEAR / DAY;
-      const days = lin(1, year, 120);
-      const rate = (id: string) => lagFraction(m.probes.find((q) => q.id === id)?.ratio ?? "");
-      const core = rate("core7");
-      const d = 1 + ((t / 8) % 1) * (year - 1);
+      const core = lagFraction(m.probes.find((q) => q.id === "core7")?.ratio ?? "");
+      const k = gifFrame(t, 0.125, 70, 13.01);
+      const final = k >= 70;
+      // the GIF's "one distant year" frames keep the day-365 readings
+      const d = Math.round((year * Math.min(k, 69)) / 69);
       const behind = core * d * DAY;
-      const others = m.probes.filter((q) => q.id !== "core7");
+      // the year badge prints minutes and seconds, the daily readout seconds
+      const late = final
+        ? `${Math.floor(behind / 60)} min ${(behind % 60).toFixed(1)} s`
+        : `${behind.toFixed(1)} s`;
       return [
         line(
-          `Clock on the central mass (${m.planets.toLocaleString("en-US", { maximumFractionDigits: 0 })} planets' worth of mass below it): it loses ${(core * 3600e3).toFixed(1)} milliseconds per distant hour, or ${((core * m.E.YEAR) / 60).toFixed(2)} minutes per distant year; ten years, about ${((core * 10 * m.E.YEAR) / 60).toFixed(1)} minutes`,
-          days,
+          final
+            ? `Clock on the central mass (${m.planets.toLocaleString("en-US", { maximumFractionDigits: 0 })} planets' worth of mass below it). Ten years there would leave you about ${((core * 10 * m.E.YEAR) / 60).toFixed(1)} minutes younger than everyone far away.`
+            : `Clock on the central mass (${m.planets.toLocaleString("en-US", { maximumFractionDigits: 0 })} planets' worth of mass below it): it loses ${(core * 3600e3).toFixed(1)} milliseconds per distant hour, or ${((core * m.E.YEAR) / 60).toFixed(2)} minutes per distant year`,
+          [0, year],
           (x) => core * x * DAY,
           { sym: "Lam" },
         ),
-        ...others.map((q) =>
-          line(`${q.label}: ${q.rate}`, days, (x) => rate(q.id) * x * DAY, { dashed: true }),
-        ),
+        {
+          kind: "hline",
+          label: `Distant observer · At rest, far outside the formation · 12:00:00 · ${final ? "one distant year" : `day ${d} on this clock`}`,
+          y: 0,
+        },
         {
           kind: "points",
-          label: `day ${d.toFixed(0)} on the distant clock, 12:00:00 · central-mass clock ${noonMinus(behind)}, ${behind.toFixed(1)} s behind`,
+          label: `${final ? "After one distant year · " : ""}Clock on the central mass ${noonMinus(behind)} · ${late} behind`,
           x: [d],
           y: [behind],
           size: 6,
@@ -421,6 +440,7 @@ export const defs: PlotDef[] = [
     title: "Check the central mass for a horizon",
     topics: ["ring-array"],
     source: { file: "lab/level8-model.js", lines: [23, 30] },
+    animate: true,
     calls:
       "levelEight.setup({mass: M / levelEight.SUN, spin: 0}).horizon vs fieldLab.configuration(7,0).primaryRadius, M = configuration(7,0).primaryMass / configuration(6,0).m × ringExperiment.latticeMassKg",
     extraScripts: [RING_DATA],
@@ -429,34 +449,26 @@ export const defs: PlotDef[] = [
       y: { label: "", range: [-1, 1] },
     },
     note: "The Schwarzschild radius is his own horizon formula (levelEight.setup) for a non-spinning body of the central mass: 207,000 planets of his benchmark planet mass (ringExperiment.latticeMassKg, the mass the explainer's Level 7 uses). The model radius is his Level 7 primaryRadius. Same mass in both markers.",
-    series: (get) => {
+    series: (get, _p, t) => {
       const m = level7(get);
       const suns = m.primaryMass / m.E.SUN;
       const rs = m.E.setup({ mass: suns, spin: 0 }).horizon / 1000;
       const R = m.n7.primaryRadius / 1000;
+      // the GIF's two frames: Schwarzschild radius highlighted for 1.74 s, then the model radius for 2.91 s
+      const first = t % 4.65 < 1.74;
+      const stem = (label: string, r: number, on: boolean, sym: "rg" | "r"): Series[] => [
+        { kind: "line", label, x: [r, r], y: [0, on ? 0.45 : 0.3], sym },
+        { kind: "points", label: `${label} marker`, x: [r], y: [on ? 0.45 : 0.3], size: on ? 9 : 5, sym },
+      ];
       return [
         {
           kind: "line",
-          label: `The modeled radius is about ${Number((R / rs).toPrecision(2)).toLocaleString("en-US")} times larger. Same mass in both comparisons: about ${suns.toFixed(2)} Suns`,
+          label: `The modeled radius is about ${Number((R / rs).toPrecision(2)).toLocaleString("en-US")} times larger. Same mass in both comparisons: about ${suns.toFixed(2)} Suns. A radius comparison in the spherical model. The central body stays at its modeled size.`,
           x: [rs, R],
-          y: [0, 0],
+          y: [-0.3, -0.3],
         },
-        {
-          kind: "points",
-          label: `Schwarzschild radius ${rs.toFixed(2)} km`,
-          x: [rs],
-          y: [0],
-          size: 7,
-          sym: "rg",
-        },
-        {
-          kind: "points",
-          label: `Radius in the model ${R.toLocaleString("en-US")} km`,
-          x: [R],
-          y: [0],
-          size: 7,
-          sym: "r",
-        },
+        ...stem(`Schwarzschild radius ${rs.toFixed(2)} km`, rs, first, "rg"),
+        ...stem(`Radius in the model ${R.toLocaleString("en-US")} km`, R, !first, "r"),
       ];
     },
   },
@@ -465,21 +477,25 @@ export const defs: PlotDef[] = [
     id: "nested-zoom-formation",
     title: "The formation: twelve rings around one central mass",
     topics: ["ring-array"],
-    source: { file: LATTICE },
-    calls: "latticeTest.natural.sites × latticeTest.natural.radiusAU, latticeTest.natural.edges",
-    extraScripts: [LATTICE],
+    source: { file: "lab/model.js", lines: [174, 260] },
+    calls: "fieldLab.snapshot(fieldLab.configuration(7,0), phase).bodies / levelEight.AU",
     dims: 3,
     axes: box("AU", "AU", 2.2),
-    note: "His natural-orbit layout of the twelve rings; the dashed line joins neighbouring rings along the orbit. Positions to scale; dot sizes are not.",
+    note: "fieldLab's Level 7 layout of the twelve rings (the explainer's Level 7 model in orbital-levels.js is private), still at phase 0; the dashed line is the shared orbit. Positions to scale; dot sizes are not.",
     series: (get) => {
-      const N = get<Any>("latticeTest").natural;
-      const P: P3[] = N.sites.map((s: P3) => s.map((v) => v * N.radiusAU));
+      const F = get<Any>("fieldLab");
+      const AU: number = get<Any>("levelEight").AU;
+      const n7 = F.configuration(7, 0);
+      const au = (b: Any): P3 => b.p.map((v: number) => v / AU);
+      const bodies: Any[] = F.snapshot(n7, 0).bodies;
       return [
-        path("orbit", wire(N.edges.map(([a, b]: number[]) => [P[a ?? 0] as P3, P[b ?? 0] as P3])), {
-          dashed: true,
-        }),
-        pts("One central mass", [[0, 0, 0]], 9),
-        pts("Twelve rings", P, 5),
+        path(
+          "orbit",
+          lin(0, n7.count, 97).map((ph) => au(F.snapshot(n7, ph).bodies[1])),
+          { dashed: true },
+        ),
+        pts("One central mass", [au(bodies[0])], 9),
+        pts("Twelve rings", bodies.filter((b) => b.type === "ring").map(au), 5),
       ];
     },
   },
@@ -545,6 +561,25 @@ export const defs: PlotDef[] = [
       ];
     },
   },
+  // nested-zoom.gif, step 5
+  {
+    id: "nested-zoom-magnet",
+    title: "One magnet: still spinning, exactly like the first step",
+    topics: ["ring-array", "time-chamber"],
+    source: { file: "lab/model.js", lines: [58, 59] },
+    calls: "fieldLab.chamberLocal(t, 5, 'traveling') core: p, n (spin axis)",
+    dims: 3,
+    animate: true,
+    axes: box("magnet radii", "", 1.5),
+    note: "The Core Magnet of the simulator's own chamber motion, centred, with its spin axis n as it turns (one 5 s display cycle, as in the chamber step). Drawn in units of its radius r; the cylinder is drawn as its axis.",
+    series: (get, _p, t) => {
+      const core = (get<Any>("fieldLab").chamberLocal(t % 5, 5, "traveling") as Any[]).find(
+        (q) => q.type === "core",
+      );
+      const n: P3 = core.n;
+      return [path("spin axis", [n.map((v) => -v), n]), pts("One magnet", [[0, 0, 0]], 9)];
+    },
+  },
   // swing-cancels.gif
   {
     id: "swing-cancels",
@@ -558,15 +593,22 @@ export const defs: PlotDef[] = [
       x: { label: "time (cycles)", sym: "t" },
       y: { label: "clock rate", sym: "nu", unit: "s/s", range: [0, 1.5] },
     },
-    note: "The curve uses his toy square-root clock formula; the swing size A of its input grows from 0 to 0.5 over 8 s and holds for 1 s (his steadyLag stops at 0.5). This plot describes one clock formula. It says nothing about a collapse threshold.",
+    note: "The curve uses his toy square-root clock formula. The dial varies its input. This plot describes one clock formula. It says nothing about a collapse threshold. Timeline of the GIF, read from its frames: 79 frames of 0.08 s; at frame f the swing size is 0.5 × smoothstep(f / 48) and the curve has slid f / 18 of a cycle; frames 59 to 78 hold frame 59.",
     series: (get, _p, t) => {
       const m = single(get, 50e6);
-      const A = 0.25 * (1 - Math.cos(Math.PI * Math.min(1, (t % 9) / 8)));
+      const f = gifFrame(t, 0.08, 59, 6.32);
+      const u = Math.min(1, f / 48);
+      const A = 0.5 * u * u * (3 - 2 * u);
       const mean = m.steadyLag(A) as number;
       return [
-        line(`Swing size ±${A.toFixed(2)}`, lin(0, 4, 321), (x) => 1 - m.lag(A * Math.cos(2 * Math.PI * x)), {
-          sym: "nu",
-        }),
+        line(
+          `Swing size ±${A.toFixed(2)}`,
+          lin(0, 4, 321),
+          (x) => 1 - m.lag(A * Math.cos(2 * Math.PI * (x - f / 18))),
+          {
+            sym: "nu",
+          },
+        ),
         {
           kind: "hline",
           label: `average · Average clock rate ${(1 - mean).toFixed(4)} s/s · Lost per hour: ${(3600 * mean).toFixed(0)} s`,
@@ -678,7 +720,7 @@ export const defs: PlotDef[] = [
     ],
     dims: 3,
     axes: box("m", "m", 9.5),
-    note: "Twelve Time Chambers on his icosahedron directions, frozen at time 0 (stationary: true), so the spheres sit at the outer end of their stroke. The slider's low end is his study radius clockRateSweepData.radiusM. Dot sizes are not to scale.",
+    note: "Twelve Time Chambers on his icosahedron directions (each drawn with its core magnet and six spheres, as the GIF's glyph), frozen at time 0 (stationary: true), so the spheres sit at the outer end of their stroke. The slider's low end is his study radius clockRateSweepData.radiusM. Dot sizes are not to scale.",
     series: (get, p) => {
       const F = get<Any>("fieldLab");
       const f = cubeFrame(get, p.radiusM, 0, { stationary: true });
@@ -686,7 +728,7 @@ export const defs: PlotDef[] = [
       const n = nearest(C);
       const across = 2 * (f.radius + F.configuration(1, 0).envelope);
       return [
-        path(`${n.distance.toFixed(2)} m between neighboring centers`, wire(n.segs), { dashed: true }),
+        path(`${n.distance.toFixed(2)} m between neighboring centers`, wire(n.segs)),
         pts(`${f.radius.toFixed(2)} m to each chamber center · About ${across.toFixed(1)} m across`, C, 3),
         ...cubeParts(f, "off"),
       ];
@@ -713,23 +755,29 @@ export const defs: PlotDef[] = [
     dims: 3,
     animate: true,
     axes: box("m", "m", 9.5),
-    note: "All twelve chambers slide along their radial lines by cornerStroke (true size here, the GIF enlarges it) while the six spheres in each breathe, both on a 5 s display cycle standing in for 50 MHz (the 0.2 Hz reading matches his sphere cycle). His frame also pitches the whole cube slowly (±0.16 rad at 0.1 Hz). Ghost points are the same directions at the resting radius. The combined radiation of the two motions is not solved in his material.",
+    note: "All twelve chambers slide along their radial lines by cornerStroke (true size here, the GIF enlarges it) while the six spheres in each breathe, one cycle of both per 4.8 s GIF loop, standing in for 50 MHz (the 0.2 Hz reading matches his sphere cycle). His frame also pitches the whole cube slowly (±0.16 rad at 0.1 Hz). The dashed guide lines run ± cornerStroke along each chamber's direction. Ghost points are the same directions at the resting radius. The combined radiation of the two motions is not solved in his material.",
     series: (get, p, t) => {
-      const time = t % 10;
+      // one GIF loop (60 frames, 4.8 s) is one 5 s cycle of his frame; his slow pitch is back at 0 at both ends
+      const time = ((t / 4.8) % 1) * 5;
       const f = cubeFrame(get, 7, time, { cornerStroke: p.cornerStroke });
       const ahead = cubeFrame(get, 7, time + 1e-3, { cornerStroke: p.cornerStroke });
       const C: P3[] = f.chambers.map((c: Any) => c.center);
-      const rest: P3[] = f.chambers.map((c: Any) => c.direction.map((v: number) => v * f.radius));
-      const stroke: number = f.chambers[0].stroke;
-      const way = ahead.chambers[0].stroke >= stroke ? "outward" : "inward";
+      const at = (c: Any, r: number): P3 => c.direction.map((v: number) => v * r);
+      const rest: P3[] = f.chambers.map((c: Any) => at(c, f.radius));
+      const way = ahead.chambers[0].stroke >= f.chambers[0].stroke ? "outward" : "inward";
       return [
-        path("icosahedron edges between the moving centers", wire(nearest(C).segs), { dashed: true }),
-        pts("resting positions (ghost)", rest, 2),
-        pts(
-          `All 12 sliding ${way}: stroke ${stroke >= 0 ? "+" : "−"}${Math.abs(stroke).toFixed(3)} m`,
-          C,
-          3.5,
+        path("icosahedron edges between the moving centers", wire(nearest(C).segs)),
+        ...f.chambers.map((c: Any) =>
+          path(
+            "radial guide line (± cornerStroke)",
+            [at(c, f.radius - p.cornerStroke), at(c, f.radius + p.cornerStroke)],
+            {
+              dashed: true,
+            },
+          ),
         ),
+        pts("Ghost outline marks the resting position.", rest, 2),
+        pts(`All 12 sliding ${way}`, C, 3.5),
         ...cubeParts(f, "on"),
       ];
     },
@@ -745,10 +793,10 @@ export const defs: PlotDef[] = [
     params: [frequencyParam],
     animate: true,
     axes: { x: { label: "x", unit: "m" }, y: { label: "y", unit: "m" } },
-    note: "A cut through z = 0, 0 to 180 ns after firing over 8 s, as in the GIF. The colour is ψ × r: his wave value multiplied by the distance from the emitter so the 1/r falloff does not hide the outer ripples (display scaling; ψ itself is relative, his source amplitude is an arbitrary 0.45). Within 0.35 m of the emitter his at() gives no value.",
+    note: "A cut through z = 0, 0 to 180 ns after firing on the GIF's clock (63 frames of 0.07 s, 180/62 ns apart, the last held). Blue and gold mark the positive and negative parts of the wave. The colour is ψ × r: his wave value multiplied by the distance from the emitter so the 1/r falloff does not hide the outer ripples (display scaling; ψ itself is relative, his source amplitude is an arbitrary 0.45). Within 0.35 m of the emitter his at() gives no value.",
     series: (get, p, t) => {
       const m = single(get, p.frequency);
-      const T = ((t / 8) % 1) * 180e-9;
+      const T = firingNs(t) * 1e-9;
       const e: P3 = m.emitters[0].p;
       return [
         {
@@ -783,17 +831,18 @@ export const defs: PlotDef[] = [
     params: [frequencyParam],
     animate: true,
     axes: {
-      x: { label: "time after firing", sym: "t", unit: "ns", range: [0, 180] },
+      x: { label: "time after firing", sym: "t", unit: "ns", range: [0, 87] },
       y: { label: "wave ψ, 0.5 m from the emitter", sym: "psi", range: [-1, 1] },
     },
-    note: "His wave sampled 0.5 m from the point source, with the 0.5 m travel time taken off so the trace starts at firing. It is drawn up to the current time, on the same 0 to 180 ns clock as the cut.",
+    note: "His wave sampled 0.5 m from the point source, with the 0.5 m travel time taken off so the trace starts at firing (its shape is the source's four cycles; its height carries his 1/r at 0.5 m). It is drawn up to the current time, on the same clock as the cut, and stops at his pulseWidth: four cycles, then silence. The 0 to 87 ns axis is the GIF's span, measured from its pixels (the trace grows 3.27 px per ns over a 285 px axis); at 25 MHz the 160 ns pulse runs past it.",
     series: (get, p, t) => {
       const m = single(get, p.frequency);
       const C: number = get<Any>("fieldLab").C;
       const a = m.at([0.5, 0, 0]);
       const f = (ns: number) => a.sample(ns * 1e-9 + 0.5 / C) as number;
-      const now = ((t / 8) % 1) * 180;
-      const x = [...lin(0, 180, 721).filter((ns) => ns <= now), now];
+      const now = firingNs(t);
+      const end = Math.min(now, m.pulseWidth * 1e9);
+      const x = [...lin(0, 180, 721).filter((ns) => ns <= end), end];
       return [{ kind: "line", label: `${now.toFixed(1)} ns after firing`, x, y: x.map(f), sym: "psi" }];
     },
   },
@@ -809,13 +858,25 @@ export const visuals: Visual[] = [
     where: gif(359),
     shows:
       "Twelve ring symbols joined by 24 lines (a cuboctahedron) shrink toward a centre dot from 1.000 AU to 0.041 AU over 3.71 years, then hold. Side panel readouts: Spacing between rings (AU), Since release (years), Clock at the empty center (ns/h), Compactness (1 = black hole) with an empty bar and 'Too small to show on the bar'. Footer: holding force 1.45×10²² N on every ring, magnets supply 6.4×10⁻¹⁷ of it. No axes, no controls.",
-    live: "3D scene in AU: his 12 sites scaled by each frame's spacing, his 24 edges, the centre point; his 193 frames played over 8 s. The same four readouts and the footer sentence are the series labels, from the same frame.",
+    live: "3D scene in AU: his 12 sites scaled by each frame's spacing, his 24 edges, the centre point, on the GIF's timeline (80 frames of 0.06 s; GIF frame n shows his frame n × 192/70, the last ten hold his final frame). The same four readouts, 'Too small to show on the bar.' and the footer sentence are the series labels, from the same frame.",
     differences: [
-      "Each ring symbol (a small seven-planet ring with its central mass) is drawn as one dot.",
-      "The compactness bar is not drawn; its number is printed.",
-      "Axes in AU with ticks are added (the GIF has none).",
-      "The run plays in 8 s and restarts without the GIF's hold on the last frame.",
-      "The second plot, lattice-release, is a 2D curve of the same frames (spacing and clock lag against years) that the GIF does not draw.",
+      {
+        severity: "cosmetic",
+        text: "Each ring symbol (a small seven-planet ring with its central mass) is drawn as one dot.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The compactness bar is not drawn; its number and 'Too small to show on the bar.' are printed.",
+      },
+      { severity: "cosmetic", text: "Axes in AU with ticks are added (the GIF has none)." },
+      {
+        severity: "cosmetic",
+        text: "The 'Released from rest · Gravity pulls every ring toward the middle.' panel caption is in the plot's note.",
+      },
+      {
+        severity: "cosmetic",
+        text: "A second plot, lattice-release, draws the same frames as spacing and clock lag against years, a panel the GIF does not have.",
+      },
     ],
     sources: [
       "assets/sim/lattice-data.js:1 latticeTest.{sites, edges, frames, holdingForceN, magneticSupportRatio}",
@@ -831,13 +892,18 @@ export const visuals: Visual[] = [
     where: gif(368),
     shows:
       "Two panels of the same 12-ring wireframe. 'Held still': a pink arrow on every ring pointing at the middle, text 'Released, it shrinks from 1 AU to 0.041 AU in 3.71 years'. 'Spinning, spun just fast enough for the middle layer': no arrow on the four middle rings, arrows on the eight top and bottom rings pointing toward the middle plane. Footer: arrows show the pull left over on each ring, from the gravity of the other eleven. No numbers on the arrows, no axes, no controls.",
-    live: "3D scene in AU of the held-still panel: his 12 sites at 1 AU spacing, his 24 edges, and an arrow on every ring equal to −shapeCoefficient × its site vector, with the 'Released, it shrinks…' sentence from his last frame.",
+    live: "3D scene in AU of the held-still panel: his 12 sites at 1 AU spacing, his 24 edges, and an arrow on every ring equal to −shapeCoefficient × its site vector (no number printed), with the 'Released, it shrinks…' sentence from his last frame and the GIF's footer as the arrow label.",
     differences: [
-      "The 'Spinning' panel is missing: its leftover pull is computed nowhere in his code or data.",
-      "The arrow label prints his shapeCoefficient (4.112 G·M/AU²); the GIF prints no number for the pull.",
-      "Arrow length is our scale (0.1 AU per G·M/AU²); the GIF's arrow length has no stated scale.",
-      "Each ring symbol is drawn as one dot.",
-      "Axes in AU are added.",
+      {
+        severity: "missing-feature",
+        text: "The 'Spinning, spun just fast enough for the middle layer' panel is missing: its leftover pull is computed nowhere in his code or data.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Arrow length is a display scale (0.1 AU per G·M/AU²); the GIF's arrows have no stated scale either.",
+      },
+      { severity: "cosmetic", text: "Each ring symbol is drawn as one dot." },
+      { severity: "cosmetic", text: "Axes in AU are added." },
     ],
     sources: [
       "assets/sim/lattice-data.js:1 latticeTest.{sites, edges, shapeCoefficient, frames[192]}",
@@ -855,14 +921,27 @@ export const visuals: Visual[] = [
     where: gif(377),
     shows:
       "Left, 'The whole formation · A bit wider than Mars's orbit': twelve ring symbols on one dashed orbit around an orange central mass, Ring 1 circled and labelled as it goes around. Right inset, 'Inside Ring 1': seven planets on a dashed orbit around their central mass. Readouts: 'Central mass: 1,000 rings, about 0.79 Suns', 'Twelve rings, 1 AU apart', 'Ring around the center 3.01 years', 'Planets around their ring 28.3 hours', '≈932 inner orbits per trip around the center'. Footer: inner orbits slowed down, rings and planets drawn far larger than scale. No axes, no controls.",
-    live: "Two 3D scenes. Formation (AU): central mass, twelve rings on a dashed orbit, Ring 1 as a larger dot, one trip per 12 s. Ring 1 (10³ km): central mass and seven planets on a dashed orbit, one orbit per 4 s. The same five readouts are the series labels: 3.01 years, 28.3 hours, 1 AU and 1,000 are his page's own text, ≈932 is the ratio of those two periods, 0.79 Suns is his layout's 207,000 planets times his benchmark planet mass.",
+    live: "Two 3D scenes. Formation (AU): central mass, twelve rings on a dashed orbit, Ring 1 as a larger dot, one trip per 4.8 s as in the GIF. Ring 1 (10³ km): central mass and seven planets on a dashed orbit, one orbit per 4 s. The same five readouts are the series labels: 3.01 years, 28.3 hours, 1 AU and 1,000 are his page's own text, ≈932 is the ratio of those two periods, 0.79 Suns is his layout's 207,000 planets times his benchmark planet mass.",
     differences: [
-      "Positions come from fieldLab's Level 6/7 layout (same counts and orbit radii), not from the private ring() the page uses.",
-      "Ring symbols are drawn as dots; Ring 1 is a larger dot instead of a circled, labelled symbol.",
-      "The inset is a separate plot with its own axes; in the formation plot the rings do not show their inner planets turning.",
-      "Axes (AU, 10³ km) are added.",
-      "≈932 is computed from the two printed periods (3.01 years, 28.3 hours) rather than from full-precision periods; it reads the same.",
-      "The subtitle 'A bit wider than Mars's orbit' is only in the plot title; Mars's orbit is not drawn (nor is it in the GIF).",
+      {
+        severity: "cosmetic",
+        text: "Positions come from fieldLab's Level 7 layout (same twelve rings, same orbit radius, checked in the test), not from the page's private ring().",
+      },
+      {
+        severity: "cosmetic",
+        text: "Ring symbols are drawn as dots; Ring 1 is a larger dot instead of a circled, labelled symbol.",
+      },
+      { severity: "cosmetic", text: "The inset is a separate plot with its own axes." },
+      {
+        severity: "missing-feature",
+        text: "In the formation plot the rings do not show their own planets turning; only the Ring 1 plot does.",
+      },
+      { severity: "cosmetic", text: "Axes (AU, 10³ km) are added." },
+      { severity: "cosmetic", text: "The subtitle 'A bit wider than Mars's orbit' is in the plot title." },
+      {
+        severity: "value",
+        text: "His material: the GIF says only that inner orbits are slowed down, and its seven-fold symmetric frames make the inset's rate ambiguous; the Ring 1 plot plays one inner orbit per 4 s.",
+      },
     ],
     sources: [
       "research-archive/temporal-field-tests/orbital-levels/time_machine.html:242 #orbitHierarchyFacts, filled by assets/sim/orbital-levels.js:372 (byte-identical copy beside the page)",
@@ -882,27 +961,28 @@ export const visuals: Visual[] = [
     where: gif(392),
     shows:
       "Two analogue clock faces compared at distant noon each day for a year. 'Distant observer · At rest, far outside the formation' stays at 12:00:00 with 'day N on this clock'. 'Clock on the central mass · 207,000 planets' worth of mass below it' falls behind: 12:00:00.00 / 0.0 s behind at day 0, 11:59:20.12 / 39.9 s at day 138, 11:58:40.52 / 79.5 s at day 275, 11:58:14.51 / '1 min 45.5 s behind' after one distant year. Footer: 'It loses 12.0 milliseconds per distant hour, or 1.76 minutes per distant year', then 'Ten years there would leave you about 17.6 minutes younger than everyone far away.' No axes, no controls.",
-    live: "2D plot, distant days (1 to 365.25) against seconds behind the distant observer (log). Solid line: the clock on the central mass, with the 207,000 planets, 12.0 ms per hour, 1.76 minutes per year and 17.6 minutes per ten years in its label. A marker runs through the year and prints the day, the central-mass clock's reading (12:00:00 minus its lag) and the seconds behind. Dashed lines: the three other clocks of his Level 7 probe menu with his own rate text (19.91, 46.01 and 90.4 µs per distant hour).",
+    live: "2D plot, distant days (0 to 365.25) against seconds behind the distant observer, on the GIF's timeline (frame k at day round(365.25 k / 69), then 'one distant year' held, keeping the day-365 readings as the GIF does). Line: the clock on the central mass at the four-digit rate his page prints (1 − 3.345×10⁻⁶), the rate the GIF's readouts use, with the 207,000 planets, 12.0 ms per hour and 1.76 minutes per year in its label, switching to the 17.6-minutes-per-ten-years sentence after a year. Zero line: the distant observer, 12:00:00 and 'day N on this clock' / 'one distant year'. Marker: the central-mass clock time and the seconds behind ('1 min 45.5 s behind' after a year).",
     differences: [
-      "The two clock faces are drawn as one lag-against-day curve; no hands, no dials.",
-      "The distant observer's clock (always 12:00:00, zero lag) has no line; its reading is only in the marker label.",
-      "Added: three dashed lines for the exterior stationary clock, the planet clock in Ring 1 and Ring 1's central-mass clock. The GIF shows only the central-mass clock; these are the clocks listed beside it on the page (index.html:385-390).",
-      "The day axis starts at day 1 (log axis), so the GIF's first frame, day 0 with 0.0 s behind, is not drawn.",
-      "Axes are added (days, seconds on a log scale).",
-      "Precision: each rate is his page's four-digit readout (central mass 1 − 3.345×10⁻⁶), not the full-precision number inside his script. After one year (365.25 days) the live readout is 105.6 s behind and 11:58:14.44; the GIF prints 1 min 45.5 s and 11:58:14.51.",
-      "'1 min 45.5 s behind' is printed as seconds.",
-      "The 'After one distant year' badge and the shaded wedge on the dial are not drawn.",
+      {
+        severity: "cosmetic",
+        text: "The two clock faces are drawn as one lag-against-day line, a zero line for the distant observer and a marker; the readings (12:00:00, the central-mass clock time, the seconds behind, the day) are in the labels.",
+      },
+      { severity: "cosmetic", text: "Axes are added (days, seconds)." },
+      {
+        severity: "missing-feature",
+        text: "The 'After one distant year' badge is text in the marker label, and the shaded wedge on the dial is not drawn.",
+      },
     ],
     sources: [
-      "research-archive/temporal-field-tests/orbital-levels/time_machine.html:131 #clockProbe, :135 #clockRate, :138 #clockRatio, driven by assets/sim/orbital-levels.js:209 reportClock()",
+      "research-archive/temporal-field-tests/orbital-levels/time_machine.html #clockRatio at #level 7, #clockProbe core7, written by clock-compare.js:142 from the lagPerHour of assets/sim/orbital-levels.js:209 reportClock()",
       "assets/sim/orbital-levels.js:162 clockModel(), :178 clockChoices() (private; run unmodified on the page)",
-      "research-archive/temporal-field-tests/orbital-levels/clock-compare.js:124 clockCompare.update({lagPerHour})",
       "lab/model.js:174 fieldLab.configuration(7,0).primaryMass / configuration(6,0).m = 207,000",
+      "lab/level8-model.js levelEight.YEAR (365.25 days)",
     ],
     plots: ["level-7-clocks"],
     status: "live",
     reason:
-      "The clock faces are not drawn. Each lag rate is the four-digit ratio his page prints; nothing of clockModel() is retyped.",
+      "The clock faces are drawn as a line, a zero line and a marker. The lag rate is the four-digit ratio his page prints, which reproduces every readout of the GIF; nothing of clockModel() is retyped.",
   },
   {
     id: "nested-zoom.gif",
@@ -911,25 +991,45 @@ export const visuals: Visual[] = [
     where: gif(401),
     shows:
       "A five-step zoom with the breadcrumb Formation › Ring › Planet › Chamber › Magnet. 'The formation · Twelve rings around one central mass': twelve ring symbols on a dashed orbit around a central mass. 'One ring · Seven planets around their own center': seven planets on a dashed orbit around a central mass. 'One planet · 390 sampled sites in two layers': dots in two colours. 'One chamber · Six heavy spheres and four magnets': six spheres, a core magnet, three small magnets on thin guide circles, moving. 'One magnet · Still spinning, exactly like the first step': one cylinder with its axis. Footer: sizes not to scale between steps; the chamber parts use the simulator's own motion. No numbers besides 390, no axes, no controls.",
-    live: "Four 3D scenes, one per step: the twelve rings of his natural-orbit layout with the central mass (AU); his inspection scene of one ring, seven planets and the center on a dashed orbit (ring radii); his 390 sampled sites as two series, inner and outer layer (planet radii); his chamber motion, six spheres, core magnet and three outer magnets (m, 5 s cycle).",
+    live: "Five 3D scenes, one per step: fieldLab's Level 7 layout of the twelve rings with the central mass on a dashed orbit (AU); his inspection scene of one ring, seven planets and the center on a dashed orbit (ring radii); his 390 sampled sites as two series, inner and outer layer (planet radii); his chamber motion, six spheres, core magnet and three outer magnets (m, 5 s cycle); the Core Magnet alone with its spin axis turning (magnet radii).",
     differences: [
-      "One plot per step instead of a camera zoom with a breadcrumb.",
-      "The fifth step (one magnet) has no plot.",
-      "Formation step: positions are latticeTest.natural (his 136:1 natural-orbit run of the same twelve-ring layout), not the page's private Level 7 model; ring symbols are dots; the dashed orbit is the twelve straight neighbour links, not a circle.",
-      "Chamber step: the thin guide circles of the three outer magnets are not drawn.",
-      "Planets, spheres and magnets are dots, not shaded spheres or cylinders.",
-      "Axes are added, each in that step's own unit.",
-      "The ring and planet steps are still; the GIF's camera moves through them.",
+      {
+        severity: "missing-feature",
+        text: "The camera zoom from step to step and the breadcrumb Formation › Ring › Planet › Chamber › Magnet are missing; each step is its own plot.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Formation step: positions are fieldLab's Level 7 layout (same counts and orbit), not the page's private model; ring symbols are dots.",
+      },
+      {
+        severity: "missing-feature",
+        text: "Chamber step: the thin guide circles of the three outer magnets are not drawn.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Planets, spheres and magnets are dots; the magnet step draws the cylinder as its spin axis.",
+      },
+      { severity: "cosmetic", text: "Axes are added, each in that step's own unit." },
+      {
+        severity: "cosmetic",
+        text: "The ring and planet steps are still; the GIF's camera moves through them.",
+      },
     ],
     sources: [
-      "assets/sim/lattice-data.js:1 latticeTest.natural.{sites, edges, radiusAU}",
+      "lab/model.js:174 fieldLab.configuration(7,0), lab/model.js:239 fieldLab.snapshot (formation positions)",
       "assets/sim/inspection.js:33 latticeInspection.scene(path)",
       "assets/sim/inspection-data.js:1 inspectionData (390 sampled sites)",
-      "lab/model.js:43 fieldLab.chamberLocal (the simulator's own chamber motion)",
+      "lab/model.js:43 fieldLab.chamberLocal (the simulator's own chamber motion and the Core Magnet's spin axis)",
     ],
-    plots: ["nested-zoom-formation", "nested-zoom-ring", "nested-zoom-planet", "nested-zoom-chamber"],
+    plots: [
+      "nested-zoom-formation",
+      "nested-zoom-ring",
+      "nested-zoom-planet",
+      "nested-zoom-chamber",
+      "nested-zoom-magnet",
+    ],
     status: "live",
-    reason: "One plot per zoom step instead of a camera zoom. The last step (one magnet) has no plot.",
+    reason: "One plot per zoom step instead of a camera zoom.",
   },
   {
     id: "black-hole-check.gif",
@@ -938,23 +1038,26 @@ export const visuals: Visual[] = [
     where: gif(410),
     shows:
       "A log ruler from 1 km to 10^6 km with two markers that take turns being highlighted: 'Schwarzschild radius 2.33 km' and 'Radius in the model 350,000 km', a line between them and 'The modeled radius is about 150,000 times larger.' Subtitle 'Same mass in both comparisons: about 0.79 Suns'. Footer: a radius comparison in the spherical model. No controls.",
-    live: "2D plot with the same log radius axis, 1 km to 10^6 km: a point at his horizon radius for the same mass, a point at his Level 7 primaryRadius, a line between them, and the same three readouts as labels.",
+    live: "2D plot with the same log radius axis, 1 km to 10^6 km: a stem at his horizon radius for the same mass and a stem at his Level 7 primaryRadius, highlighted in turn on the GIF's two-frame timeline (1.74 s, 2.91 s), a line between them, and the same three readouts and the footer as labels.",
     differences: [
-      "The Schwarzschild radius reads 2.34 km; the GIF prints 2.33 km (it appears to use the rounded 0.79 Suns).",
-      "It is computed with his levelEight.setup horizon formula, not the page's private compactness().",
-      "The markers do not take turns being highlighted (the plot is still).",
-      "A dummy vertical axis (−1 to 1) is added; the ruler's stems are drawn as points on the line.",
-      "The footer sentence is not printed.",
+      {
+        severity: "value",
+        text: "His material: the GIF prints 2.33 km; his horizon formula (levelEight.setup) gives 2.34 km for this mass, as does his page's own 'Central mass compactness' × 350,000 km. The GIF appears to use the rounded 0.79 Suns.",
+      },
+      {
+        severity: "cosmetic",
+        text: "A dummy vertical axis is added; the ruler's ticks are the plot's log axis.",
+      },
     ],
     sources: [
       "lab/level8-model.js:23 levelEight.setup({mass, spin: 0}).horizon",
       "lab/model.js:174 fieldLab.configuration(7,0).primaryRadius, primaryMass / configuration(6,0).m, with ringExperiment.latticeMassKg",
-      "assets/sim/orbital-levels.js:55 compactness() (private; same quantity)",
+      "assets/sim/orbital-levels.js:55 compactness() (private; his page prints it as 'Central mass compactness', the same 2.34 km over 350,000 km)",
     ],
     plots: ["black-hole-check"],
     status: "live",
     reason:
-      "His code gives 2.34 km where the GIF prints 2.33 km (the GIF appears to use the rounded 0.79 Suns); the live value is shown.",
+      "His code gives 2.34 km where the GIF prints 2.33 km (the GIF appears to use the rounded 0.79 Suns); the value his code gives is shown.",
   },
   {
     id: "swing-cancels.gif",
@@ -962,14 +1065,14 @@ export const visuals: Visual[] = [
     title: "How a swing can change the average",
     where: gif(433),
     shows:
-      "Four cycles of a clock-rate curve around a '1 s/s' line while its swing size grows once from ±0.00 to ±0.50; a horizontal 'average' line sinks. Readouts: Swing size, Average clock rate (1.0000 → 0.9957 at ±0.13 → 0.9036 at the last frame), Lost per hour (0 → 15 → 347 s). Notes: 'The curve uses a toy square-root clock formula. The dial varies its input.' and 'This plot describes one clock formula. It says nothing about a collapse threshold.' The curve also drifts sideways as it grows. No numbered axes, no controls.",
-    live: "2D plot, time in cycles (0 to 4) against clock rate (0 to 1.5 s/s): his 1 − lag(A cos θ) curve, his 1 − steadyLag(A) as the average line, the 1 s/s line; A grows from 0 to 0.5 over 8 s with the same ease and holds 1 s. Swing size, average clock rate and lost per hour are the labels.",
+      "Four cycles of a clock-rate curve around a '1 s/s' line while its swing size grows once from ±0.00 to ±0.50 and the curve slides sideways; a horizontal 'average' line sinks. Readouts: Swing size, Average clock rate (1.0000 → 0.9957 at ±0.13 → 0.9003 at ±0.50), Lost per hour (0 → 15 → 359 s). Notes: 'The curve uses a toy square-root clock formula. The dial varies its input.' and 'This plot describes one clock formula. It says nothing about a collapse threshold.' 79 frames of 0.08 s, the last held 1.6 s. No numbered axes, no controls.",
+    live: "2D plot, time in cycles (0 to 4) against clock rate (0 to 1.5 s/s): his 1 − lag(A cos θ) curve, his 1 − steadyLag(A) as the average line, the 1 s/s line, on the GIF's timeline read from its frames: A = 0.5 × smoothstep(f/48) and a slide of f/18 cycle at frame f (0.08 s each), frame 59 held to the 6.32 s loop. Swing size, average clock rate and lost per hour are the labels; every frame's printed numbers match the GIF's.",
     differences: [
-      "The curve keeps a fixed phase; the GIF's curve also drifts sideways.",
-      "At full swing the live plot reaches exactly ±0.50 and reads 0.9003 s/s, 359 s lost per hour; the GIF's last frame stops just short (about ±0.497 shown as ±0.50) and prints 0.9036 s/s, 347 s.",
-      "Numbered axes are added (cycles, s/s).",
-      "The run takes 8 s plus a 1 s hold instead of the GIF's 6.3 s.",
-      "The red note about the toy formula is in the plot's note, not on the plot.",
+      { severity: "cosmetic", text: "Numbered axes are added (cycles, s/s)." },
+      {
+        severity: "cosmetic",
+        text: "The red note about the toy formula is in the plot's note, not on the plot.",
+      },
     ],
     sources: ["lab/emitted-pulse.js:114 steadyLag(A)", "lab/emitted-pulse.js:121 lag(psi)"],
     plots: ["swing-cancels"],
@@ -984,11 +1087,20 @@ export const visuals: Visual[] = [
       "A schematic pipeline: 'Power in' box, a 'rate 1' pipe, a 'Stored wave energy' tank, a 'rate 2 gravity' pipe with a padlock, and 'The clock · schematic rate'. The rate-1 pipe widens through three stages, ×1 Bare Temporal Crystal, ×38 Temporal Mantle, ×12,500 Temporal Reflectors, while the tank fills and the clock hands turn. Footer: 'The multipliers compare ideal compact wave models at the same input power.' No axes, no controls.",
     live: "2D plot, one point per model (0 Bare Temporal Crystal, 1 Temporal Mantle, 2 Temporal Reflectors) against clock lag per watt as a multiple of the bare crystal (log): ×1, ×38.5 and ×12,564 from three solves of his analyze(), always all three.",
     differences: [
-      "Only the three rate-1 multipliers are drawn; the power box, pipes, tank level, padlock, 'rate 2 gravity' and the clock are schematic with no source and are missing.",
-      "The multipliers are unrounded: ×38.5 and ×12,564 where the GIF prints ×38 and ×12,500.",
-      "The three stages are shown together as points on a log axis instead of one after another as a widening pipe.",
-      "Axes are added.",
-      "The plot is drawn on click after about 50 s of solving, and does not animate.",
+      {
+        severity: "missing-feature",
+        text: "Only the three rate-1 multipliers are drawn; the power box, pipes, tank level, padlock, 'rate 2 gravity' and the clock are schematic with no source and are missing.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The three stages are shown together as points on a log axis instead of one after another as a widening pipe.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF prints ×38 and ×12,500 (his toolkit card, lab/toolkit.js:84, also says 12,500×, and ≈40× for the mantle); his analyze() gives ×38.5 and ×12,564, which no single rounding turns into both printed numbers.",
+      },
+      { severity: "cosmetic", text: "Axes are added." },
+      { severity: "cosmetic", text: "The plot is drawn on click after about 50 s of solving." },
     ],
     sources: [
       "lab/stasis-wave.js:309 analyze(crystal, {radial, radius}).lagPerW",
@@ -1022,12 +1134,27 @@ export const visuals: Visual[] = [
       "Two flat sketches of one Time Chamber (core, six spheres on spring-like spokes, three small magnets). Left, 'Staggered by a third of a cycle': the three pairs move out of step, 'First symmetric harmonic cancels'. Right, 'All three pairs breathe in step': all six move together and concentric rings pulse outward, 'First symmetric harmonic adds'. Footer: '50 MHz, ±0.25 m at 1.75 m, peak 0.26c. Rings illustrate the assumed outgoing mode.' No axes, no controls.",
     live: "Two 3D scenes in metres, one per panel, from his chamberLocal at s = 5: 'traveling' (staggered) and 'sync' (in step). Each draws the six spheres on dashed spokes, the core magnet and the three outer magnets, one breath per 5 s, with '±0.25 m at 1.75 m' in the sphere label taken from the motion itself.",
     differences: [
-      "The chamber is drawn in 3D and also turns as a whole, as his function moves it; the GIF's sketch is flat and does not turn.",
-      "The outgoing rings of the in-step panel are not drawn (the GIF says they illustrate an assumed mode).",
-      "'50 MHz' and 'peak 0.26c' are not printed: they are text in his toolkit, not outputs of chamberLocal.",
-      "'First symmetric harmonic cancels / adds' is in each plot's title as his caption; it is not computed.",
-      "Spokes are straight dashed lines, not springs; spheres and magnets are dots.",
-      "The two panels are two plots, each with added axes in metres.",
+      {
+        severity: "cosmetic",
+        text: "The chamber is drawn in 3D and also turns as a whole, as his function moves it; the GIF's sketch is flat and does not turn.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The outgoing rings of the in-step panel are not drawn (the GIF says they illustrate an assumed mode).",
+      },
+      {
+        severity: "missing-feature",
+        text: "'50 MHz' and 'peak 0.26c' are not printed: they are text in his toolkit card (lab/toolkit.js:25), not outputs of chamberLocal.",
+      },
+      {
+        severity: "cosmetic",
+        text: "'First symmetric harmonic cancels / adds' is in each plot's title as his caption.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Spokes are straight dashed lines, not springs; spheres and magnets are dots.",
+      },
+      { severity: "cosmetic", text: "The two panels are two plots, each with added axes in metres." },
     ],
     sources: ["lab/model.js:37 radialPhases", "lab/model.js:43 fieldLab.chamberLocal(t, s, pattern)"],
     plots: ["base-chamber-staggered", "base-chamber-in-step"],
@@ -1042,13 +1169,17 @@ export const visuals: Visual[] = [
     where: gif(485),
     shows:
       "The camera turns around an icosahedron wireframe (30 edges) with a small chamber glyph, a core and six dots, on each of the 12 corners. Readouts: 'Assembled geometry', '7.00 m to each chamber center', '7.36 m between neighboring centers', 'About 18.6 m across'. Footer: the camera turns; the chambers and their internal parts stay fixed. No axes, no controls.",
-    live: "3D scene in metres from his chamberBeam.frame with stationary: true at 7 m: the 12 chamber centers, the 30 edges between nearest centers, and in each chamber the six spheres, core magnet and three outer magnets. The three readouts are labels.",
+    live: "3D scene in metres from his chamberBeam.frame with stationary: true at 7 m: the 12 chamber centers, the 30 edges between nearest centers, and in each chamber the six spheres and the core magnet. The three readouts are labels.",
     differences: [
-      "Added control: radiusM (4.826 to 10 m, an argument of his frame; the default 7 m reproduces the GIF).",
-      "Each chamber also shows its three outer magnets; the GIF's glyph shows the core and six dots.",
-      "The camera does not turn on its own (the plot is still; the viewer can turn it).",
-      "Axes in metres are added.",
-      "The edges are dashed; the GIF's are solid.",
+      {
+        severity: "cosmetic",
+        text: "Added control: radiusM (4.826 to 10 m, an argument of his frame; the default 7 m reproduces the GIF).",
+      },
+      {
+        severity: "missing-feature",
+        text: "The camera does not turn on its own (the plot is still; the viewer can turn it).",
+      },
+      { severity: "cosmetic", text: "Axes in metres are added." },
     ],
     sources: [
       "lab/chamber-beam.js:5 chamberBeam.directions",
@@ -1065,17 +1196,26 @@ export const visuals: Visual[] = [
     where: gif(502),
     shows:
       "The icosahedron of 12 chamber glyphs: all twelve slide out and in along short radial guide lines while the six dots in each breathe; a ghost circle marks each resting position. An inset shows one chamber sliding past its ghost outline. Text: 'Two radial motions', 'All 12 chambers slide in sync.', 'The six spheres also breathe.', 'All 12 sliding outward / inward', 'Ghost outline marks the resting position.' Footer: the strokes are enlarged; one schematic cycle for both motions. No numbers, no axes, no controls.",
-    live: "3D scene in metres from his chamberBeam.frame at 7 m with cornerStroke 0.25 m and the 0.2 Hz reading, so slide and breath share one 5 s cycle: the 12 moving centers, the edges between them, ghost points at the resting positions, and each chamber's spheres and magnets. The label says 'All 12 sliding outward / inward' with the current stroke.",
+    live: "3D scene in metres from his chamberBeam.frame at 7 m with cornerStroke 0.25 m and the 0.2 Hz reading, one cycle of slide and breath per 4.8 s GIF loop: the 12 moving centers, the edges between them, a dashed radial guide line per chamber (± cornerStroke), ghost points at the resting positions, and each chamber's six spheres and core magnet. The label says 'All 12 sliding outward / inward' and 'Ghost outline marks the resting position.'",
     differences: [
-      "Strokes are drawn at his true 0.25 m; the GIF enlarges them.",
-      "The inset of one chamber is not drawn.",
-      "The radial guide lines are not drawn.",
-      "Ghosts are points, not outlines.",
-      "The label also prints the stroke in metres; the GIF prints no number.",
-      "His frame also pitches the whole cube slowly (±0.16 rad, 10 s); the GIF's cube only turns with the camera.",
-      "Added control: cornerStroke (0 to 0.25 m, an argument of his frame; the default 0.25 m is his Level 15 value).",
-      "Each chamber also shows its three outer magnets.",
-      "Axes in metres are added.",
+      {
+        severity: "value",
+        text: "His material: the GIF enlarges the strokes by an unstated factor (its footer says so); the plot draws his true 0.25 m.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The inset of one chamber sliding past its ghost outline is not drawn.",
+      },
+      { severity: "cosmetic", text: "Ghosts are points, not outlines." },
+      {
+        severity: "value",
+        text: "His material: chamberBeam.frame always pitches the whole cube (±0.16 rad at 0.1 Hz) unless stationary, which also stops the slide; the GIF's cube does not pitch.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Added control: cornerStroke (0 to 0.25 m, an argument of his frame; the default 0.25 m is his Level 15 value).",
+      },
+      { severity: "cosmetic", text: "Axes in metres are added." },
     ],
     sources: [
       "lab/chamber-beam.js:34 cornerStroke slide in chamberBeam.frame",
@@ -1093,14 +1233,28 @@ export const visuals: Visual[] = [
     where: gif(507),
     shows:
       "Left: a cut through one emitter's pulse, blue and gold rings (positive and negative parts) spreading as a four-cycle band from a white dot, 'Emitter at center'. Right, 'What the source does · Four cycles, then silence.': a trace drawn as time passes, then flat, with the readout 'N ns after firing' running from 0.0 to 180.0 ns. No axes, no scale, no controls.",
-    live: "Two 2D plots on the same 0 to 180 ns clock (8 s loop). Cut: heatmap of his wave ψ times r on z = 0 over ±55 m with the emitter point, labelled with the ns after firing. Trace: his wave 0.5 m from the source against time after firing (0 to 180 ns), drawn up to the current time, labelled with the ns after firing.",
+    live: "Two 2D plots on the GIF's clock (63 frames, 180/62 ns apart, 0 to 180 ns, the last held to the 5.29 s loop). Cut: heatmap of his wave ψ times r on z = 0 over ±55 m with the emitter point, labelled with the ns after firing. Trace: his wave 0.5 m from the source against time after firing on the GIF's 0 to 87 ns span, drawn up to the current time and stopping at his pulseWidth (four cycles, then silence), labelled with the ns after firing.",
     differences: [
-      "The cut's colour is ψ × r (labelled); the GIF's ring brightness has no stated scale.",
-      "Axes are added: x and y in metres on the cut; ns and ψ on the trace. The GIF has none, so its trace's time span is not known and may differ from 0 to 180 ns.",
-      "The trace is his wave 0.5 m from the emitter with the travel time taken off; the GIF does not say where its trace is taken.",
-      "Added control on both plots: frequency (25, 50, 75, 100 MHz, an argument of his model; the default 50 MHz reproduces the GIF).",
-      "The 'N ns after firing' readout is printed on both plots; the GIF prints it once.",
-      "The loop takes 8 s instead of the GIF's 5.3 s.",
+      {
+        severity: "cosmetic",
+        text: "The cut's colour is ψ × r (labelled) so the 1/r falloff does not hide the outer rings; the GIF's ring brightness has no stated scale.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Axes are added: x and y in metres on the cut; ns and ψ on the trace. The GIF has none.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The trace is his wave 0.5 m from the emitter with the travel time taken off: the source's four cycles, scaled by his 1/r at 0.5 m.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Added control on both plots: frequency (his 25, 50, 100 MHz options; the default 50 MHz reproduces the GIF).",
+      },
+      {
+        severity: "cosmetic",
+        text: "The 'N ns after firing' readout is printed on both plots; the GIF prints it once.",
+      },
     ],
     sources: ["lab/emitted-pulse.js:43 emittedPulse.model", "lab/emitted-pulse.js:67 at(p).sample(t)"],
     plots: ["one-emitter-pulse-cut", "one-emitter-source-trace"],

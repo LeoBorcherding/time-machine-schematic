@@ -3,7 +3,7 @@
 // maps the play clock to his time/phase, and forms the ratios his GIFs print.
 import type { Series } from "@/plot/contract";
 import { type Any, grid, type LabGetter, lin, line, memo, type PlotDef } from "../plot-def";
-import type { Visual } from "./types";
+import type { Difference, Visual } from "./types";
 
 const CORE = [24, 0, 0]; // emitted-pulse.js:5 focus, stasis-wave.js:6 CRYSTAL_CENTER
 const F0 = 50e6;
@@ -41,8 +41,8 @@ const circle = (c: number[], r: number, i: number, j: number, n = 97) =>
     p[j] = (c[j] ?? 0) + r * Math.sin(a);
     return p;
   });
-/** Play clock to a 0..1 loop that reads 1 (the finished picture) at t = 0. */
-const loop = (t: number, seconds: number) => (t <= 0 ? 1 : (t % seconds) / seconds);
+/** Play clock to a 0..1 loop that reads 0 (the GIF's opening frame) at t = 0. */
+const loop = (t: number, seconds: number) => (Math.max(0, t) % seconds) / seconds;
 /** The largest |ψ| on a sampled grid: one fixed colour range for every phase of the loop. */
 function peak(g: ReturnType<typeof complexGrid>) {
   let m = 0;
@@ -217,6 +217,10 @@ function atPhase(g: ReturnType<typeof complexGrid>, w: number) {
   return out;
 }
 const PHASE_SECONDS = 4;
+const PHASE_FRAMES = 32; // temporal-crystal.gif plays one cycle in 32 frames
+/** Display phase of the 4 s loop, stepped like the GIF's 32 frames per cycle. */
+const steppedPhase = (t: number) =>
+  (TAU * Math.floor((Math.max(0, t) / PHASE_SECONDS) * PHASE_FRAMES)) / PHASE_FRAMES;
 
 // The diagonal slice of the Mantle and reflector figures: the plane x − 24 = y through the core,
 // which holds four of the eight beam lines. (h, v) are metres along the diagonal and along z.
@@ -258,31 +262,40 @@ function cube(get: LabGetter, lengthScale: number) {
     }
   };
   visit(0);
-  return { chambers, walk, edges: seen.size };
+  return { chambers, walk };
 }
 function cubeSeries(get: LabGetter, lengthScale: number, at: number[]): Series[] {
-  const { chambers, walk, edges } = cube(get, lengthScale);
+  const { chambers, walk } = cube(get, lengthScale);
   const move = (p: number[]) => p.map((v, m) => v + (at[m] ?? 0));
   const of = (type: string) =>
     chambers.flatMap((c) => c.sources.filter((s: Any) => s.type === type).map((s: Any) => move(s.off)));
   return [
     path(
-      `Hyper Time Cube frame (${edges} edges)`,
+      "One Hyper Time Cube · One scatterer in the wave model",
       walk.map((i) => move(chambers[i].center)),
     ),
-    pts(`${chambers.length} Time Chambers · ${of("body").length} spheres`, of("body"), { size: 4 }),
-    pts(`${of("core").length} chamber cores`, of("core"), { size: 2.5 }),
+    pts("Twelve Time Chambers · One on each corner", of("body"), { size: 4 }),
+    pts("chamber centres", of("core"), { size: 2.5 }),
   ];
 }
 const CUBE_SCALE = 0.151; // "Each cube is built at 0.151 scale" (lab/toolkit.js:62)
 const CUBE_SITE = [24 + 2.818, 0, 2.818];
+
+/** The GIF's rounding of the clock-drag ratios: "1× / ≈40× / 0.25×". */
+export const perWattText = (v: number[]) =>
+  v.map((x) => (x >= 10 ? `≈${Number(x.toPrecision(1))}×` : `${Number(x.toPrecision(2))}×`)).join(" / ");
 
 const metres = (label: string, range: [number, number]) => ({ label, unit: "m", range });
 
 // ---- plots --------------------------------------------------------------------------------------
 
 const BEAM_NS: [number, number] = [4, 430]; // the first and last clock readings of temporal-beam.gif
-const BEAM_STILL_NS = 230; // its frame with the pulse on the focus
+const BEAM_FRAMES = 50; // its frame count
+const BEAM_SECONDS = 9;
+/** The clock of temporal-beam.gif's frame at play time t: 50 even steps from 4 to 430 ns. */
+export const beamNs = (t: number) =>
+  BEAM_NS[0] +
+  (Math.floor(loop(t, BEAM_SECONDS) * BEAM_FRAMES) * (BEAM_NS[1] - BEAM_NS[0])) / (BEAM_FRAMES - 1);
 const A_SPACING = 2.818;
 const A_RADIUS = 11;
 const A_CAVITY = 0.5;
@@ -425,7 +438,7 @@ export const defs: PlotDef[] = [
       'emittedPulse.model({geometry: "dish", timing: "focus", frequency: 50e6, coupling: "linear"}, fieldLab.C).at([x, y, 0]).sample(t, true), colour range 0 to .compareScale',
     animate: true,
     axes: { x: metres("x (beam axis)", [-36, 72]), y: metres("y", [-51, 51]) },
-    note: "Slice through the dish centre. Brightness is his pulse envelope on one fixed scale, 0 to his compareScale (the envelope at the focus at mid-pulse); values above it are shown at the top of the scale. Emitters are folded into the slice at their distance from the axis. The clock runs over the GIF's 4 to 430 ns.",
+    note: "Slice through the dish centre. Brightness is his pulse envelope on one fixed scale, 0 to his compareScale (the envelope at the focus at mid-pulse); values above it are shown at the top of the scale. Emitters are folded into the slice at their distance from the axis. The clock steps through the GIF's 50 frames, 4 to 430 ns.",
     series: (get, _p, t) => {
       const dish = dishModel(get);
       const nx = 73;
@@ -437,7 +450,7 @@ export const defs: PlotDef[] = [
             out.push(dish.at([-36 + (108 * i) / (nx - 1), -51 + (102 * j) / (ny - 1), 0]));
         return out;
       });
-      const ns = t <= 0 ? BEAM_STILL_NS : BEAM_NS[0] + ((t % 9) / 9) * (BEAM_NS[1] - BEAM_NS[0]);
+      const ns = beamNs(t);
       const now = ns * 1e-9;
       const v = new Float32Array(nx * ny);
       for (let i = 0; i < v.length; i++) {
@@ -455,7 +468,7 @@ export const defs: PlotDef[] = [
         {
           kind: "heatmap",
           sym: "psi",
-          label: `pulse envelope · ${ns.toFixed(0)} ns · 50 MHz pulse, four cycles (${(dish.pulseWidth * 1e9).toFixed(0)} ns) per emitter`,
+          label: `pulse envelope · ${ns.toFixed(0)} ns · 50 MHz pulse · Four cycles per emitter`,
           nx,
           ny,
           x: [-36, 72],
@@ -531,8 +544,8 @@ export const defs: PlotDef[] = [
     axes: { x: metres("x", span(24, 12)), y: metres("y", [-12, 12]), z: metres("z", [-12, 12]) },
     note: "The 250 sites of Crystal A, with his Hyper Time Cube drawn in one of them at the 0.151 scale his toolkit states (lab/toolkit.js:62), so it just fills its 2.818 m cell. Zoom into the highlighted site; the full-size cube is the next plot.",
     series: (get) => [
-      pts(`${sitesA(get).length} lattice sites · one cube per site`, sitesA(get), { size: 2.5 }),
-      pts("the highlighted cube", [CUBE_SITE], { size: 7 }),
+      pts(`${sitesA(get).length} lattice sites · One cube per site`, sitesA(get), { size: 2.5 }),
+      pts("Follow the highlighted cube.", [CUBE_SITE], { size: 7 }),
       ...cubeSeries(get, CUBE_SCALE, CUBE_SITE),
     ],
   },
@@ -557,7 +570,7 @@ export const defs: PlotDef[] = [
       'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·50e6/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency: 50e6, …}).steadyWave).field([x, y, 0])',
     animate: true,
     axes: { x: metres("x (beam axis)", [10, 38]), y: metres("y", [-12, 12]) },
-    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns per frame, at a display speed.",
+    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns, in the GIF's 32 steps per cycle.",
     series: (get, _p, t) => {
       const r = memo(get, "g3-one-beam", () => {
         const run = oneBeam(get, F0);
@@ -577,7 +590,7 @@ export const defs: PlotDef[] = [
           ny: r.field.ny,
           x: r.field.x,
           y: r.field.y,
-          v: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
+          v: atPhase(r.field, steppedPhase(t)),
           colormap: "coolwarm",
           range: [-r.top, r.top],
         },
@@ -732,24 +745,25 @@ export const defs: PlotDef[] = [
       animate: true,
       // one spatial scale for both layouts, as in the GIF
       axes: { x: metres("x", span(24, 41)), y: metres("y", [-41, 41]), z: metres("z", [-41, 41]) },
-      note: "Crystal A first, then his added cubes in the order his function returns them (nearest the core first), revealed by radius. Both layouts are drawn at the same scale.",
+      note: "Crystal A first, then his added cubes in the order his function returns them (nearest the core first), revealed by radius from 0, as in the GIF. Both layouts are drawn at the same scale.",
       series: (get, _p, t) => {
         const s = memo(get, `g3-sculpt-${design}`, () => designed(get).sites(design, CORE, sitesA(get)));
         const added: Any[] = s.sites.slice(s.crystalCount);
-        const n = Math.max(1, Math.min(added.length, Math.round((loop(t, 9) / 0.8) * added.length)));
+        const n = Math.min(added.length, Math.round((loop(t, 9) / 0.8) * added.length));
         const near = dist(added[0], CORE);
         const far = Math.max(...added.map((p) => dist(p, CORE)));
         const reach =
           key === "mantle"
             ? `${near.toFixed(1)}–${far.toFixed(1)} m from center`
             : `Out to ${far.toFixed(0)} m from center`;
+        // the GIF's readout sits on the core series so it is there at 0 added sites too
         return [
-          pts(`${panel} · ${s.crystalCount}-site core`, s.sites.slice(0, s.crystalCount), { size: 2.5 }),
           pts(
-            `${n.toLocaleString("en-US")} of ${added.length.toLocaleString("en-US")} added sites · ${reach}`,
-            added.slice(0, n),
-            { size: key === "mantle" ? 3.5 : 2 },
+            `${panel} · ${s.crystalCount}-site core · ${n.toLocaleString("en-US")} of ${added.length.toLocaleString("en-US")} added sites · ${reach}`,
+            s.sites.slice(0, s.crystalCount),
+            { size: 2.5 },
           ),
+          ...(n > 0 ? [pts("added sites", added.slice(0, n), { size: key === "mantle" ? 3.5 : 2 })] : []),
         ];
       },
     }),
@@ -777,12 +791,11 @@ export const defs: PlotDef[] = [
       const runA = mantleRun(get, "none");
       const perW = MANTLE_CASES.map((c) => mantleAnalysis(get, c.design).lagPerW / a.lagPerW);
       const core = MANTLE_CASES.map((c) => mantleRun(get, c.design).core / runA.core);
-      const list = (v: number[]) => v.map((x) => `${Number(x.toPrecision(3))}×`).join(" / ");
       return [
         {
           kind: "points",
           sym: "Lam",
-          label: `${list(perW)} clock drag per watt`,
+          label: `${perWattText(perW)} clock drag per watt`,
           x: [0, 1, 2],
           y: perW,
           size: 7,
@@ -790,7 +803,7 @@ export const defs: PlotDef[] = [
         {
           kind: "points",
           sym: "uE",
-          label: `core wave intensity ${list(core)}`,
+          label: `core wave intensity ${core.map((x) => `×${Number(x.toPrecision(2))}`).join(" / ")}`,
           x: [0, 1, 2],
           y: core,
           size: 5,
@@ -944,7 +957,7 @@ const gif = (v: {
   title: string;
   shows: string;
   live: string;
-  differences: string[];
+  differences: Difference[];
   sources: string[];
   plots: string[];
   reason?: string;
@@ -971,11 +984,20 @@ export const visuals: Visual[] = [
       'A turntable (0° to 360°) of the 48 emitter centres on a hemisphere, the dish rim as a circle and a gold ring at the focus. No axes. Prints "48 emitter centers", "48.1 m from each to the focus", "Equal path lengths", "≈161 ns travel time" and "N° of 360°". No controls.',
     live: "The same 48 emitter centres, the focus and the rim in a 3D box with x, y, z axes in metres; the focus label carries 48.1 m, equal path lengths and the travel time. No controls.",
     differences: [
-      'The turntable does not play: the viewer turns the camera, and the "N° of 360°" readout is missing.',
-      "Travel time reads 160.4 ns (his at(focus).earliest); the GIF prints ≈161 ns.",
-      "x, y, z axes in metres are added; the GIF has none.",
-      "The rim is a circle sampled here about the focus at his largest emitter distance (48.1 m), in the plane x = 24 where his rim emitters lie; no function of his returns a rim.",
-      "The focus is a dot, not a ring.",
+      {
+        severity: "missing-feature",
+        text: 'The turntable does not play (the viewer turns the camera), and the "N° of 360°" readout is missing.',
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF prints ≈161 ns travel time, but his at(focus).earliest gives 160.4 ns (48.1 m at c); the label prints his 160.4 ns.",
+      },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
+      {
+        severity: "cosmetic",
+        text: "The rim is a circle sampled about the focus at his largest emitter distance (48.1 m), in the plane x = 24 where his rim emitters lie; no function of his returns a rim.",
+      },
+      { severity: "cosmetic", text: "The focus is a dot, not a ring." },
     ],
     sources: [
       "lab/emitted-pulse.js:9 DISH_RADIUS and the 48 DISH_UNITS",
@@ -992,13 +1014,24 @@ export const visuals: Visual[] = [
       'The dish from the side: 48 emitters, the rim, a line from every emitter to the focus ring, and gold wave fronts that leave together and meet at the focus; a clock "0 to 161 ns since launch". An inset shows one Hyper Time Cube pulsing ("All 12 corners pulse together", an illustrative motion cycle). No axes, no controls.',
     live: "The 48 emitters, the rim, the 48 paths to the focus and the gold fronts in a 3D box in metres, with the clock in the front label running 0 to 160 ns. No controls.",
     differences: [
-      "The inset with the pulsing cube is missing (the GIF calls its motion illustrative); the cube at rest is in hyper-time-cube-chambers.",
-      "Each front is placed here at the fraction (t − his delay) / (his arrival − his delay) of its path; no function of his returns a front position.",
-      "The clock ends at 160 ns (his arrival 160.4 ns); the GIF's last frame reads 161 ns.",
-      "The still (before play) shows the fronts at the focus; the GIF opens at 0 ns.",
-      "x, y, z axes in metres are added; the GIF has none.",
-      "The rim is a circle sampled here at his largest emitter distance, as in laser-dish-assembly.",
-      "The focus is a dot, not a ring.",
+      {
+        severity: "missing-feature",
+        text: "The inset with the pulsing Hyper Time Cube is missing (the GIF calls its motion illustrative); the cube at rest is in hyper-time-cube-chambers.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF's last frame reads 161 ns, but his arrival time at(focus).earliest is 160.4 ns, so the clock here ends at 160 ns.",
+      },
+      {
+        severity: "cosmetic",
+        text: "Each front is drawn at the fraction (t − his delay) / (his arrival − his delay) of its straight path; no function of his returns a front position.",
+      },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
+      {
+        severity: "cosmetic",
+        text: "The rim is a circle sampled at his largest emitter distance, as in laser-dish-assembly.",
+      },
+      { severity: "cosmetic", text: "The focus is a dot, not a ring." },
     ],
     sources: [
       "lab/emitted-pulse.js:43 model(): each emitter's delay with timing 'focus'",
@@ -1015,14 +1048,16 @@ export const visuals: Visual[] = [
       'A 2D slice through the dish centre: brightness is the pulse envelope on a fixed scale; the emitters as blue dots ("Dish"), a thin axis line, the focus ring ("Focus"), a 10 m scale bar and a clock running 4 to 430 ns in 50 frames. Prints "50 MHz pulse", "48.1 m to the focus", "Four cycles per emitter". No controls.',
     live: "The same slice (x −36 to 72 m, y −51 to 51 m) as a heatmap of his pulse envelope on the fixed range 0 to his compareScale, the folded emitters, the axis line and the focus, with the clock in the label running 4 to 430 ns. No controls.",
     differences: [
-      "Axes in metres replace the 10 m scale bar.",
-      "The envelope is sampled on a 73 × 69 grid; the GIF's map is finer.",
-      "The fixed colour range (0 to compareScale) is requested from the renderer, which may still colour each frame over its own range; values are also capped at compareScale.",
-      "The clock moves continuously from 4 to 430 ns instead of in 50 steps of about 8.7 ns.",
-      "The still (before play) shows 230 ns, the pulse on the focus; the GIF opens at 4 ns.",
-      "The slice window and the folding of the emitters into the slice (x, ± distance from the axis) were read off the GIF; his script for it is not in the repo.",
-      'The pulse length is printed as "four cycles (80 ns)"; the GIF prints "Four cycles per emitter" only.',
-      "The focus is a dot, not a ring.",
+      { severity: "cosmetic", text: "Axes in metres replace the 10 m scale bar." },
+      {
+        severity: "cosmetic",
+        text: "The envelope is sampled on a 73 × 69 grid; the GIF's map is finer. Values above compareScale are drawn at the top of the scale.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The emitters are folded into the slice at (x, ± distance from the axis), and the slice window was read off the GIF; his script for it is not in the repo.",
+      },
+      { severity: "cosmetic", text: "The focus is a dot, not a ring." },
     ],
     sources: [
       "lab/emitted-pulse.js:52 model().at(p).sample(t, true), the pulse envelope",
@@ -1039,12 +1074,17 @@ export const visuals: Visual[] = [
       'Crystal A built layer by layer inside a circle (its 11 m sphere), sites joined by thin grid lines; then the front layers fade and a green marker shows the empty centre site. Prints "N of 7 grid layers", "2.818 m site spacing", "11 m model radius", "N of 250 sites shown", "Hollow core: The center lattice site is empty". No axes, no controls.',
     live: "His 250 sites added layer by layer (21, 58, 103, 147, 192, 229, 250) in a 3D box in metres, the 11 m sphere outline and the centre marker, with the same counts in the label. No controls.",
     differences: [
-      "The thin grid lines joining the sites of a layer are missing.",
-      "The front layers do not fade at the end; the centre marker is shown all the time.",
-      "The sphere outline is two great circles, not one silhouette circle.",
-      "Layers are his sites grouped here by x position; which axis the GIF stacks along is not stated.",
-      "The still (before play) shows all 7 layers; the GIF opens with 1.",
-      "x, y, z axes in metres are added; the GIF has none.",
+      { severity: "missing-feature", text: "The thin grid lines joining the sites of a layer are missing." },
+      {
+        severity: "missing-feature",
+        text: "The front layers do not fade at the end, and the centre marker is shown from the start instead of appearing last.",
+      },
+      { severity: "cosmetic", text: "The sphere outline is two great circles, not one silhouette circle." },
+      {
+        severity: "cosmetic",
+        text: "Layers are his sites grouped by x position; the GIF does not say which axis it stacks along.",
+      },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/temporal-crystal.js:56 build()",
@@ -1060,13 +1100,23 @@ export const visuals: Visual[] = [
       'A zoom from the 250 sites of Crystal A, one of them highlighted, into that site: an icosahedron frame with twelve Time Chambers, each a ring of spheres around a gold centre. Then blue bars (incoming wave) and a gold arc (scattered wave), labelled schematic. Prints "250 lattice sites", "One cube per site", "Twelve Time Chambers", "One on each corner", "One scatterer in the wave model". No axes, no controls.',
     live: "Two stills in 3D boxes in metres: the 250 sites with his Hyper Time Cube drawn at one site at his 0.151 scale, and the full-size cube (30-edge frame, 12 chambers of 6 spheres and a core).",
     differences: [
-      "The zoom does not play: it is two separate plots, and the viewer zooms.",
-      "The incoming-wave bars and the scattered-wave arc are missing (a drawing in the GIF; the solved single-scatterer wave is in one-chamber-wave).",
-      'The line "One scatterer in the wave model" is missing.',
-      "Which site the GIF highlights is not stated; the cube is drawn at [26.818, 0, 2.818].",
-      "Spheres and cores are dots of fixed size, not to scale; the GIF draws each chamber with an outline ring.",
-      "The labels add counts the GIF does not print (30 edges, 72 spheres, 12 chamber cores).",
-      "x, y, z axes in metres are added; the GIF has none.",
+      {
+        severity: "missing-feature",
+        text: "The zoom from the crystal into one site does not play: it is two separate plots, and the viewer zooms.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The blue incoming-wave bars and the gold scattered-wave arc (a schematic drawing in the GIF) are missing; the solved single-scatterer wave is in one-chamber-wave.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF highlights a site right of centre without saying which one; the cube is drawn at [26.818, 0, 2.818].",
+      },
+      {
+        severity: "cosmetic",
+        text: "Spheres and chamber centres are dots of fixed size, not to scale; the GIF draws each chamber with an outline ring.",
+      },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/temporal-crystal.js:56 build(), the 250 sites",
@@ -1085,11 +1135,16 @@ export const visuals: Visual[] = [
       'A 2D slice of the one-beam driven crystal: blue and amber are opposite phases of the steady wave, oscillating through one cycle on a fixed scale; white dots are the 36 scatterers in the slice; the crystal outline; a "Hollow core" marker. No axes, numbers or controls.',
     live: "The same slice (x 10 to 38 m, y −12 to 12 m) as a heatmap of Re[ψ e^{iωt}] from his solver on one fixed range, the 36 scatterers, the 11 m outline and the hollow-core marker.",
     differences: [
-      "Axes in metres are added; the GIF has none.",
-      "The field is sampled on a 57 × 49 grid; the GIF's map is finer.",
-      "The fixed colour range is ± the largest |ψ| in the slice; the GIF's own scale is not stated, and the renderer may still colour each frame over its own range.",
-      "The slice window was read off the GIF (his script for it is not in the repo).",
-      "One cycle plays in 4 s as a continuous phase, not 32 frames.",
+      { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
+      { severity: "cosmetic", text: "The field is sampled on a 57 × 49 grid; the GIF's map is finer." },
+      {
+        severity: "cosmetic",
+        text: "The colour range is fixed at ± the largest |ψ| in the slice; the GIF does not state its scale.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The slice window was read off the GIF (his script for it is not in the repo).",
+      },
     ],
     sources: [
       "lab/viewer.js:1268 crystalSolve, the sequence of calls reproduced",
@@ -1106,8 +1161,14 @@ export const visuals: Visual[] = [
       'A line chart: core intensity (0× to 250×, multiples of the bare beam) against frequency (49.0 to 51.0 MHz), 41 points, with a marker stepping along it and the readout "f MHz, N× bare beam at the core" (4.1× at 49.00, 25.2× at 49.55, 135.6× at 50.10, 15.4× at 50.65). No controls.',
     live: "The same 41-point curve on the same axes and ranges, with the marker stepping through the 41 points and the same readout in its label. No controls.",
     differences: [
-      "The core ratio is formed here as |ψ|² of his solved field over |ψ|² of his bare beam, both at the core: a ratio of two of his outputs that the GIF prints (viewer.js:1274-1276 forms it inline).",
-      "The curve is drawn whole from the start; the GIF brightens it behind the marker.",
+      {
+        severity: "cosmetic",
+        text: "The core ratio is |ψ|² of his solved field over |ψ|² of his bare beam, both at the core, as viewer.js:1274-1276 forms it inline.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The curve is drawn whole from the start; the GIF brightens it behind the marker.",
+      },
     ],
     sources: [
       "lab/viewer.js:1268 crystalSolve, the sequence of calls reproduced",
@@ -1124,10 +1185,16 @@ export const visuals: Visual[] = [
       'A schematic: eight ringed markers on the diagonals of a cube, a line from each to a circle (the crystal) with one focus at its centre. Prints "8 aiming directions", "One focus inside the crystal", "About 96 m of room needed for the full apertures by area". No axes, no controls.',
     live: "The eight aiming directions of his eight-laser model (its laser centres), a line from each to the focus, and Crystal A's 250 sites, in a 3D box in metres.",
     differences: [
-      "The markers sit 24 m from the focus, where his model puts its compact sources; the GIF is a schematic with no scale.",
-      '"About 96 m of room needed for the full apertures by area" is missing: nothing in his code computes it.',
-      "The crystal is drawn as its 250 sites, not as an outline circle.",
-      "x, y, z axes in metres are added; the GIF has none.",
+      {
+        severity: "missing-feature",
+        text: '"About 96 m of room needed for the full apertures by area" is missing: it is prose (temporal-mechanics.html:231) and nothing in his code computes it.',
+      },
+      {
+        severity: "cosmetic",
+        text: "The markers sit 24 m from the focus, where his model puts its compact sources; the GIF is a schematic with no scale.",
+      },
+      { severity: "cosmetic", text: "The crystal is drawn as its 250 sites, not as an outline circle." },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/stasis-wave.js:19 STASIS_SETS.cube8, read through solve(...).frames",
@@ -1146,14 +1213,29 @@ export const visuals: Visual[] = [
       'Two 2D wave panels, blue and amber for opposite phases, labelled an illustrative wave pattern. Left, "One chamber": a plane wave arrives from the left and one chamber throws a round ripple back. Right, "A sheet, half a wavelength apart": three columns of 7 chambers (the back two fainter), a standing pattern in front and darkness behind. No axes, numbers or controls.',
     live: "Two heatmaps of Re[ψ e^{iωt}] from his solver, on his toolkit scene's window (x −21 to 21 m, z −13 to 13 m) and ±1.6 colour range: one chamber in his plane wave, and his three-layer sheet of 13 × 13 chambers 3 m apart, with the chambers as dots. No controls.",
     differences: [
-      "The GIF's pattern is a drawing; the plots are his exact solve, so the patterns differ in detail.",
-      "The wave is the steady state from the first frame; the GIF shows the wave arriving first.",
-      "The sheet shows 9 chambers per column (his 13 × 13 layers inside his window), not 7, and the back layers are not drawn fainter.",
-      "The two panels are two separate plots.",
-      "Axes in metres are added; the GIF has none.",
-      "The three-layer case is his toolkit scene with Layers set to 3 (its default is 1), chosen to match the three columns in the GIF.",
-      "The field is sampled on a 71 × 45 grid at nodes; his toolkit samples 168 × 104 cell centres.",
-      "The fixed ±1.6 colour range is requested from the renderer, which may still colour each frame over its own range.",
+      {
+        severity: "missing-feature",
+        text: "The wave is the steady state from the first frame; the GIF shows the plane wave arriving first.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF draws 7 chambers per column, while his toolkit scene (13 × 13 chambers 3 m apart) puts 9 inside its window; the plot shows his 9.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF draws three columns, while his toolkit scene defaults to Layers 1; Layers 3 is used here to match the GIF.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The GIF's pattern is a drawing (it says so); the plots are his exact solve, so the patterns differ in detail.",
+      },
+      { severity: "cosmetic", text: "The back layers are not drawn fainter." },
+      { severity: "cosmetic", text: "The two panels are two separate plots." },
+      { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
+      {
+        severity: "cosmetic",
+        text: "The field is sampled on a 71 × 45 grid at nodes; his toolkit samples 168 × 104 cell centres.",
+      },
     ],
     sources: [
       "lab/toolkit.js:232 reflectorScene.solve, the sequence of calls reproduced",
@@ -1169,11 +1251,16 @@ export const visuals: Visual[] = [
       'Two 2D projections at the same scale, each inside a large circle: Crystal A (blue, "250-site core") with the Mantle sites (violet) added on the left and the reflector sites (gold) on the right, revealed by radius. Prints "N of 462 added sites, 11.2–18.7 m from center" and "N of 4,488 added sites, Out to 40 m from center". No axes, no controls.',
     live: "Two 3D plots at the same scale (±41 m): his 250 crystal sites and his added sites revealed nearest first, with the same counts and distances in the label. No controls.",
     differences: [
-      "Each layout is a 3D point cloud the viewer can turn, not a flat projection.",
-      "The large circle around each layout is missing.",
-      "The two panels are two separate plots.",
-      "The reveal never shows 0 added sites (it starts at 1), and the still (before play) shows all of them; the GIF opens at 0.",
-      "x, y, z axes in metres are added; the GIF has none.",
+      { severity: "missing-feature", text: "The large circle around each layout is missing." },
+      {
+        severity: "cosmetic",
+        text: "Each layout is a 3D point cloud the viewer can turn, not a flat projection.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The two panels are two separate plots; the count readout is in the label of the crystal series.",
+      },
+      { severity: "cosmetic", text: "x, y, z axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/designed-structures.js:14 designs.shell.reps and designs.reflector.reps",
@@ -1190,15 +1277,23 @@ export const visuals: Visual[] = [
       'Three intensity maps on one display scale, glowing gently: "Temporal Crystal A alone" (core wave intensity ×1, 1× clock drag per watt), "+ Temporal Mantle" (×18, ≈40×) and "Mantle moved out 37.5 cm" (×0.42, 0.25×). White dots are the crystal sites in the slice, violet dots the Mantle sites, green the core. No axes, no controls.',
     live: "Three heatmaps of his wave energy density on the slice through the core (h, z from −20 to 20 m), as multiples of Crystal A's core value on one shared colour range, with the crystal sites, Mantle sites and core as dots and the core ×1 / ×18 / ×0.42 in the label; a fourth plot gives the three clock-drag-per-watt ratios.",
     differences: [
-      '"Mantle moved out 37.5 cm" is not a preset of his: radially shifted copies of his Mantle reps (designs.shell.reps, each moved 0.375 m straight out from the core) are registered as a design on a private createStasisWave instance and solved by his solver; his own script for it is not in the repo.',
-      "What the GIF's maps plot and on what scale is not stated; the plots show his energy(p) over Crystal A's energy at the core, linear, range 0 to the Mantle case's core value (18.3).",
-      "The shared colour range is requested from the renderer, which may still colour each map over its own range.",
-      "The maps are sampled on a 29 × 29 grid; the GIF's are finer.",
-      "The slice window (±20 m) was chosen here; the GIF's is not stated.",
-      "The three panels are three separate plots, and the maps do not pulse.",
-      "Axes in metres are added; the GIF has none.",
-      "Clock drag per watt is not printed under each map: it is a separate plot of three points on a log axis (with the core ratios beside them), reading 1× / 39.4× / 0.248× where the GIF prints 1× / ≈40× / 0.25×.",
-      "The clock-drag plot takes about 20 s of his analyze() and is drawn on click.",
+      { severity: "missing-feature", text: "The maps do not pulse (the GIF's gentle glow)." },
+      {
+        severity: "value",
+        text: 'His material: "Mantle moved out 37.5 cm" is not a preset of his and his script for it is not in the repo; his Mantle reps (designs.shell.reps), each moved 0.375 m straight out from the core, are registered as a design on a private createStasisWave instance and solved by his solver. It reproduces the GIF\'s ×0.42 and 0.25×.',
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF does not state what its maps plot or on what scale; the plots show his energy(p) over Crystal A's energy at the core, linear, 0 to the Mantle case's core value (18.3).",
+      },
+      { severity: "value", text: "His material: the GIF does not state its slice window; ±20 m is used." },
+      { severity: "cosmetic", text: "The maps are sampled on a 29 × 29 grid; the GIF's are finer." },
+      { severity: "cosmetic", text: "The three panels are three separate plots." },
+      {
+        severity: "cosmetic",
+        text: "Clock drag per watt is a separate plot of three points on a log axis (with the core ratios), not a line under each map; it takes about 20 s of his analyze() and is drawn on click.",
+      },
+      { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/stasis-wave.js:202 solve(): energy, core",
@@ -1215,13 +1310,32 @@ export const visuals: Visual[] = [
       'A slice through the 40 m point-source storage model: blue Crystal A sites, a violet close-in layer, gold reflector sites, pink bars for the compact modeled emitters on four beam lines, the core, and drawn blue and gold rings moving out and back. Prints "Waves trying to leave 100%", "Sent back by reflectors 99.96%", "Topped up by lasers 0.04%" and "1 mm of placement error keeps 82% of the gain". No axes, no controls.',
     live: "The same slice (h, z from −42 to 42 m) with his sites split the same way, his emitters, the four beam lines and the core; a second plot gives the two net powers behind 99.96% / 0.04%; a third gives clock lag per watt for Crystal A and the reflector layout.",
     differences: [
-      "The blue and gold rings are missing (a drawing in the GIF).",
-      '"1 mm of placement error keeps 82% of the gain" is missing: no script or result file for it is in the repo.',
-      "99.96% and 0.04% are not beside the slice: they are in the label of a separate plot of two points (net power leaving, log axis), formed here as the ratio of two of his truePower outputs. That ratio is inferred from his wording, not a function of his.",
-      'The clock-lag-per-watt plot (the page\'s "about 12,500×") is added; the GIF does not show it. It takes about 35 s of his analyze() and is drawn on click.',
-      "The split of the added cubes into a close-in layer and reflectors at 19 m is chosen here to match the GIF's colours.",
-      "The emitters are dots, not bars.",
-      "Axes in metres are added; the GIF has none.",
+      {
+        severity: "missing-feature",
+        text: "The blue and gold rings moving out and back (a drawing in the GIF) are missing.",
+      },
+      {
+        severity: "missing-feature",
+        text: '"1 mm of placement error keeps 82% of the gain" is missing: no script or result file for it is in the repo.',
+      },
+      {
+        severity: "value",
+        text: "His material: 99.96% / 0.04% has no function of his; it is formed here as the ratio of two of his truePower outputs (mirror lasers alone vs with the reflectors), the reading his wording gives.",
+      },
+      {
+        severity: "cosmetic",
+        text: "99.96% and 0.04% are in the label of a separate plot (net power leaving, log axis), not beside the slice.",
+      },
+      {
+        severity: "cosmetic",
+        text: 'The clock-lag-per-watt plot (the page\'s "about 12,500×") is added; the GIF does not show it. It takes about 35 s of his analyze() and is drawn on click.',
+      },
+      {
+        severity: "cosmetic",
+        text: "The split of the added cubes into a close-in layer and reflectors at 19 m is chosen to match the GIF's colours.",
+      },
+      { severity: "cosmetic", text: "The emitters are dots, not bars." },
+      { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
     ],
     sources: [
       "lab/stasis-wave.js:202 solve() with design 'reflector' and mirror lasers",
@@ -1241,13 +1355,22 @@ export const visuals: Visual[] = [
       'A round room with three identical clocks, a violet halo growing around it and gold ticks outside ("pull outside, inside none"). A bar "Energy around the room" fills from 0 to 100% while "Every clock in the room runs at" falls from 0.5517 to 0.0086 s/s. Prints "Force in the room: zero", "Tide in the room: zero", "Waves reaching the middle: none". No axes, no controls.',
     live: "His clock rate against radius (log axes, s/s against metres) as the fill goes from 0 to 100%, with three clocks inside the 5 m room sitting on the flat stretch; the label gives the energy around the room in % and the rate every clock in the room runs at.",
     differences: [
-      "The scene is redrawn as a chart: clock rate against radius instead of a room with three clock faces.",
-      "The violet halo and the gold pull ticks are missing.",
-      'The energy bar is a percentage in the label; "Force zero", "Tide zero" and "Waves reaching the middle: none" are not printed (they are statements of his spherical model, seen as the flat stretch).',
-      "The fill follows his fillAt (a steady rise, then held); the GIF eases through its fill levels.",
-      "The three clocks are placed at r = 0.5, 2.5 and 4.9 m; the GIF does not state their radii.",
-      "The still (before play) shows the full chamber, 0.0086 s/s; the GIF opens at 0.5517 s/s.",
-      "The curve extends outside the room to 3 km (all of his radii); the GIF shows only the room and its halo.",
+      {
+        severity: "missing-feature",
+        text: "The room with three clock faces, the violet halo and the gold pull ticks are missing; the scene is a chart of clock rate against radius.",
+      },
+      {
+        severity: "missing-feature",
+        text: '"Force in the room: zero", "Tide in the room: zero" and "Waves reaching the middle: none" are not printed (statements of his spherical model, seen as the flat stretch); the energy bar is a percentage in the label.',
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF eases through its fill levels, while his fillAt rises steadily and then holds; the plot follows his fillAt.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF does not state the clocks' radii or the halo's extent; the clocks sit at r = 0.5, 2.5 and 4.9 m and the curve spans all of his radii (to 3 km).",
+      },
     ],
     sources: [
       "lab/calm-chamber.js:42 create('calm-all'): rateAt(r, fill), fillAt(t), period",

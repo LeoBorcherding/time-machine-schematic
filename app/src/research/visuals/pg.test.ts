@@ -211,6 +211,64 @@ describe("pg: his pages' demos", () => {
       );
   });
 
+  it("choices are his menus: his option labels in his order, starting on his selected option", {
+    timeout: 120_000,
+  }, () => {
+    // param id → his element id, where they differ
+    const el: Record<string, string> = {
+      triangle: "gravityShape",
+      inertial: "orbit-frame",
+      scope: "inspection-level",
+      tide: "alternate-tide",
+      core: "alternate-core",
+      unit: "cluster-unit",
+      window: "trace-window",
+      kerr: "kerr-radius",
+      axes: "axis-ratio",
+      drive: "drive-ratio",
+    };
+    // the level menus also hold levels beyond the plot's (OL 4–7, level-8 scopes)
+    const prefix = new Set(["level"]);
+    let checked = 0;
+    for (const d of defs.filter((x) => x.pages?.length))
+      for (const q of d.params ?? []) {
+        if (
+          !q.options ||
+          ["play", "motion", "outerPlay", "probeOrbit", "probeWobble", "run", "probe"].includes(q.id)
+        )
+          continue;
+        const id = el[q.id] ?? q.id;
+        const his = json<A>(
+          d.pages?.[0] ?? "",
+          `(e=>e&&e.tagName==='SELECT'?{labels:[...e.options].map(o=>o.text.trim()),selected:Math.max(0,[...e.options].findIndex(o=>o.defaultSelected))}:null)(document.getElementById(${JSON.stringify(id)}))`,
+        );
+        expect(his, `${d.id}.${q.id} → #${id}`).toBeTruthy();
+        const labels = q.options.map((o) => o.label);
+        if (prefix.has(q.id)) expect(his.labels.slice(0, labels.length), `${d.id}.${q.id}`).toEqual(labels);
+        else expect(his.labels, `${d.id}.${q.id}`).toEqual(labels);
+        expect(q.options[his.selected]?.value, `${d.id}.${q.id} default`).toBe(q.value);
+        checked++;
+      }
+    expect(checked).toBeGreaterThan(20);
+    // the probe menu he builds per mode, and the case names of his three panels
+    expect(json<string[]>(OF, "(setMode('ring'),[...$('probe').options].map(o=>o.text))")).toEqual(
+      def("of-ring-profile")
+        .params?.find((q) => q.id === "probe")
+        ?.options?.map((o) => o.label),
+    );
+    expect(json<string[]>(OF, "(setMode('array'),[...$('probe').options].map(o=>o.text))")).toEqual(
+      def("of-array-profile")
+        .params?.find((q) => q.id === "probe")
+        ?.options?.map((o) => o.label),
+    );
+    json(OF, "(setMode('ring'),1)");
+    expect(json<string[]>(ML, "experiment.cases.map(c=>c.label)")).toEqual(
+      def("ml-ring-case")
+        .params?.find((q) => q.id === "run")
+        ?.options?.map((o) => o.label),
+    );
+  });
+
   it("sliders only exist where his function or page takes that input", () => {
     for (const d of defs)
       for (const p of d.params ?? [])
@@ -231,7 +289,10 @@ describe("pg: his pages' demos", () => {
         console.log(`${d.id}: first build ${first.toFixed(0)} ms, frame ${ms.toFixed(1)} ms`);
       }
       for (const p of d.params ?? []) {
-        check(d.series(get, { ...defaultParams(d), [p.id]: p.min }, 0.3));
+        // chamber mass 0 (his input allows it) zeroes every term: nothing to draw on the log axis
+        if (d.id === "ol-orbit-delay" && p.id === "chamberMass")
+          expect(d.series(get, { ...defaultParams(d), [p.id]: p.min }, 0.3)).toEqual([]);
+        else check(d.series(get, { ...defaultParams(d), [p.id]: p.min }, 0.3));
         check(d.series(get, { ...defaultParams(d), [p.id]: p.max }, 0.3));
       }
     });
@@ -261,7 +322,7 @@ describe("pg: orbital-levels page", () => {
       expect(s[2]?.label).toContain(text);
     }
     // with every motion ticked the phases are his time, at his default playback speed
-    const moving = at("ol-chamber-network", { level: 1, pattern: 1, motion: 1 }, 4);
+    const moving = at("ol-chamber-network", { level: 1, pattern: 1, motion: 1, play: 1 }, 4);
     const direct = ev<A[]>(
       "(ph=>worldSolids(chamberInstances(1,ph)[0],0,'sync',ph).map(o=>o.p))(Object.fromEntries(Object.keys(motions).map(k=>[k,0.2])))",
     );
@@ -271,6 +332,9 @@ describe("pg: orbital-levels page", () => {
       P3(at("ol-chamber-network", { level: 1, pattern: 1 }, 0)[0], 3),
     );
     expect(P3(moving[0], 3)).not.toEqual(P3(at("ol-chamber-network", { level: 1, pattern: 1 })[0], 3));
+    // his page loads paused: with every motion ticked the picture still waits for Play, at his time slider
+    const paused = at("ol-chamber-network", { level: 1, pattern: 1, motion: 1, time: 0.2 }, 9);
+    for (const i of [0, 3, 5]) expect(P3(paused[0], i)).toEqual(direct[i]);
   });
 
   it("ol-orbit-delay equals liveCalc along the orbit and leaves his inputs as they were", () => {
@@ -356,21 +420,30 @@ describe("pg: orbital-levels page", () => {
     expect(archive.min_envelope_gap_m).toBeCloseTo(cmp.baseline.gap, 5);
     ["baseline", "candidate", "wide"].forEach((key, outerCase) => {
       const tr = at("ol-outer-gap-gravity", { outerCase });
-      expect(hline(tr).y).toBe(cmp[key].gravity * 1e21);
+      expect(hline(tr).y).toBe(cmp[key].gravity);
       const direct = ev<number[]>(
         `[0,137,400].map(i=>gapSnapshot(gapConfigurations.${key},10*i/400).gravity)`,
       );
       [0, 137, 400].forEach((i, k) => {
-        expect(xy(tr[0]).y[i]).toBe((direct[k] ?? 0) * 1e21);
+        expect(xy(tr[0]).y[i]).toBe(direct[k] ?? 0);
       });
-      const scene = at("ol-outer-gap-scene", { outerCase }, 20);
+      // his play button: outerTime advances 0.10 s per second through 10/rate, drawn at outerTime·rate
+      const scene = at("ol-outer-gap-scene", { outerCase, outerPlay: 1 }, 20);
       const f = ev<A>(
-        `(f=>({c:f.chambers.map(c=>c.c),probe:f.probe,n:f.solids.length}))(gapSnapshot(gapConfigurations.${key},2))`,
+        `(r=>(f=>({c:f.chambers.map(c=>c.c),probe:f.probe,n:f.solids.length}))(gapSnapshot(gapConfigurations.${key},((.10*20)%(10/r.rate))*r.rate)))(gapComparison().${key})`,
       );
       expect(P3(scene[3], 0)).toEqual(f.probe);
       expect(P3(scene[0], 2)).toEqual(f.c[2]);
       expect(xy(scene[1]).x.length + xy(scene[2]).x.length).toBe(f.n);
       expect(P3(scene[4], 7)).toEqual(cmp[key].path[7]);
+      // page load: his preview pose, every motion unticked, the same at any time
+      const still = at("ol-outer-gap-scene", { outerCase }, 20);
+      const pre = ev<A>(
+        `(f=>({probe:f.probe,c:f.chambers.map(c=>c.c)}))(gapPreview(gapConfigurations.${key},gapComparison().${key},0))`,
+      );
+      expect(P3(still[3], 0)).toEqual(pre.probe);
+      expect(P3(still[0], 1)).toEqual(pre.c[1]);
+      expect(P3(at("ol-outer-gap-scene", { outerCase }, 0)[3], 0)).toEqual(pre.probe);
     });
   });
 
@@ -402,9 +475,14 @@ describe("pg: orbital-levels page", () => {
     expect(s[0]?.label).toContain("1.3572 µs/h");
     expect(s[2]?.label).toContain("345.77 ns/h");
     const direct = ev<A>(
-      "(g=>({pos:gravityOrbitPositions(g,0.4*3),p:gravityProbeState(g,0.4*3).p,total:gravityProbeState(g,0).total,period:g.period}))(gravityOrbitState(latticeState(),{triangle:false,massFactors:[1,1],separation:6e7}))",
+      "(g=>({pos:gravityOrbitPositions(g,0.05*30),p:gravityProbeState(g,0.05*30).p,pos0:gravityOrbitPositions(g,0),total:gravityProbeState(g,0).total,period:g.period}))(gravityOrbitState(latticeState(),{triangle:false,massFactors:[1,1],separation:6e7}))",
     );
-    const moved = at("ol-mutual-orbit", {}, 3);
+    // his Play mutual orbit: his time at his speed 0.05; before it the formation stays at phase 0
+    const moved = at("ol-mutual-orbit", { play: 1 }, 30);
+    expect(P3(at("ol-mutual-orbit", {}, 30)[0], 1)).toEqual([
+      direct.pos0[1][0] / 1000,
+      direct.pos0[1][2] / 1000,
+    ]);
     expect(P3(moved[0], 1)).toEqual([direct.pos[1][0] / 1000, direct.pos[1][2] / 1000]);
     expect(P3(moved[2], 0)).toEqual([direct.p[0] / 1000, direct.p[2] / 1000]);
     expect(direct.total).toBeCloseTo(3.457723e-7, 12);
@@ -495,10 +573,26 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
     N.sites.forEach((q: number[], i: number) => {
       expect(P3(s[0], i)).toEqual(q.map((v) => v * N.radiusAU));
     });
-    expect(s[2]?.label).toContain("near-outside probe 15.979 µs/h, far probe 10.114 µs/h");
+    expect(s[3]?.label).toContain("near-outside probe 15.979 µs/h");
+    expect(s[4]?.label).toContain("far probe 10.114 µs/h");
+    // his drawFormation() probe positions: scale(sites[0], radiusAU + nearGapAU) and farPosition (co-rotating: rotateXY by −angle)
+    expect(P3(s[3], 0)).toEqual(
+      json<number[]>(I3D, "scale(natural.sites[0],natural.radiusAU+model.nearGapAU)"),
+    );
+    expect(P3(s[4], 0)).toEqual(json<number[]>(I3D, "rotateXY(model.farPosition,-0)"));
+    const k = Math.floor((4 / 10.5) * 192);
+    expect(P3(at("i3d-natural-orbit-scene", { play: 1 }, 4)[4], 0)).toEqual(
+      json<number[]>(I3D, `rotateXY(model.farPosition,-${k}/192*tau)`),
+    );
+    expect(P3(at("i3d-natural-orbit-scene", { play: 1, inertial: 1 }, 4)[4], 0)).toEqual(
+      json<number[]>(I3D, "model.farPosition"),
+    );
+    expect(P3(at("i3d-natural-orbit-scene", { play: 1, inertial: 1 }, 4)[3], 0)).toEqual(
+      json<number[]>(I3D, `scale(rotateXY(natural.sites[0],${k}/192*tau),natural.radiusAU+model.nearGapAU)`),
+    );
     // inertial view: his rotateXY by frame/192 of a turn
-    const i = Math.round(((4 % 10.5) / 10.5) * 192);
-    const turned = at("i3d-natural-orbit-scene", { inertial: 1 }, 4);
+    const i = Math.floor((4 / 10.5) * 192);
+    const turned = at("i3d-natural-orbit-scene", { inertial: 1, play: 1 }, 4);
     for (const k of [0, 5, 11])
       expect(P3(turned[0], k)).toEqual(
         json<number[]>(
@@ -508,11 +602,18 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
       );
     expect(P3(turned[0], 0)).not.toEqual(P3(s[0], 0));
     for (const t of [2, 7]) {
-      const f = N.frames[Math.round((t / 10.5) * 192)];
-      expect(at("i3d-natural-orbit-scene", {}, t)[0]?.label).toContain(
+      const f = N.frames[Math.floor((t / 10.5) * 192)];
+      expect(at("i3d-natural-orbit-scene", { play: 1 }, t)[0]?.label).toContain(
         `${Number(f.years.toPrecision(3))} of`,
       );
     }
+    // his tick() stops on the last frame; paused, his time slider picks the frame
+    expect(at("i3d-natural-orbit-scene", { play: 1 }, 30)[0]?.label).toContain(
+      `${Number(N.frames[192].years.toPrecision(3))} of`,
+    );
+    expect(at("i3d-natural-orbit-scene", { time: 96 }, 5)[0]?.label).toContain(
+      `${Number(N.frames[96].years.toPrecision(3))} of`,
+    );
     const lags = at("i3d-natural-orbit-lags");
     expect(xy(lags[0]).y).toEqual(N.frames.map((f: A) => f.nearNsHour / 1000));
     expect(xy(lags[1]).y).toEqual(N.frames.map((f: A) => f.farNsHour / 1000));
@@ -547,21 +648,28 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
     expect(s[3]?.label).toContain("14.445 µs/h");
     expect(xy(s[0]).x).toEqual(R.nominal.map((q: number[]) => q[0]));
     expect(P3(s[3], 0)).toEqual(R.clock);
-    for (const [run, nudge, t] of [
-      [0, 0, 0],
-      [1, 0, 4],
-      [2, 1, 3],
-      [2, 0, 9.5],
+    // his getPose() at his time: play advances 0.75 orbits per second and stops at the longest run's end
+    for (const [run, nudge, t, time] of [
+      [0, 0, 0, 0],
+      [1, 0, 4, 3],
+      [2, 1, 3, 2.25],
+      [2, 0, 9.5, 7.125],
+      [0, 0, 40, 8.615613435705503],
     ] as const) {
       const c = (nudge ? R.smallerCases : R.cases)[run];
-      const f = c.frames[Math.round((t / 10) * (c.frames.length - 1))];
-      const got = at("ml-ring-case", { run, nudge }, t);
+      const f = json<A>(
+        ML,
+        `(()=>{const t0=time;time=${time};const f=getPose(experiment.${nudge ? "smallerCases" : "cases"}[${run}]);time=t0;return f})()`,
+      );
+      const got = at("ml-ring-case", { run, nudge, play: 1 }, t);
       f.positions.slice(0, 7).forEach((q: number[], i: number) => {
         expect(P3(got[1], i)).toEqual(q);
       });
       expect(P3(got[2], 0)).toEqual(f.positions[7]);
       expect(got[1]?.label).toContain(c.label);
       expect(got[3]?.label).toContain(`${Number(f.lagUsPerHour.toPrecision(5))} µs/h`);
+      // paused at that time on his slider: the same pose
+      expect(P3(at("ml-ring-case", { run, nudge, time }, 7)[1], 2)).toEqual(f.positions[2]);
     }
     expect(R.cases.map((c: A) => c.frames.length)).toEqual([352, 352, 415]);
     expect(R.smallerCases.map((c: A) => c.frames.length)).toEqual([681, 681, 865]);
@@ -569,11 +677,18 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
 
   it("ml-spacing-drift is his errorPct against orbit for the three cases", () => {
     const R = g("ringExperiment");
-    for (const [nudge, runs] of [
-      [0, R.cases],
-      [1, R.smallerCases],
+    for (const [nudge, runs, id] of [
+      [0, R.cases, "ml-spacing-drift"],
+      [1, R.smallerCases, "ml-spacing-drift-30km"],
     ] as const) {
-      const s = at("ml-spacing-drift", { nudge });
+      const s = at(id);
+      // his chart bounds for that nudge, from his own selectExperiment()
+      const bounds = json<number[]>(
+        ML,
+        `(()=>{const n=nudgeSelect,k=n.value;n.value=${JSON.stringify(nudge ? "small" : "large")};selectExperiment();const b=[limit,minimumPct,maximumPct];n.value=k;selectExperiment();return b})()`,
+      );
+      expect(def(id).axes.x.range).toEqual([0, bounds[0]]);
+      expect(def(id).axes.y.range).toEqual([bounds[1], bounds[2]]);
       expect(s.length).toBe(3);
       runs.forEach((run: A, k: number) => {
         expect(xy(s[k]).x).toEqual(run.frames.map((f: A) => f.orbit));
@@ -594,14 +709,18 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
 
 describe("pg: clocks outside the lattice (lagAt)", () => {
   const ev = <T = A>(expr: string) => json<T>(OF, expr);
-  const cell = (i: number, j: number) => [-3.25 + (6.5 * i) / 96, -3.25 + (6.5 * j) / 96];
+  // his raster's cell centres (drawMap: ((col + .5)/count·2 − 1)·visualRadius)
+  const cell = (i: number, j: number) => [((i + 0.5) / 97) * 6.5 - 3.25, ((j + 0.5) / 97) * 6.5 - 3.25];
 
-  it("of-ring-map is log10 of lagAt on his 97 × 97 raster, blank inside the ring", () => {
-    for (const [sources, key] of [
-      [0, "total"],
-      [1, "lattices"],
+  it("of-ring-map is lagAt at his 97 × 97 cell centres on his linear scale to his cap, blank inside the ring", {
+    timeout: 120_000,
+  }, () => {
+    expect(ev<number>("raster.width")).toBe(97);
+    for (const [sources, key, cap] of [
+      [0, "total", 10500],
+      [1, "lattices", 900],
     ] as const) {
-      const s = at("of-ring-map", { sources }, 5);
+      const s = at("of-ring-map", { sources, play: 1 }, 5);
       const frame = Math.round(4 * 48);
       const map = s[0];
       if (map?.kind !== "heatmap") throw new Error("no heatmap");
@@ -612,19 +731,42 @@ describe("pg: clocks outside the lattice (lagAt)", () => {
       ] as const) {
         const [x, y] = cell(i, j);
         expect(map.v[j * 97 + i]).toBe(
-          Math.fround(Math.log10(ev<number>(`lagAt(${x},${y},ringViews[${frame}],radiusM).${key}`))),
+          Math.fround(ev<number>(`lagAt(${x},${y},ringViews[${frame}],radiusM).${key}`)),
         );
       }
       expect(Number.isNaN(map.v[48 * 97 + 48])).toBe(true);
       expect(P3(s[1], 3)).toEqual(ev<number[]>(`ringViews[${frame}][3].slice(0,2)`));
-      expect(map.label).toContain("orbit 4");
+      expect(map.label).toContain("4.00 orbits");
+      expect(map.range).toEqual([0, cap]);
+      expect(map.x[0]).toBeCloseTo(cell(0, 0)[0] ?? 0, 12);
+      // page load: paused at orbit 0
+      const still = at("of-ring-map", { sources }, 5)[0];
+      if (still?.kind !== "heatmap") throw new Error("no heatmap");
+      const [x, y] = cell(80, 48);
+      expect(still.v[48 * 97 + 80]).toBe(
+        Math.fround(ev<number>(`lagAt(${x},${y},ringViews[0],radiusM).${key}`)),
+      );
     }
+    // his caps are what his drawMap writes into #ramp-max
+    expect(
+      ev<string>(
+        "(()=>{const m0=mode;mode='array';drawMap(arrayBodies,'lattices',2,'t');const r=$('ramp-max').textContent;mode=m0;lastMapKey=null;draw();return r})()",
+      ),
+    ).toBe("19+ ns/h");
     expect(ev<number>("coefficient")).toBeCloseTo(20358553253.7, 1);
   });
 
-  it("of-ring-profile prints 4,870.403 and 255.799 ns/h at two ring radii", () => {
+  it("of-ring-profile prints 4,870.403 and 255.799 ns/h at two ring radii", { timeout: 120_000 }, () => {
     const s = at("of-ring-profile");
-    expect(s[2]?.label).toBe("Clock at 2 R: 4870.403 ns/h, of which lattices 255.799 ns/h");
+    expect(s[2]?.label).toBe(
+      "Clock at 2 R (600,000 km from center): 4,870.403 ns/h, of which lattices 255.799 ns/h",
+    );
+    // his decade bounds at orbit 0 and his start at the outer edge
+    const b = ev<number[]>(
+      "(()=>{const s=Array.from({length:120},(_,i)=>lagAt(outerEdge+(3.25-outerEdge)*i/119,0,ringViews[0],radiusM));return [10**Math.floor(Math.log10(Math.min(...s.map(r=>r.lattices)))),10**Math.ceil(Math.log10(Math.max(...s.map(r=>r.total)))),outerEdge]})()",
+    );
+    expect(def("of-ring-profile").axes.y.range).toEqual([b[0], b[1]]);
+    expect(def("of-ring-profile").axes.x.range?.[0]).toBeCloseTo(b[2] ?? 0, 4);
     const line = xy(s[0]);
     expect(line.x[0]).toBe(ev<number>("outerEdge"));
     expect(line.y[77]).toBe(ev<number>(`lagAt(${line.x[77]},0,ringViews[0],radiusM).total`));
@@ -633,11 +775,16 @@ describe("pg: clocks outside the lattice (lagAt)", () => {
     expect(at("of-ring-profile", { probe: 3 })[2]?.label).toContain("Clock at 3 R");
   });
 
-  it("of-array-* print 233.53 and 115.46 ns/h, the same as the interplanetary page's data", () => {
+  it("of-array-* print 233.53 and 115.46 ns/h, the same as the interplanetary page's data", {
+    timeout: 120_000,
+  }, () => {
     const s = at("of-array-profile");
-    expect(s[2]?.label).toBe("Clock at 2 AU: 115.458 ns/h, of which lattices 5.652 ns/h");
+    expect(s[2]?.label).toContain("115.458 ns/h, of which lattices 5.652 ns/h");
+    expect(s[2]?.label).toContain(" km from center");
     const center = at("of-array-profile", { probe: 0 });
-    expect(center[2]?.label).toBe("Clock at 0 AU: 233.528 ns/h, of which lattices 11.431 ns/h");
+    expect(center[2]?.label).toBe(
+      "Clock at 0 AU (Empty center): 233.528 ns/h, of which lattices 11.431 ns/h",
+    );
     const T = g("latticeTest");
     expect(xy(center[2]).y[0]).toBeCloseTo(T.frames[0].centerNsHour, 3);
     expect(xy(s[2]).y[0]).toBeCloseTo(T.frames[0].farNsHour, 3);
@@ -645,13 +792,16 @@ describe("pg: clocks outside the lattice (lagAt)", () => {
     expect(line.y[50]).toBe(ev<number>(`lagAt(${line.x[50]},0,arrayBodies,AU).total`));
     const map = at("of-array-map")[0];
     if (map?.kind !== "heatmap") throw new Error("no heatmap");
-    expect(map.v[48 * 97 + 48]).toBe(Math.fround(Math.log10(ev<number>("lagAt(0,0,arrayBodies,AU).total"))));
+    expect(map.v[48 * 97 + 48]).toBe(Math.fround(ev<number>("lagAt(0,0,arrayBodies,AU).total")));
+    expect(map.range).toEqual([0, 360]);
     const [x, y] = cell(11, 70);
     const lattices = at("of-array-map", { sources: 1 })[0];
     if (lattices?.kind !== "heatmap") throw new Error("no heatmap");
     expect(lattices.v[70 * 97 + 11]).toBe(
-      Math.fround(Math.log10(ev<number>(`lagAt(${x},${y},arrayBodies,AU).lattices`))),
+      Math.fround(ev<number>(`lagAt(${x},${y},arrayBodies,AU).lattices`)),
     );
+    expect(lattices.range).toEqual([0, 19]);
+    expect(def("of-array-profile").axes.y.range).toEqual([1, 1000]);
     expect(xy(at("of-array-map")[1]).x.length + xy(at("of-array-map")[2]).x.length).toBe(96);
   });
 });
@@ -708,18 +858,23 @@ describe("pg: level-8 lab (lab globals + level8-checks.js)", () => {
   it("l8-ledger equals levelEight.embedded: 8.5513 as/h for the chamber parts", { timeout: 60_000 }, () => {
     const s = at("l8-ledger");
     const e = lev().embedded(data(), "site", 0, true);
-    expect(xy(s[0]).y).toEqual(e.ledger.map((row: A) => 3600 * row.total));
+    // his opening scope (Level 1): the rows before row 8; the black-hole scope: every row
+    const upTo8 = e.ledger.findIndex((row: A) => row.name.startsWith("8"));
+    expect(upTo8).toBeGreaterThan(0);
+    expect(xy(s[0]).y).toEqual(e.ledger.slice(0, upTo8).map((row: A) => 3600 * row.total));
+    expect(xy(at("l8-ledger", { scope: 8 })[0]).y).toEqual(e.ledger.map((row: A) => 3600 * row.total));
     expect(xy(s[0]).y[0]).toBeCloseTo(8.5513e-18, 21);
     expect(xy(s[0]).y[2]).toBeCloseTo(19.706e-18, 20);
     expect(e.ledger[0].name).toBe("1 · Chamber parts");
-    const cavity = at("l8-ledger", { placement: 1 });
+    const cavity = at("l8-ledger", { placement: 1, scope: 8 });
     expect(xy(cavity[0]).y.at(-1)).toBe(3600 * lev().embedded(data(), "cavity", 0, true).total);
   });
 
   it("l8-tuning equals levelEight.tuning: 17.82 as/h for the baseline cube", { timeout: 60_000 }, () => {
     const s = at("l8-tuning");
     const base = xy(s[0]);
-    expect(base.x).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(base.x).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(xy(at("l8-tuning", { scope: 8 })[0]).x).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(base.y[1]).toBe(3600 * lev().tuning(data(), 2, 0, "baseline", "held", true).loss);
     expect(base.y[1]).toBeCloseTo(17.82e-18, 20);
     expect(base.y[0]).toBeCloseTo(3.42e-22, 24);
@@ -754,16 +909,18 @@ describe("pg: level-8 lab (lab globals + level8-checks.js)", () => {
     const s = at("l8-hollow-cluster");
     const line = xy(s[0]);
     for (const i of [0, 60, 159]) expect(line.y[i]).toBeCloseTo(c.loss((line.x[i] ?? 0) * D.PC) * 3600e3, 9);
-    expect(xy(s[1]).y).toEqual([c.atCenter * 3600e3, c.outer * 3600e3, c.far * 3600e3]);
+    expect(hline(s).y).toBe(c.atCenter * 3600e3);
+    expect(xy(s[2]).y).toEqual([c.outer * 3600e3, c.far * 3600e3]);
+    expect(xy(s[2]).x).toEqual([15000, 150000]);
     expect(c.loss(c.inner / 3)).toBeCloseTo(c.atCenter, 12);
     expect(c.loss(D.PC * 15000)).toBeCloseTo(c.outer, 12);
     const small = at("l8-hollow-cluster", { unit: 1, hole: 5, radius: 30000 });
     const c2 = D.cluster({ suns: 1e12, radius: D.PC * 30000, hole: 0.05, unit: 1, beta: 0 });
-    expect(xy(small[1]).y[0]).toBe(c2.atCenter * 3600e3);
+    expect(hline(small).y).toBe(c2.atCenter * 3600e3);
   });
 
   it("l8-scene-3d equals levelEight.centers", () => {
-    const s = at("l8-scene-3d", {}, 2.5);
+    const s = at("l8-scene-3d", { play: 1 }, 2.5);
     const d = data();
     const LD = g("fieldLab").LIGHT_DAY;
     const now = lev().centers(d, 0.25 * d.geodesic.cycle);
@@ -779,6 +936,11 @@ describe("pg: level-8 lab (lab globals + level8-checks.js)", () => {
         .map((v: number) => v / LD),
     );
     expect(s.filter((q) => q.kind === "line").length).toBe(12);
+    // page load: paused at his phase slider
+    const still = at("l8-scene-3d", { phase: 250 }, 7);
+    now.forEach((p: number[], i: number) => {
+      expect(P3(still[12], i)).toEqual(p.map((v) => v / LD));
+    });
   });
 
   it("l8-tide-check* read his six stored runs", () => {
@@ -817,7 +979,7 @@ describe("pg: level-8 lab (lab globals + level8-checks.js)", () => {
     expect(Math.max(...s.y)).toBeCloseTo(8.84012, 5);
     expect(s.label).toContain("The black hole itself contributes 10.397 s/h");
     const orbit = xy(at("l8-passing-well-trace", { window: 1 })[0]);
-    expect(orbit.x.at(-1)).toBe(d.geodesic.cycle / 3600);
+    expect(orbit.x.at(-1)).toBe(d.geodesic.cycle / lev().YEAR);
     for (const i of [0, 100, 400])
       expect(orbit.y[i]).toBe(
         3600 * (1 - bg) * lev().localContribution(d, lev().centers(d, (d.geodesic.cycle * i) / 512), p) * 1e6,
@@ -831,7 +993,7 @@ describe("pg: orbit lab page", () => {
   const ev = <T = A>(expr: string) => json<T>(ORB, expr);
 
   it("orb-gravity-scene equals orbitLab.integrateFrame on his saved samples", () => {
-    const s = at("orb-gravity-scene", {}, 3);
+    const s = at("orb-gravity-scene", { play: 1 }, 3.6);
     const pts = ev<number[][]>("O.integrateFrame(O.system(6),'wide',0.3).points");
     expect(pts.length).toBe(7);
     pts.slice(1).forEach((p, i) => {
@@ -846,7 +1008,9 @@ describe("pg: orbit lab page", () => {
       ev<number[]>("O.integrateFrame(O.system(12),'nested',0).points[5]").map((v) => v * 1e-3),
     );
     // "nested" exists for 12 rings only; for 6 planets he falls back to the staggered layout
-    expect(P3(at("orb-gravity-scene", { layout: 3 }, 3)[1], 2)).toEqual(P3(s[1], 2));
+    expect(P3(at("orb-gravity-scene", { layout: 3, play: 1 }, 3.6)[1], 2)).toEqual(P3(s[1], 2));
+    // page load: paused at his phase slider
+    expect(P3(at("orb-gravity-scene", { phase: 300 }, 9)[1], 2)).toEqual(P3(s[1], 2));
   });
 
   it("orb-gravity-trace is his setup(): 51.667 µs/h, 1.1617 µs/h, 122.47 ps/h, 554 ps/h swing", () => {
@@ -872,9 +1036,9 @@ describe("pg: orbit lab page", () => {
   });
 
   it("orb-kerr-scene equals his kerrPoints on orbitLab.radialBench", () => {
-    const s = at("orb-kerr-scene", {}, 2);
+    const s = at("orb-kerr-scene", { play: 1 }, 3);
     const direct = ev<A>(
-      "(sys=>{const g=O.radialBench(sys,.6,Math.PI*12/180).physical;return {pts:kerrPoints(g,sys,g.cycle*.2),loss:g.meanLoss,stable:g.stable,same:g.cycle===state.geodesic.cycle};})(O.system(6))",
+      "(sys=>{const g=O.radialBench(sys,.6,Math.PI*12/180).physical;return {pts:kerrPoints(g,sys,g.cycle*.25),loss:g.meanLoss,stable:g.stable,same:g.cycle===state.geodesic.cycle};})(O.system(6))",
     );
     expect(direct.same).toBe(true); // the choice his own setup() makes for the default "formation" radius
     direct.pts.slice(1).forEach((p: number[], i: number) => {
@@ -907,9 +1071,9 @@ describe("pg: orbit lab page", () => {
     expect(hline(tr).y).toBe(d.mean);
     const dip = at("orb-driven-dipole");
     expect(xy(dip[0]).y[5]).toBe(d.g[0]);
-    const scene = at("orb-driven-scene", {}, 4);
+    const scene = at("orb-driven-scene", { play: 1 }, 3);
     const pts = ev<number[][]>(
-      "(sys=>{const d=O.rateExperiment(sys,.75,.35,1,1,1,'formation',.5);return Array.from({length:sys.count},(_,i)=>O.drivenPoint(sys,d.settings,.4*d.settings.window,i).orbit.p)})(O.system(6))",
+      "(sys=>{const d=O.rateExperiment(sys,.75,.35,1,1,1,'formation',.5);return Array.from({length:sys.count},(_,i)=>O.drivenPoint(sys,d.settings,.25*d.settings.window,i).orbit.p)})(O.system(6))",
     );
     pts.forEach((p, i) => {
       expect(P3(scene[0], i)).toEqual(p.map((v) => v * 1e-3));

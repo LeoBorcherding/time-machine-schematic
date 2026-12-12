@@ -3,7 +3,8 @@
 // lab/toolkit.js); the plots run against his unmodified lab scripts in a node vm.
 import { describe, expect, it } from "vitest";
 import type { Series } from "@/plot/contract";
-import { nodeLab, readRepoFile } from "../lab-node";
+import { hisClosure, hisProgram, hisText, topLevel } from "../his-source";
+import { nodeLab, nodePage, readRepoFile } from "../lab-node";
 import { defaultParams, makeSpec, plotDefs } from "../plots";
 import { defs, LEVEL_TITLES, lagText, visuals } from "./tka";
 
@@ -42,8 +43,12 @@ function checkSeries(id: string, series: Series[]) {
     if (s.kind === "line" || s.kind === "points") {
       expect(s.x.length, `${id} ${s.label}`).toBe(s.y.length);
       expect(s.x.length, `${id} ${s.label}`).toBeGreaterThan(0);
-      for (const v of [...s.x, ...s.y, ...(s.z ?? [])])
-        expect(Number.isFinite(v), `${id} ${s.label}`).toBe(true);
+      // a line may break at an index where every coordinate is NaN (his contour segments)
+      for (let k = 0; k < s.x.length; k++) {
+        const q = [s.x[k], s.y[k], ...(s.z ? [s.z[k]] : [])] as number[];
+        const gap = s.kind === "line" && q.every(Number.isNaN);
+        if (!gap) for (const v of q) expect(Number.isFinite(v), `${id} ${s.label}`).toBe(true);
+      }
       drawn += s.x.length;
     } else if (s.kind === "surface" || s.kind === "heatmap") {
       const v = s.kind === "surface" ? s.z : s.v;
@@ -57,7 +62,10 @@ function checkSeries(id: string, series: Series[]) {
       expect(s.origins.length).toBe(s.dirs.length);
       for (const v of [...s.origins, ...s.dirs]) expect(Number.isFinite(v)).toBe(true);
       drawn += s.origins.length;
-    } else if (s.kind === "hline") expect(Number.isFinite(s.y)).toBe(true);
+    } else if (s.kind === "hline") {
+      expect(Number.isFinite(s.y)).toBe(true);
+      drawn += 1;
+    }
   }
   expect(drawn, id).toBeGreaterThan(1);
 }
@@ -187,9 +195,11 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
         expect(v.reason?.length ?? 0, v.id).toBeGreaterThan(60);
       }
     }
-    expect(visuals.filter((v) => v.status !== "live").map((v) => v.id)).toEqual([
-      "toolkit-tk-speed-sweep-trace",
-    ]);
+    expect(visuals.filter((v) => v.status !== "live").map((v) => v.id)).toEqual([]);
+    // every value difference that remains must be his material's
+    for (const v of visuals)
+      for (const d of v.differences ?? [])
+        if (d.severity === "value") expect(d.text, v.id).toMatch(/^His material:/);
     // every plot of this group is used by some Visual
     const used = new Set(visuals.flatMap((v) => v.plots));
     for (const d of defs) expect(used.has(d.id), d.id).toBe(true);
@@ -214,7 +224,6 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
       tesla: 1,
       near: 0,
       distance: 1,
-      layer: 0,
       slice: 0,
       family: 0,
       original: 0,
@@ -225,7 +234,7 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
       primary: 0,
       design: 0,
       einsteinUnit: 2,
-      einsteinSize: 1,
+      einsteinSize: 10,
       hold: 0,
       size: 1,
       layers: 10,
@@ -238,6 +247,7 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
       role: 0,
       rocking: 0,
       light: 0,
+      limit: 0.75,
     };
     for (const d of defs)
       for (const p of d.params ?? []) {
@@ -245,7 +255,20 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
         // the held-structure plot starts at its lowest level (9); #beam-probe opens on the inside clock
         const own: Record<string, number> = {
           "toolkit-held-structure-scene.level": 9,
+          // #einstein-size option values are the sizes themselves (10 × core selected)
+          "toolkit-held-structure-scene.einsteinSize": 10,
           "toolkit-beam-frequency-sweep.probe": 0,
+          // his "Ring stacks’ own field" button exists at levels 10-11 only (time_machine.html:220)
+          "toolkit-layer-stacks-own-lag-well.level": 10,
+          "toolkit-layer-stacks-own-lag-lattice.level": 10,
+          "toolkit-layer-stacks-own-lag-slices-3d.level": 10,
+          "toolkit-layer-stacks-own-lag-slice-map.level": 10,
+          // a flat map shows one plane; "Three planes" is the 3D slices plot
+          ...Object.fromEntries(
+            ["gravity", "magnetic-energy", "magnetic-interference", "temporal-field", "stacks-own-lag"].map(
+              (s) => [`toolkit-layer-${s}-slice-map.slice`, 1],
+            ),
+          ),
         };
         expect(p.value, `${d.id}.${p.id}`).toBe(own[`${d.id}.${p.id}`] ?? want[p.id]);
       }
@@ -378,7 +401,7 @@ describe("tka plots build from his functions", () => {
     expect(labelled(build("toolkit-level-scene", { level: 4 }), "Inner cavity surface").label).toContain(
       "3.453 µs/h",
     );
-    expect(labelled(build("toolkit-level-scene", { level: 4 }), "Nearby clock").label).toContain(
+    expect(labelled(build("toolkit-level-scene", { level: 4 }), "Nearby held clock").label).toContain(
       "2.308 µs/h",
     );
     expect(labelled(build("toolkit-level-scene", { level: 9 }), "Held at the cavity center").label).toContain(
@@ -397,9 +420,9 @@ describe("tka plots build from his functions", () => {
     // his probe controls: near slider 50 → 12 m; far 365.25 light-days → 9.4607e15 m (1.43e-33 s/h)
     const probes = labelled(
       build("toolkit-level-scene", { level: 1, near: 50, distance: 365.25 }),
-      "Nearby clock",
+      "Nearby held clock",
     );
-    expect(probes.label).toContain("Nearby clock at 12 m");
+    expect(probes.label).toContain("Nearby held clock at 12 m");
     expect(probes.label).toContain("1.43e-33 s/h");
     expect(lp(probes).x[0]).toBeCloseTo(12 / sideOf(L.configuration(1, 0, false, "all")), 12);
     // pole field reaches the reading: 3 T against his direct call
@@ -410,9 +433,9 @@ describe("tka plots build from his functions", () => {
       0,
       0,
     ]).total;
-    expect(labelled(build("toolkit-level-scene", { level: 1, tesla: 3 }, 0), "Nearby clock").label).toContain(
-      `2.4 m: ${lagText(3600 * direct)}`,
-    );
+    expect(
+      labelled(build("toolkit-level-scene", { level: 1, tesla: 3 }, 0), "Nearby held clock").label,
+    ).toContain(`2.4 m: ${lagText(3600 * direct)}`);
   });
 
   it("toolkit-base-chamber-scene draws his sync clone for the four cards", () => {
@@ -508,7 +531,7 @@ describe("tka plots build from his functions", () => {
       labelled(build("toolkit-held-structure-scene", { level: 10, size: 10 }), "Held at the cavity").label,
     ).toContain("3,589 s/h");
     // Einstein cluster sizes: 1,200 / 2,250 / 2,841 / 3,173 s/h
-    const core = [0, 1, 2, 3].map(
+    const core = [1, 10, 100, 1000].map(
       (einsteinSize) =>
         labelled(build("toolkit-held-structure-scene", { level: 9, einsteinSize }), "Held at the cavity")
           .label,
@@ -559,61 +582,185 @@ describe("tka plots build from his functions", () => {
     expect(ball.some((s) => s.label.startsWith("Held ball edge"))).toBe(true);
   });
 
-  const AS = 3600e18;
-  it("toolkit-clock-rate-well equals labReadings.layers on the viewer's square", { timeout: 60_000 }, () => {
-    for (const [level, layer] of [
-      [1, 0],
-      [1, 2],
-      [6, 1],
-      [10, 4],
-      [11, 4],
-    ] as const) {
-      const [s] = build("toolkit-clock-rate-well", { level, layer }, 0);
-      if (s?.kind !== "surface") throw new Error("no surface");
+  // --- His field layers, through his own paint functions (his-source) -------------------------
+  const hisPage = () => nodePage("time_machine.html");
+  /** His page's own frame at a level and layer: setup() then frameState, unprojected and centred. */
+  // biome-ignore lint/suspicious/noExplicitAny: his page's frame object
+  const pageFrame = (level: number, field: string): any =>
+    hisPage()(
+      `element('level').value=${level};selectLevel(${level});field=${JSON.stringify(field)};phase=0;setup();(()=>{const f=frameState(800,600);f.project=p=>p;return f;})()`,
+    );
+  const LAYER_KEYS = [
+    ["gravity", "gravity"],
+    ["magnetic-energy", "magnetic"],
+    ["magnetic-interference", "overlap"],
+    ["temporal-field", "both"],
+    ["stacks-own-lag", "stacks"],
+  ] as const;
+
+  it("his-source cuts his functions out of lab/viewer.js byte for byte and leaves his files unchanged", async () => {
+    const lines = viewer.split("\n");
+    expect(hisText(viewer, "overlapDensity")).toBe(lines.slice(642, 656).join("\n"));
+    expect(hisText(viewer, "normalizer")).toBe(lines.slice(605, 621).join("\n"));
+    for (const d of topLevel(viewer).values()) expect(viewer.slice(d.start, d.end).trimEnd()).toBe(d.text);
+    expect(hisClosure(viewer, "overlapDensity").map((d) => d.name)).toEqual(["sourcesLab", "overlapDensity"]);
+    // the program is only his declarations plus the wrapper
+    const program = hisProgram(viewer, "paintWell", ["field", "element"]);
+    for (const d of hisClosure(viewer, "paintWell", ["field", "element"])) expect(program).toContain(d.text);
+    expect(String(g("his:overlapDensity"))).toBe(hisText(viewer, "overlapDensity"));
+    // @ts-expect-error plain .mjs module
+    const { check } = await import("../../../scripts/math-integrity.mjs");
+    expect(check().bad).toEqual([]);
+  });
+
+  it("his overlapDensity here equals his page's, at three levels and several points", {
+    timeout: 120_000,
+  }, () => {
+    const mine = g("his:overlapDensity");
+    for (const level of [1, 2, 3]) {
       const c = defaults(level);
       const scene = R.frame(c, 0);
-      const sets = R.sources(c, 0, T.defaultSpin(c), 1, scene, c.kind !== "chamber");
-      const side = sideOf(c);
-      const key = ["total", "gravity", "magnetic", "overlap", "stacks"][layer] as string;
-      for (const [i, j] of [
-        [0, 0],
-        [5, 30],
-        [s.nx - 1, 17],
-      ] as const) {
-        const p = [(-1 + (2 * i) / (s.nx - 1)) * side, (-1 + (2 * j) / (s.ny - 1)) * side, 0];
-        const direct = R.layers(c, scene, sets, p)[key];
-        expect(s.z[j * s.nx + i]).toBe(Math.fround(AS * direct));
+      const instant = R.sources(c, 0, T.defaultSpin(c), 1, scene, false)[0];
+      for (const q of [
+        [0.3, 0.2, 0.1],
+        [-0.7, 1.1, 0.4],
+        [1.9, -0.2, -0.6],
+      ]) {
+        const x = q.map((v) => v * c.extent);
+        const page = hisPage()(
+          `(()=>{const c=lab.configuration(${level},0,false,'all');const s=readings.frame(c,0);return overlapDensity({instant:readings.sources(c,0,sourcesLab.defaultSpin(c),1,s,false)[0]},${JSON.stringify(x)});})()`,
+        );
+        expect(mine({ instant }, x), `L${level} ${q}`).toBe(page);
       }
     }
-    // his legend at Level 1: 1.141e-21 … 3.985e-21 (temporal field), 2.118e-42 … 2.037e-41 (magnetic)
-    const range = (layer: number, level = 1) => {
-      const [s] = build("toolkit-clock-rate-well", { level, layer }, 0);
-      if (s?.kind !== "surface") throw new Error("no surface");
-      const v = Array.from(s.z).filter(Number.isFinite);
-      return [Math.min(...v) / AS, Math.max(...v) / AS];
+  });
+
+  it("each layer's well is his paintWell surface, equal to his page's, with his legend", {
+    timeout: 300_000,
+  }, () => {
+    for (const [slug, field] of LAYER_KEYS)
+      for (const level of field === "stacks" ? [10, 11] : field === "overlap" ? [1, 2] : [1, 5, 9]) {
+        const [s] = build(`toolkit-layer-${slug}-well`, { level }, 0);
+        if (s?.kind !== "surface") throw new Error("no surface");
+        const f = pageFrame(level, field);
+        hisPage()("var __polys=[]");
+        hisPage()(
+          `paintWell({seg(){},poly(q){__polys.push(q)}},__f=${"frameState(800,600)"}) `.replace(
+            "__f=frameState(800,600)",
+            "(()=>{const f=frameState(800,600);f.project=p=>p;globalThis.__f=f;return f;})()",
+          ),
+        );
+        const side = f.side;
+        expect(s.nx).toBe(Math.round(Math.sqrt(hisPage()("__polys.length") as number)) + 1);
+        for (const [i, j] of [
+          [0, 0],
+          [7, 21],
+          [s.nx - 1, 13],
+        ] as const) {
+          const x = (-1 + (2 * i) / (s.nx - 1)) * side;
+          const y = (-1 + (2 * j) / (s.ny - 1)) * side;
+          expect(s.z[j * s.nx + i], `${slug} L${level} (${i},${j})`).toBe(
+            Math.fround((hisPage()(`__f.surface(${x},${y})`) as number) / side),
+          );
+        }
+      }
+    // his legend at Level 1 (inventory): temporal field 1.141e-21 … 3.985e-21, magnetic 2.118e-42 … 2.037e-41,
+    // interference ±4.229 J/m³; Level 10 stacks 2.517e-18 … 6.566e-18
+    const norm = (field: string, level: number) => {
+      pageFrame(level, field);
+      return hisPage()(
+        "(()=>{const f=frameState(800,600);f.project=p=>p;const n=paintWell({seg(){},poly(){}},f);return [n.min,n.max];})()",
+      ) as [number, number];
     };
-    // (his legend clips at the 3% and 99.7% quantiles, so it sits inside the grid's true range)
-    expect(range(0)[0]).toBeLessThanOrEqual(1.141e-21);
-    expect(range(0)[1]).toBeGreaterThanOrEqual(3.985e-21);
-    expect(range(0)[1]).toBeLessThan(2 * 3.985e-21);
-    expect(range(2)[0]).toBeLessThanOrEqual(2.118e-42);
-    expect(range(2)[1]).toBeGreaterThanOrEqual(2.037e-41);
-    // "stacks" below level 10 falls back to the temporal field, as his button does
-    expect(build("toolkit-clock-rate-well", { level: 5, layer: 4 })[0]?.label).toContain("Temporal field");
-    // family: held clocks at level 10 use the held loss, riders the riding loss
-    const held = build("toolkit-clock-rate-well", { level: 10, layer: 1, family: 1 })[0];
-    const c = R.stackWell({
-      hold: "limit",
-      size: 1,
-      layers: 10,
-      step: 0.3,
-      family: "held",
-      frame: "cavity",
-      turn: 0,
-      layout: "coaxial",
-    });
-    if (held?.kind !== "surface") throw new Error("no surface");
-    expect(held.z[0]).toBe(Math.fround(AS * R.gravity(c, R.frame(c, 0), [-sideOf(c), -sideOf(c), 0])));
+    const legend = (slug: string, level: number) =>
+      build(`toolkit-layer-${slug}-well`, { level })[0]?.label ?? "";
+    const lagFn = g("his:lag");
+    const [b0, b1] = norm("both", 1);
+    near(b0, 1.141e-21, 1e-3);
+    near(b1, 3.985e-21, 1e-3);
+    expect(legend("temporal-field", 1)).toContain(`${lagFn(3600 * b0)} … ${lagFn(3600 * b1)}`);
+    const [m0, m1] = norm("magnetic", 1);
+    near(m0, 2.118e-42, 1e-3);
+    near(m1, 2.037e-41, 1e-3);
+    const [o0, o1] = norm("overlap", 1);
+    near(o1, 4.229, 1e-3);
+    expect(o0).toBe(-o1);
+    expect(legend("magnetic-interference", 1)).toContain(
+      "Interference energy · opposed ← → aligned: −4.2e+0 J/m³ … 4.2e+0 J/m³",
+    );
+    const [s0, s1] = norm("stacks", 10);
+    near(s0, 2.517e-18, 1e-3);
+    near(s1, 6.566e-18, 1e-3);
+    expect(legend("stacks-own-lag", 10)).toContain(`${lagFn(3600 * s0)} … ${lagFn(3600 * s1)}`);
+    expect(legend("stacks-own-lag", 1)).toContain("nothing to draw here");
+  });
+
+  it("each layer's contour slices are his paintSlices segments at his cuts", { timeout: 300_000 }, () => {
+    for (const [slug, field] of LAYER_KEYS)
+      for (const level of field === "stacks" ? [10] : [1, 4]) {
+        const series = build(`toolkit-layer-${slug}-slices-3d`, { level }, 0);
+        const f = pageFrame(level, field);
+        hisPage()("element('slice').value='all'");
+        const segs = hisPage()(
+          "(()=>{const f=frameState(800,600);f.project=p=>p;f.tint=n=>n;const out=[];paintSlices({seg(a,b,v){out.push([...a,...b,v])},poly(){}},f);return JSON.stringify(out);})()",
+        );
+        const want: number[][] = JSON.parse(segs as string);
+        const line = series.find((s) => s.kind === "line" && "c" in s && s.c);
+        if (!want.length) {
+          expect(line, `${slug} L${level}`).toBeUndefined();
+          continue;
+        }
+        if (line?.kind !== "line") throw new Error(`${slug} L${level}: no contour line`);
+        expect(line.x.length).toBe(3 * want.length);
+        for (const k of [0, Math.floor(want.length / 2), want.length - 1]) {
+          const w = want[k] as number[];
+          expect(line.x[3 * k]).toBe((w[0] as number) / f.side);
+          expect(line.z?.[3 * k + 1]).toBe((w[5] as number) / f.side);
+          expect(line.c?.[3 * k]).toBe(w[6]);
+        }
+      }
+    // his ten cuts (viewer.js:740)
+    const map = build("toolkit-layer-gravity-slice-map", { level: 1 })[0];
+    if (map?.kind !== "heatmap") throw new Error("no heatmap");
+    expect(map.contours).toEqual([0.08, 0.2, 0.32, 0.44, 0.55, 0.65, 0.74, 0.82, 0.89, 0.95]);
+    const signed = build("toolkit-layer-magnetic-interference-slice-map", { level: 1 })[0];
+    if (signed?.kind !== "heatmap") throw new Error("no heatmap");
+    expect(signed.contours).toEqual([-0.9, -0.7, -0.5, -0.3, -0.12, 0.12, 0.3, 0.5, 0.7, 0.9]);
+    expect(signed.range).toEqual([-1, 1]);
+  });
+
+  it("each layer's slice map is his normalizer over his sampledField on his planes", {
+    timeout: 300_000,
+  }, () => {
+    for (const [slug, field] of LAYER_KEYS)
+      for (const [level, slice] of (field === "stacks"
+        ? [[10, 1]]
+        : [
+            [1, 1],
+            [2, 2],
+            [6, 3],
+          ]) as [number, number][]) {
+        const [s] = build(`toolkit-layer-${slug}-slice-map`, { level, slice }, 0);
+        if (s?.kind !== "heatmap") throw new Error("no heatmap");
+        const name = ["", "xy", "xz", "yz"][slice as number];
+        const f = pageFrame(level as number, field);
+        hisPage()(`element('slice').value=${JSON.stringify(name)}`);
+        hisPage()(
+          "globalThis.__f=(()=>{const f=frameState(800,600);f.project=p=>p;f.tint=n=>n;globalThis.__n=paintSlices({seg(){},poly(){}},f);return f;})()",
+        );
+        for (const [i, j] of [
+          [3, 3],
+          [20, 30],
+          [40, 11],
+        ] as const) {
+          const a = (-1 + (2 * i) / 40) * f.side;
+          const b = (-1 + (2 * j) / 40) * f.side;
+          const want = hisPage()(
+            `(()=>{if(!__n)return NaN;const w=sampledField(__f,labCamera.plane(${JSON.stringify(name)},${a},${b}));return Number.isFinite(w)?__n.f(w):NaN;})()`,
+          ) as number;
+          expect(s.v[j * 41 + i], `${slug} L${level} ${name} (${i},${j})`).toBe(Math.fround(want));
+        }
+      }
   });
 
   it("the magnetic term of planets and clusters is the same at every time (built once in the plots)", () => {
@@ -630,168 +777,314 @@ describe("tka plots build from his functions", () => {
     }
   });
 
-  it("toolkit-contour-slices equals labReadings.layers on each plane", () => {
-    const c = defaults(6);
-    const scene = R.frame(c, 0);
-    const sets = R.sources(c, 0, T.defaultSpin(c), 1, scene, true);
-    const side = sideOf(c);
-    const planes = [
-      (a: number, b: number) => [a, b, 0],
-      (a: number, b: number) => [a, 0, b],
-      (a: number, b: number) => [0, a, b],
-    ];
-    planes.forEach((at, slice) => {
-      const [s] = build("toolkit-contour-slices", { level: 6, slice }, 0);
-      if (s?.kind !== "heatmap") throw new Error("no heatmap");
-      const i = 7;
-      const j = 22;
-      const p = at((-1 + (2 * i) / (s.nx - 1)) * side, (-1 + (2 * j) / (s.ny - 1)) * side);
-      expect(s.v[j * s.nx + i]).toBe(Math.fround(AS * R.layers(c, scene, sets, p).total));
-    });
-  });
-
-  it("toolkit-magnetic-field-vectors points along temporalSources.field", () => {
+  it("toolkit-magnetic-field-vectors is his paintLines: his segments, his moments, along his field", {
+    timeout: 300_000,
+  }, () => {
     for (const level of [1, 2, 3]) {
-      const series = build("toolkit-magnetic-field-vectors", { level, tesla: 2 }, 0);
-      const v = series.find((s) => s.kind === "vectors");
-      if (v?.kind !== "vectors") throw new Error("no vectors");
-      const c = defaults(level);
-      const scene = R.frame(c, 0);
-      const instant = R.sources(c, 0, T.defaultSpin(c), 2, scene, false)[0];
-      const set =
-        instant.list.length > 40
-          ? {
-              list: instant.groups.map((q: { p: number[]; r: number; m: number[] }) => ({
-                p: q.p,
-                r: q.r,
-                m: q.m,
-              })),
-              t: instant.t,
-            }
-          : instant;
-      const side = sideOf(c);
-      const k = 3 * 11;
-      const x = [0, 1, 2].map((a) => (v.origins[k + a] ?? 0) * side);
-      const b: number[] = T.field(set, x, false);
-      const mag = Math.hypot(...b);
-      const len = Math.hypot(v.dirs[k] ?? 0, v.dirs[k + 1] ?? 0, v.dirs[k + 2] ?? 0);
-      [0, 1, 2].forEach((a) => {
-        expect((v.dirs[k + a] ?? 0) / len).toBeCloseTo((b[a] ?? 0) / mag, 3);
-      });
+      const series = build("toolkit-magnetic-field-vectors", { level }, 0);
+      const f = pageFrame(level, "both");
+      const want: number[][] = JSON.parse(
+        hisPage()(
+          "(()=>{const f=frameState(800,600);f.project=p=>p;const out=[];paintLines({seg(a,b,v){out.push([...a,...b,...v])},poly(){}},f);return JSON.stringify(out);})()",
+        ) as string,
+      );
+      const white = (w: number[]) => w[6] === 255 && w[7] === 255 && w[8] === 255;
+      const lines = series.find((s) => s.label.includes("field lines"));
+      const moments = series.find((s) => s.label === "Magnetic moments");
+      if (lines?.kind !== "line" || moments?.kind !== "line") throw new Error(`L${level}: no lines`);
+      const wl = want.filter((w) => !white(w));
+      const wm = want.filter(white);
+      expect(lines.x.length).toBe(3 * wl.length);
+      expect(moments.x.length).toBe(3 * wm.length);
+      // his line counts: 58 at level 1, 146 at level 2, 96 at level 3
+      expect(lines.label).toContain(`${[58, 146, 96][level - 1]} field lines`);
+      const step = Math.max(1, Math.floor(wl.length / 25));
+      for (let k = 0; k < wl.length; k += step) {
+        const w = wl[k] as number[];
+        expect(lines.x[3 * k]).toBe((w[0] as number) / f.side);
+        expect(lines.y[3 * k + 1]).toBe((w[4] as number) / f.side);
+        expect(lines.z?.[3 * k + 1]).toBe((w[5] as number) / f.side);
+      }
     }
-    expect(build("toolkit-magnetic-field-vectors", { tesla: 0 }).some((s) => s.kind === "vectors")).toBe(
-      false,
+    // 24 segments of the level 1 lines run along his field at their midpoint (his midpoint rule)
+    const c = defaults(1);
+    const instant = R.sources(c, 0, T.defaultSpin(c), 1, R.frame(c, 0), false)[0];
+    const sources = instant.list.filter((s: { smeared?: boolean }) => !s.smeared);
+    const fieldAt = (x: number[]) =>
+      sources.reduce(
+        (b: number[], s: { at?: unknown }) => {
+          const v = s.at ? T.field({ list: [s], t: instant.t }, x, true) : T.fieldOf(s, x);
+          return b.map((u, i) => u + v[i]);
+        },
+        [0, 0, 0],
+      );
+    const lines = build("toolkit-magnetic-field-vectors", { level: 1 }, 0).find((s) =>
+      s.label.includes("field lines"),
+    );
+    if (lines?.kind !== "line") throw new Error("no lines");
+    const side = sideOf(c);
+    const n = lines.x.length / 3;
+    let checked = 0;
+    for (let k = 0; k < n && checked < 24; k += Math.floor(n / 24)) {
+      const a = [lines.x[3 * k], lines.y[3 * k], lines.z?.[3 * k]].map((v) => (v as number) * side);
+      const b = [lines.x[3 * k + 1], lines.y[3 * k + 1], lines.z?.[3 * k + 1]].map(
+        (v) => (v as number) * side,
+      );
+      const d = b.map((v, i) => v - (a[i] as number));
+      const len = Math.hypot(...d);
+      const ba = fieldAt(a);
+      const mid = a.map((v, i) => v + (d[i] as number) / 2);
+      const bm = fieldAt(mid);
+      // either sign: lines are traced both ways from the golden-angle seeds
+      const cos = Math.abs(d.reduce((s, v, i) => s + v * (bm[i] as number), 0)) / (len * Math.hypot(...bm));
+      expect(cos, `segment ${k}`).toBeGreaterThan(0.98);
+      expect(Math.hypot(...ba)).toBeGreaterThan(0);
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(20);
+    // his single-magnet field falls as 1/r³ far away (fieldOf is a dipole outside the magnet)
+    const m = sources[0] as { p: number[]; m: number[]; r: number };
+    const axis = m.m.map((v) => v / Math.hypot(...m.m));
+    const at = (r: number) =>
+      Math.hypot(
+        ...T.fieldOf(
+          m,
+          m.p.map((v, i) => v + r * (axis[i] as number)),
+        ),
+      );
+    const r0 = 50 * m.r;
+    expect(at(2 * r0) / at(r0)).toBeCloseTo(1 / 8, 4);
+    // above level 3 and at 0 T his view draws no lines
+    expect(build("toolkit-magnetic-field-vectors", { level: 5 })[0]?.label).toContain(
+      "No field lines at this scale",
+    );
+    expect(build("toolkit-magnetic-field-vectors", { tesla: 0 })[0]?.label).toContain(
+      "No magnetic field at 0 T",
     );
   });
 
-  it("toolkit-rider-clock uses fieldLab.velocities, deficit and peak", () => {
-    const series = build("toolkit-rider-clock");
-    const body = lp(series[0]);
-    const magnet = lp(series[1]);
-    expect(body.x.length).toBe(96);
-    const types: string[] = L.snapshot(T.block, 0, true).bodies.map((b: { type: string }) => b.type);
-    body.x.forEach((ph, i) => {
-      const v = L.velocities(T.block, ph);
-      expect(body.y[i]).toBe(Math.hypot(...v[types.indexOf("body")]));
-      expect(magnet.y[i]).toBe(Math.hypot(...v[types.indexOf("magnet")]));
-    });
-    // his ticking table: Level 1 "Riding a heavy sphere" 89.73 ps/h (almost all motion)
-    expect(body.label).toContain("Riding a heavy sphere");
-    expect(body.label).toContain("89.73 ps/h");
-    // his readout at 30% of c: 165.8 s/h
-    near(3600 * L.deficit(0.3), 165.8);
-    expect(lp(build("toolkit-rider-clock", { beta: 0.3 })[0]).label).toContain("165.8 s/h");
+  it("the layer maps carry his values at 24 points: on-axis, equatorial, near a magnet, far, across the interference sign", {
+    timeout: 300_000,
+  }, () => {
+    const c = defaults(1);
+    const scene = R.frame(c, 0);
+    const sets = R.sources(c, 0, T.defaultSpin(c), 1, scene, false);
+    const instant = R.sources(c, 0, T.defaultSpin(c), 1, scene, false)[0];
+    const od = g("his:overlapDensity");
+    const plane = g("labCamera").plane;
+    const side = sideOf(c);
+    for (const [slug, field, key] of [
+      ["gravity", "gravity", "gravity"],
+      ["magnetic-energy", "magnetic", "magnetic"],
+      ["magnetic-interference", "overlap", "overlap"],
+      ["temporal-field", "both", "total"],
+    ] as const)
+      for (const slice of [1, 2]) {
+        const name = ["", "xy", "xz"][slice] as string;
+        const [s] = build(`toolkit-layer-${slug}-slice-map`, { level: 1, slice }, 0);
+        if (s?.kind !== "heatmap") throw new Error("no heatmap");
+        pageFrame(1, field);
+        hisPage()(`element('slice').value=${JSON.stringify(name)}`);
+        hisPage()(
+          "(()=>{const f=frameState(800,600);f.project=p=>p;f.tint=n=>n;globalThis.__n=paintSlices({seg(){},poly(){}},f);})()",
+        );
+        const direct = (i: number, j: number) => {
+          const x = plane(name, (-1 + (2 * i) / 40) * side, (-1 + (2 * j) / 40) * side);
+          return field === "overlap" ? od({ instant }, x) : R.layers(c, scene, sets, x)[key];
+        };
+        // nodes: centre column (on-axis), centre row (equatorial), near each magnet, corners (far)
+        const nodes: [number, number][] = [
+          [20, 20],
+          [20, 5],
+          [20, 35],
+          [20, 12],
+          [20, 28],
+          [5, 20],
+          [35, 20],
+          [12, 20],
+          [28, 20],
+          [0, 0],
+          [40, 0],
+          [0, 40],
+          [40, 40],
+        ];
+        for (const b of instant.list) {
+          const q = name === "xy" ? [b.p[0], b.p[1]] : [b.p[0], b.p[2]];
+          nodes.push([
+            Math.round((((q[0] as number) / side + 1) / 2) * 40),
+            Math.round((((q[1] as number) / side + 1) / 2) * 40),
+          ]);
+        }
+        // where the interference changes sign along the centre row
+        if (field === "overlap")
+          for (let i = 0; i < 40 && nodes.length < 30; i++)
+            if (Math.sign(direct(i, 20)) !== Math.sign(direct(i + 1, 20))) nodes.push([i, 20], [i + 1, 20]);
+        while (nodes.length < 24) nodes.push([nodes.length, 40 - nodes.length]);
+        let sign = 0;
+        for (const [i, j] of nodes.filter(([i, j]) => i >= 0 && j >= 0 && i <= 40 && j <= 40)) {
+          const v = direct(i, j);
+          const want = Number.isFinite(v) ? (hisPage()(`__n.f(${v})`) as number) : Number.NaN;
+          expect(s.v[j * 41 + i], `${slug} ${name} (${i},${j})`).toBe(Math.fround(want));
+          if (field === "overlap" && v) {
+            expect(Math.sign(s.v[j * 41 + i] as number)).toBe(Math.sign(v));
+            sign |= v > 0 ? 1 : 2;
+          }
+        }
+        if (field === "overlap") expect(sign, "both signs sampled").toBe(3);
+      }
   });
 
-  it("toolkit-probe-wave-trace equals labReadings.layers at his probe points", { timeout: 60_000 }, () => {
-    const keys = ["gravity", "magnetic", "overlap", "total"] as const;
+  it("toolkit-rider-clock is his riderMotion readout", { timeout: 120_000 }, () => {
+    const series = build("toolkit-rider-clock");
+    expect(series[0]?.label).toBe(
+      "Clock riding a heavy sphere · 89.66 ps/h · Motion lag per local hour in one chamber · mean speed 65.29 m/s, peak 89.05 m/s",
+    );
+    const P0 = hisPage()("JSON.stringify(riderMotion(false))") as string;
+    const rider = JSON.parse(P0);
+    expect(series[0]?.kind === "hline" && series[0].y).toBe(rider.speed);
+    expect(series[1]?.kind === "hline" && series[1].y).toBe(rider.peak);
+    expect(build("toolkit-rider-clock", { source: 1 })[0]?.label).toContain(
+      "Clock riding an orbiting electromagnet",
+    );
+    // his readout at 30% of c: 165.8 s/h
+    expect(build("toolkit-rider-clock", { beta: 0.3 })[0]?.label).toContain(
+      "165.8 s/h · Motion lag per local hour in one chamber · 30% of c",
+    );
+    // the charged sphere (Level 15 part 1): 62.59 s/h, mean 0.1668c, peak 0.262c
+    expect(labelled(build("toolkit-base-chamber-scene"), "charged sphere").label).toContain(
+      "Clock riding a charged sphere · 62.59 s/h · breathing ±0.25 m at 50 MHz, mean speed 0.1668c, peak 0.262c",
+    );
+  });
+
+  it("toolkit-probe-wave-trace is his sampled() lanes, equal to his page's, with his card numbers", {
+    timeout: 300_000,
+  }, () => {
+    const names = [
+      "Gravity",
+      "Magnetic field energy",
+      "Magnetic interference",
+      "Temporal field (all combined)",
+    ];
     for (const [level, probe] of [
       [1, 1],
       [1, 0],
       [2, 2],
       [6, 1],
+      [9, 0],
     ] as const) {
       const lanes = build("toolkit-probe-wave-trace", { level, probe }).map(lp);
-      const names = [
-        "Gravity",
-        "Magnetic field energy",
-        "Magnetic interference",
-        "Temporal field (all combined)",
-      ];
-      const lane = (i: number) => lanes.find((l) => l.label.startsWith(`${names[i]}:`));
-      const c = defaults(level);
-      const spin = T.defaultSpin(c);
-      const window = c.kind === "chamber" ? 2 : c.period;
-      expect(lane(0)?.x.length).toBe(81);
-      expect(lane(0)?.x.at(-1)).toBe(window);
-      for (const i of [0, 13, 57, 80]) {
-        const t = (i / 80) * window;
-        const scene = R.frame(c, t);
-        const sets = R.sources(c, t, spin, 1, scene, c.kind !== "chamber");
-        const points = L.samplePoints(
-          c,
-          (t / c.period) % 1,
-          c.near,
-          Math.max(1.01 * c.extent, L.LIGHT_DAY),
-          0,
-          "surface",
-        );
-        const direct = R.layers(c, scene, sets, points[["core", "near", "far"][probe] as string]);
-        keys.forEach((k, n) => {
-          const at = lane(n)?.x.indexOf(t) ?? -1;
-          if (direct[k] > 0) expect(lane(n)?.y[at], `L${level} ${k} at ${t}`).toBe(3600 * direct[k]);
-          else expect(at).toBe(-1);
+      const key = ["core", "near", "far"][probe] as string;
+      pageFrame(level, "both");
+      const period = hisPage()("viewState.period") as number;
+      const page = (expr: string) => hisPage()(expr) as number;
+      const at = [0, 64, 129, 256];
+      const want = [`data.${key}.gravity`, `data.${key}.magnetic`, `data.${key}.overlap`].map((ch) =>
+        at.map((i) => page(`deviation(${ch},${(period * i) / 256})`)),
+      );
+      want.push(at.map((i) => page(`resolvedTotal(data.${key},${(period * i) / 256})`)));
+      names.forEach((name, n) => {
+        const l = lanes.find((v) => v.label.startsWith(name));
+        if (n === 3 && !l) return;
+        expect(l, `L${level} ${name}`).toBeDefined();
+        const top = Math.max(...(l?.y ?? []).map(Math.abs));
+        at.forEach((i, k) => {
+          const w = want[n]?.[k] as number;
+          // the lane is his δD scaled to its own largest |δD|, so ratios to the largest sample match
+          if (top) expect(l?.x[i]).toBe((period * i) / 256);
+          if (!top) expect(l?.y[i]).toBe(0);
+          else expect(Math.sign(l?.y[i] ?? 0)).toBe(Math.sign(w));
         });
-      }
+      });
+      const mean = page(`clockLoss(data.${key})`);
+      const total = lanes.find((v) => v.label.startsWith("Temporal field"));
+      if (total) expect(total.label).toContain(`mean ${g("his:lag")(3600 * mean)}`);
     }
-    // distant clock at Level 1: 5.21e-31 s/h at one light-day
-    near(lp(build("toolkit-probe-wave-trace", { level: 1, probe: 2 }).at(-1)).y[0], 5.21e-31, 2e-3);
+    // his Level 1 card (inventory, 160 steps over 2 s): nearby gravity mean 5.717 as/h, swing 4.148 as/h
+    const l1 = build("toolkit-probe-wave-trace", { level: 1, probe: 1 }).map(lp);
+    expect(l1[0]?.label).toBe("Gravity · mean 5.717 as/h · swing 4.148 as/h");
+    // distant clock: average only, 5.21e-31 s/h
+    expect(build("toolkit-probe-wave-trace", { level: 1, probe: 2 }).map(lp)[0]?.label).toContain(
+      "mean 5.21e-31 s/h",
+    );
     for (const level of [3, 4, 5, 8, 11])
       checkSeries(`trace L${level}`, build("toolkit-probe-wave-trace", { level }));
   });
 
-  it("toolkit-compare-levels-now carries his table where the level is steady", { timeout: 60_000 }, () => {
+  it("toolkit-compare-levels-now is his comparison table (sampled + clockLoss, ± wobble)", {
+    timeout: 120_000,
+  }, () => {
     const series = build("toolkit-compare-levels-now").map(lp);
-    const at = (probe: number, level: number) => series[probe]?.y[(series[probe]?.x ?? []).indexOf(level)];
-    // Level 4: 3.453 µs/h / 2.308 µs/h / 594.5 fs/h
-    near(at(0, 4), 3.453e-6);
-    near(at(1, 4), 2.308e-6);
-    near(at(2, 4), 594.5e-15);
-    // Level 8: 303.6 ms/h / 61.57 ms/h / 6.526 ms/h
-    near(at(0, 8), 303.6e-3);
-    near(at(1, 8), 61.57e-3);
-    near(at(2, 8), 6.526e-3);
-    // Level 9: 2,250 / 619.3 / 60.51 s/h; Levels 10 and 11: 2,517 / 1,817 / 8.592 s/h
-    near(at(0, 9), 2250);
-    near(at(1, 9), 619.3);
-    near(at(2, 9), 60.51);
-    for (const level of [10, 11]) {
-      near(at(0, level), 2517);
-      near(at(1, level), 1817);
-      near(at(2, level), 8.592);
-    }
-    const c8 = defaults(8);
-    expect(at(0, 8)).toBe(3600 * R.levelEightProbes(c8, c8.near, 10 * c8.extent, 0)[0].loss);
-    const c1 = defaults(1);
-    const scene = R.frame(c1, 0);
-    const sets = R.sources(c1, 0, T.defaultSpin(c1), 1, scene, false);
-    expect(at(0, 1)).toBe(3600 * R.layers(c1, scene, sets, [c1.magnetRadius, 0, 0]).total);
-    for (const level of [2, 5, 6, 7]) {
+    const mean = (name: string) => series.find((s) => s.label.startsWith(`${name} (`));
+    const at = (name: string, level: number) => mean(name)?.y[(mean(name)?.x ?? []).indexOf(level)];
+    // his table at defaults (inventory): Level 1 8.551 as/h / 5.993 as/h / 5.21e-31 s/h; L2 17.81 / 11.47 as/h;
+    // L4 3.453 µs/h / 2.308 µs/h / 594.5 fs/h; L5 2.743 µs/h; L6 51.68 / 10.29 µs/h; L7 9.107 ms/h;
+    // L8 303.6 / 61.57 / 6.526 ms/h; L9 2,250 / 619.3 / 60.51 s/h; L10-11 2,517 / 1,817 / 8.592 s/h
+    const printed: [string, number, number][] = [
+      ["Surface / center", 1, 8.551e-18],
+      ["Nearby", 1, 5.993e-18],
+      ["Distant", 1, 5.21e-31],
+      ["Surface / center", 2, 17.81e-18],
+      ["Nearby", 2, 11.47e-18],
+      ["Surface / center", 4, 3.453e-6],
+      ["Nearby", 4, 2.308e-6],
+      ["Distant", 4, 594.5e-15],
+      ["Surface / center", 5, 2.743e-6],
+      ["Surface / center", 6, 51.68e-6],
+      ["Nearby", 6, 10.29e-6],
+      ["Surface / center", 7, 9.107e-3],
+      ["Surface / center", 8, 303.6e-3],
+      ["Nearby", 8, 61.57e-3],
+      ["Distant", 8, 6.526e-3],
+      ["Surface / center", 9, 2250],
+      ["Nearby", 9, 619.3],
+      ["Distant", 9, 60.51],
+      ["Surface / center", 10, 2517],
+      ["Nearby", 11, 1817],
+      ["Distant", 11, 8.592],
+    ];
+    for (const [name, level, v] of printed)
+      near(at(name, level), v, name === "Distant" && level === 1 ? 2e-3 : 6e-4);
+    // the same cells straight from his functions
+    const sampled = g("his:sampled");
+    const clockLoss = g("his:clockLoss");
+    for (const level of [1, 5, 9]) {
       const c = defaults(level);
-      const sc = R.frame(c, 0);
-      const ss = R.sources(c, 0, T.defaultSpin(c), 1, sc, c.kind !== "chamber");
-      const P = L.samplePoints(c, 0, c.near, Math.max(1.01 * c.extent, L.LIGHT_DAY), 0, "surface");
-      (["core", "near", "far"] as const).forEach((k, i) => {
-        expect(at(i, level)).toBe(3600 * R.layers(c, sc, ss, P[k]).total);
-      });
+      const spin = T.defaultSpin(c);
+      const far = g("his:farRadius")(c, c.near, 1);
+      const val = sampled(c, c.near, far, 0, "surface", 1, 48, spin, c.period || 4 / Math.max(spin, 1e-9));
+      expect(at("Nearby", level)).toBe(3600 * clockLoss(val.near));
     }
-    // chamber speed and far distance reach the table, as on his page
-    const moved = build("toolkit-compare-levels-now", { beta: 0.3, distance: 30 }).map(lp);
-    const c4 = L.configuration(4, 0.3, false, "all");
-    expect(moved[2]?.y[3]).toBe(3600 * L.gravity(c4, R.frame(c4, 0), 30 * L.LIGHT_DAY, 0, 0));
-    // the same order of size as his Level 1 mean, 8.551 as/h
-    expect((at(0, 1) ?? 0) / 8.551e-18).toBeGreaterThan(0.5);
-    expect((at(0, 1) ?? 0) / 8.551e-18).toBeLessThan(2);
+    // his wobble notes: Level 1 core "± 1.26e-20 s/h", Level 2 core "± 2.237 as/h", Level 5 near "± 404 ns/h"
+    const wobble = (name: string, level: number) => {
+      const s = series.find((v) => v.label.startsWith(`${name} ± wobble`));
+      return s?.y[(s?.x ?? []).indexOf(level)];
+    };
+    near(wobble("Surface / center", 1), 1.26e-20, 3e-3);
+    near(wobble("Surface / center", 2), 2.237e-18);
+    near(wobble("Nearby", 5), 404e-9, 2e-3);
+  });
+
+  it("toolkit-speed-sweep is his added-lag lanes: 3.915 as/h at 0.75c", { timeout: 120_000 }, () => {
+    const lanes = build("toolkit-speed-sweep").map(lp);
+    expect(lanes[0]?.label).toBe("Surface / center: 3.915 as/h at 0.75c");
+    expect(lanes[2]?.label).toBe("Distant clock: 2.66e-31 s/h at 0.75c");
+    // against his page with the speed trace selected
+    for (const level of [1, 2]) {
+      hisPage()(
+        `element('trace').value='speed';element('level').value=${level};selectLevel(${level});setup();`,
+      );
+      const page = ["core", "near", "far"].map(
+        (k) => hisPage()(`viewState.limitData.${k}.gravity.mean-viewState.base.${k}.gravity.mean`) as number,
+      );
+      const mine = build("toolkit-speed-sweep", { level }).map(lp);
+      page.forEach((m, i) => {
+        expect(mine[i]?.label, `L${level} lane ${i}`).toContain(`${g("his:lag")(3600 * m)} at 0.75c`);
+      });
+      const L1 = g("fieldLab");
+      for (const j of [0, 40, 97, 160])
+        expect(mine[1]?.y[j]).toBeCloseTo(L1.load((0.75 * j) / 160, "all") / L1.load(0.75, "all"), 12);
+    }
+    hisPage()("element('trace').value='wave'");
   });
 
   it("toolkit-ticking-peaks equals labReadings.peak and his ticking table", { timeout: 60_000 }, () => {
@@ -809,6 +1102,23 @@ describe("tka plots build from his functions", () => {
     });
     expect(loss?.label).toContain("Riding a heavy sphere");
     expect(loss?.label).toContain("Riding the top ring (γ = 11.1)");
+    // his "What slows it" parts: gravity, motion, magnetic, interference
+    for (const [name, k] of [
+      ["Gravity", "gravity"],
+      ["Motion", "motion"],
+      ["Magnetic", "magnetic"],
+      ["Interference", "overlap"],
+    ] as const) {
+      const part = series.find((s) => s.label.startsWith(`${name} part`));
+      const want = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        .map((level) => [
+          level,
+          3600 * R.peak(defaults(level), 1, T.defaultSpin(defaults(level)), false, hosts)[k],
+        ])
+        .filter(([, v]) => (v as number) > 0);
+      expect(part?.x ?? [], name).toEqual(want.map((w) => w[0]));
+      expect(part?.y ?? [], name).toEqual(want.map((w) => w[1]));
+    }
   });
 
   it("toolkit-one-clock-ledger equals labReadings.ledger: this clock loses 142 ms/h", {
