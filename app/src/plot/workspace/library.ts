@@ -23,8 +23,78 @@ export interface LibraryEntry {
   params: Param[];
   createdAt?: number;
   thumbnail?: Blob;
+  /** The demos of his original pages this plot redraws (empty for a plain model plot). */
+  demos: DemoRef[];
   /** Lowercased haystack for search. */
   text: string;
+}
+
+/** His original pages, in the order the library lists them. */
+export const PAGES = [
+  { id: "explainer", title: "Explainer (index.html)", short: "Explainer" },
+  { id: "paper", title: "Paper (temporal-mechanics.html)", short: "Paper" },
+  { id: "toolkit", title: "Toolkit (time_machine.html)", short: "Toolkit" },
+  { id: "archive", title: "Research archive viewers", short: "Archive" },
+] as const;
+export type PageId = (typeof PAGES)[number]["id"];
+
+/** A GIF, toolkit scene, page sim or archive viewer of his that a plot redraws live. */
+export interface DemoRef {
+  id: string;
+  title: string;
+  page: PageId;
+  /** Where it sits in his material, "file:line". */
+  where: string;
+  /** Position among that page's demos, in the order they appear in his page. */
+  order: number;
+}
+
+/** The research registry's map from his visuals to the plots that redraw them. */
+export interface VisualLike {
+  id: string;
+  kind: "gif" | "toolkit" | "page-sim" | "archive-viewer" | (string & {});
+  title: string;
+  where: string;
+  plots: string[];
+  status?: string;
+}
+
+export function pageOf(v: Pick<VisualLike, "kind" | "where">): PageId {
+  if (v.kind === "toolkit" || v.where.startsWith("time_machine.html")) return "toolkit";
+  if (v.kind === "archive-viewer" || v.where.startsWith("research-archive/")) return "archive";
+  return v.where.startsWith("temporal-mechanics.html") ? "paper" : "explainer";
+}
+
+const whereKey = (where: string): [string, number] => {
+  const m = /^(.*?):(\d+)/.exec(where);
+  return m ? [m[1]!, Number(m[2])] : [where, 0];
+};
+
+/**
+ * Each plot's demos. A page's demos are numbered in the order they appear in his page (file, then
+ * line; the registry's own order breaks ties), which is the order the "by page" view shows.
+ */
+export function demoIndex(visuals: VisualLike[]): Map<string, DemoRef[]> {
+  const byPage = new Map<PageId, { v: VisualLike; i: number }[]>();
+  visuals.forEach((v, i) => {
+    if (!v.plots.length) return;
+    const page = pageOf(v);
+    byPage.set(page, [...(byPage.get(page) ?? []), { v, i }]);
+  });
+  const out = new Map<string, DemoRef[]>();
+  for (const [page, list] of byPage) {
+    list.sort((a, b) => {
+      const [fa, la] = whereKey(a.v.where);
+      const [fb, lb] = whereKey(b.v.where);
+      // Within one file by line; different files keep the registry's order.
+      return fa === fb ? la - lb || a.i - b.i : a.i - b.i;
+    });
+    list.forEach(({ v }, order) => {
+      const ref: DemoRef = { id: v.id, title: v.title, page, where: v.where, order };
+      for (const p of v.plots) out.set(p, [...(out.get(p) ?? []), ref]);
+    });
+  }
+  return out;
 }
 
 // Structural inputs, so the index can be built in tests without the registry or a backend.
@@ -37,6 +107,8 @@ export interface DefLike {
   formulas?: string[];
   params?: Param[];
   heavy?: boolean;
+  /** Seconds his solve takes; such plots wait for a click like heavy ones. */
+  slowSeconds?: number;
   axes: PlotSpec["axes"];
   dims?: 2 | 3;
   note?: string;
@@ -94,6 +166,7 @@ export function adhocEntry(key: string, spec: PlotSpec): LibraryEntry {
     provenance: spec.provenance,
     source: spec.source,
     params: spec.params ?? [],
+    demos: [],
     text: hay(spec.title, spec.id),
   };
 }
@@ -104,7 +177,9 @@ export function buildLibrary(input: {
   groups: GroupLike[];
   agent?: AgentLike[];
   saved?: SavedLike[];
+  visuals?: VisualLike[];
 }): LibraryEntry[] {
+  const demosOf = demoIndex(input.visuals ?? []);
   const topicById = new Map(input.topics.map((t) => [t.id, t]));
   const groupById = new Map(input.groups.map((g) => [g.id, g]));
   const groupOrder = new Map(input.groups.map((g, i) => [g.id, i]));
@@ -122,10 +197,11 @@ export function buildLibrary(input: {
       topics: known,
       topicTitle: topic?.title,
       dims: d.dims ?? 2,
-      heavy: d.heavy,
+      heavy: d.heavy || !!d.slowSeconds || undefined,
       provenance: "computed-from-austins-model",
       source: d.source,
       params: d.params ?? [],
+      demos: demosOf.get(d.id) ?? [],
       text: hay(
         d.title,
         d.id,
@@ -137,6 +213,7 @@ export function buildLibrary(input: {
         ...(d.formulas ?? []),
         ...known.map((t) => topicById.get(t)?.title),
         groupById.get(group)?.title,
+        ...(demosOf.get(d.id) ?? []).flatMap((v) => [v.title, v.id, v.where, v.page]),
         "austin research model",
       ),
     };
@@ -162,6 +239,7 @@ export function buildLibrary(input: {
       provenance: r.plot.provenance ?? "agent-generated",
       source: r.plot.source,
       params: r.plot.params ?? [],
+      demos: [],
       createdAt: r.created * (r.created < 1e11 ? 1000 : 1),
       text: hay(
         r.plot.title,
@@ -187,6 +265,7 @@ export function buildLibrary(input: {
       provenance: s.provenance,
       source: s.source,
       params: [],
+      demos: [],
       createdAt: s.createdAt,
       thumbnail: s.thumbnail,
       text: hay(
@@ -204,14 +283,21 @@ export function buildLibrary(input: {
 
 export interface LibraryFilter {
   q?: string;
-  /** A topic group id, or "agent" / "saved". */
+  /** A topic group id, "agent" / "saved", or `page:<PageId>` / `page:models`. */
   group?: string;
 }
+
+const inGroup = (e: LibraryEntry, group: string) => {
+  if (!group.startsWith("page:")) return e.group === group;
+  const page = group.slice(5);
+  if (page === "models") return e.kind === "research" && e.demos.length === 0;
+  return e.demos.some((d) => d.page === page);
+};
 
 /** Every word of the query must appear; title matches come first, the library order breaks ties. */
 export function searchLibrary(entries: LibraryEntry[], f: LibraryFilter = {}): LibraryEntry[] {
   const words = (f.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const pool = f.group ? entries.filter((e) => e.group === f.group) : entries;
+  const pool = f.group ? entries.filter((e) => inGroup(e, f.group!)) : entries;
   if (!words.length) return pool;
   const scored: { e: LibraryEntry; s: number; i: number }[] = [];
   pool.forEach((e, i) => {
@@ -226,9 +312,74 @@ export function searchLibrary(entries: LibraryEntry[], f: LibraryFilter = {}): L
 export interface LibrarySection {
   id: string;
   title: string;
-  /** Runs of entries under one topic heading (no heading for agent and saved plots). */
-  runs: { topic?: string; title?: string; entries: LibraryEntry[] }[];
+  /** Runs of entries under one heading: a topic, or a demo of his page (none for agent and saved plots). */
+  runs: { topic?: string; title?: string; where?: string; entries: LibraryEntry[] }[];
   count: number;
+}
+
+/**
+ * Entries grouped by the original page their demo is on, demos in the order they appear in his
+ * page, then the model plots that redraw no demo, then agent and saved plots. A plot that redraws
+ * demos on two pages is listed under each.
+ */
+export function pageSections(entries: LibraryEntry[]): LibrarySection[] {
+  const out: LibrarySection[] = [];
+  for (const page of PAGES) {
+    const runs = new Map<string, { ref: DemoRef; entries: LibraryEntry[] }>();
+    for (const e of entries)
+      for (const d of e.demos) {
+        if (d.page !== page.id) continue;
+        const run = runs.get(d.id) ?? { ref: d, entries: [] };
+        run.entries.push(e);
+        runs.set(d.id, run);
+      }
+    if (!runs.size) continue;
+    const sorted = [...runs.values()].sort((a, b) => a.ref.order - b.ref.order);
+    out.push({
+      id: `page:${page.id}`,
+      title: page.title,
+      runs: sorted.map((r) => ({
+        topic: r.ref.id,
+        title: r.ref.title,
+        where: r.ref.where,
+        entries: r.entries,
+      })),
+      count: sorted.reduce((n, r) => n + r.entries.length, 0),
+    });
+  }
+  const rest = (id: string, title: string, list: LibraryEntry[]) =>
+    list.length && out.push({ id, title, runs: [{ entries: list }], count: list.length });
+  rest(
+    "page:models",
+    "Model plots (no original demo)",
+    entries.filter((e) => e.kind === "research" && e.demos.length === 0),
+  );
+  rest(
+    "agent",
+    "Agent plots",
+    entries.filter((e) => e.kind === "agent"),
+  );
+  rest(
+    "saved",
+    "Saved plots",
+    entries.filter((e) => e.kind === "saved"),
+  );
+  return out;
+}
+
+/** Filter chips for the by-page view. */
+export function pageChips(entries: LibraryEntry[]): { id: string; label: string; count: number }[] {
+  const n = (f: (e: LibraryEntry) => boolean) => entries.filter(f).length;
+  return [
+    ...PAGES.map((p) => ({
+      id: `page:${p.id}`,
+      label: p.short,
+      count: n((e) => e.demos.some((d) => d.page === p.id)),
+    })),
+    { id: "page:models", label: "Models", count: n((e) => e.kind === "research" && e.demos.length === 0) },
+    { id: "agent", label: "Agent", count: n((e) => e.kind === "agent") },
+    { id: "saved", label: "Saved", count: n((e) => e.kind === "saved") },
+  ].filter((c) => c.count > 0);
 }
 
 /** Entries grouped for the tree, keeping their order: group → topic → plots. */

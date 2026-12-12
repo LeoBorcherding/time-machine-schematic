@@ -224,7 +224,17 @@ export function PlotWorkspace({
       }
       // Agent and saved lists arrive a moment after the page; hold the place until they do.
       if (kind === "agent" || kind === "saved")
-        return { key, kind, title: "Loading…", group: kind, topics: [], dims: 2, params: [], text: "" };
+        return {
+          key,
+          kind,
+          title: "Loading…",
+          group: kind,
+          topics: [],
+          dims: 2,
+          params: [],
+          demos: [],
+          text: "",
+        };
       return undefined;
     },
     [byKey],
@@ -483,6 +493,10 @@ export function PlotWorkspace({
           agent={agent}
           q={q}
           group={search.g}
+          by={search.by ?? "topic"}
+          onBy={(by) =>
+            setSearch({ by: by === "page" ? "page" : undefined, g: undefined }, { replace: true })
+          }
           onQuery={setQ}
           onGroup={(g) => setSearch({ g }, { replace: true })}
           selected={focusedKey}

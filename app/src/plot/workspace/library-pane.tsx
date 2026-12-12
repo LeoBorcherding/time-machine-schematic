@@ -10,6 +10,8 @@ import {
   type LibrarySection,
   libraryChips,
   librarySections,
+  pageChips,
+  pageSections,
   searchLibrary,
 } from "./library";
 import { useThumb } from "./use-library";
@@ -85,6 +87,7 @@ function Row({
   selected,
   cursor,
   pinned,
+  compact,
   onOpen,
   onPin,
 }: {
@@ -93,6 +96,7 @@ function Row({
   selected: boolean;
   cursor: boolean;
   pinned: boolean;
+  compact: boolean;
   onOpen: () => void;
   onPin: () => void;
 }) {
@@ -110,7 +114,9 @@ function Row({
       ref={ref}
       data-key={entry.key}
       className={cn(
-        "group relative flex items-center gap-2 rounded-item px-1.5 py-1",
+        // Rows off screen skip layout and paint, which keeps a few hundred of them cheap.
+        "group relative flex items-center gap-2 rounded-item px-1.5 [content-visibility:auto]",
+        compact ? "py-0.5 [contain-intrinsic-size:auto_26px]" : "py-1 [contain-intrinsic-size:auto_44px]",
         selected ? "bg-accent/12" : "hover:bg-ink/6",
         cursor && "ring-1 ring-accent/60 ring-inset",
       )}
@@ -121,20 +127,24 @@ function Row({
         aria-current={selected || undefined}
         className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
       >
-        <Thumb entry={entry} agent={agent} className="h-9 w-14" />
-        <span className="flex min-w-0 flex-1 flex-col">
+        {!compact && <Thumb entry={entry} agent={agent} className="h-9 w-14" />}
+        <span className={cn("flex min-w-0 flex-1", compact ? "items-center gap-2" : "flex-col")}>
           <span
             className={cn(
-              "truncate text-[13px] leading-tight",
+              "min-w-0 truncate text-[13px] leading-tight",
               selected ? "font-semibold text-ink" : "text-ink",
             )}
           >
             {entry.title}
           </span>
-          <span className="flex items-center gap-1.5 text-[10px] text-ink-muted">
-            <KindBadge kind={entry.kind} />
-            <span className="truncate">{facts.join(" · ")}</span>
-          </span>
+          {compact ? (
+            <span className="ml-auto shrink-0 text-[10px] text-ink-muted">{entry.dims}D</span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+              <KindBadge kind={entry.kind} />
+              <span className="truncate">{facts.join(" · ")}</span>
+            </span>
+          )}
         </span>
       </button>
       <button
@@ -156,17 +166,31 @@ function Row({
   );
 }
 
+/** Past this many plots the tree opens with only the current section unfolded. */
+export const BIG_LIBRARY = 60;
+const COMPACT_KEY = "tm-plot-library-compact";
+const stored = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
 /**
- * The left pane: search, filter chips and the tree of everything plottable, grouped like the
- * research topic map, then the agent's plots, then saved ones.
+ * The left pane: search, filter chips and the tree of everything plottable. Grouped like the
+ * research topic map, or by his original pages with their demos in page order; then the agent's
+ * plots, then saved ones.
  */
 export function LibraryPane({
   entries,
   agent,
   q,
   group,
+  by,
   onQuery,
   onGroup,
+  onBy,
   selected,
   cursor,
   pinned,
@@ -179,8 +203,11 @@ export function LibraryPane({
   agent: PlotRecord[];
   q: string;
   group: string | undefined;
+  /** Grouping: the research topic map, or his original pages. */
+  by: "topic" | "page";
   onQuery: (q: string) => void;
   onGroup: (g: string | undefined) => void;
+  onBy: (by: "topic" | "page") => void;
   selected: string | undefined;
   cursor: string | undefined;
   pinned: string[];
@@ -190,19 +217,46 @@ export function LibraryPane({
   onOrder: (order: LibraryEntry[]) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
-  const chips = useMemo(() => libraryChips(entries, groups), [entries]);
-  const sections: LibrarySection[] = useMemo(
-    () => librarySections(searchLibrary(entries, { q, group }), groups),
-    [entries, q, group],
-  );
+  // Sections the user folded or unfolded by hand; the rest follow the default below.
+  const [folded, setFolded] = useState<Map<string, boolean>>(() => new Map());
+  const [compact, setCompact] = useState(() => {
+    const saved = stored(COMPACT_KEY);
+    return saved === null ? entries.length > 150 : saved === "1";
+  });
+  const hasPages = useMemo(() => entries.some((e) => e.demos.length > 0), [entries]);
+  const paged = by === "page" && hasPages;
+  const chips = useMemo(() => (paged ? pageChips(entries) : libraryChips(entries, groups)), [entries, paged]);
+  const sections: LibrarySection[] = useMemo(() => {
+    const hits = searchLibrary(entries, { q, group });
+    return paged ? pageSections(hits) : librarySections(hits, groups);
+  }, [entries, q, group, paged]);
   const searching = q.trim().length > 0;
-  const order = useMemo(
-    () => flatOrder(searching ? sections : sections.filter((s) => !closed.has(s.id))),
-    [sections, closed, searching],
-  );
+  const big = entries.length > BIG_LIBRARY;
+  const isOpen = (s: LibrarySection) =>
+    searching ||
+    (folded.get(s.id) ?? (!big || !!group || s.runs.some((r) => r.entries.some((e) => e.key === selected))));
+  const open = new Set(sections.filter(isOpen).map((s) => s.id));
+  const openSig = [...open].join("|");
+  const order = useMemo(() => {
+    const ids = new Set(openSig.split("|"));
+    // A plot that redraws two demos is listed twice; the keyboard walks it once.
+    const seen = new Set<string>();
+    return flatOrder(sections.filter((s) => ids.has(s.id))).filter(
+      (e) => !seen.has(e.key) && seen.add(e.key),
+    );
+  }, [sections, openSig]);
   useEffect(() => onOrder(order), [order, onOrder]);
-  const total = sections.reduce((n, s) => n + s.count, 0);
+  const total = order.length;
+  const shown = sections.reduce((n, s) => n + s.count, 0);
+  const allOpen = sections.every((s) => open.has(s.id));
+  const foldAll = (to: boolean) => setFolded(new Map(sections.map((s) => [s.id, to])));
+  const flipCompact = () =>
+    setCompact((c) => {
+      try {
+        localStorage.setItem(COMPACT_KEY, c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
 
   return (
     <aside
@@ -226,7 +280,41 @@ export function LibraryPane({
             /
           </kbd>
         </div>
-        <fieldset className="flex flex-wrap gap-1" aria-label="Filter by topic group">
+        {hasPages && (
+          <fieldset
+            className="grid grid-cols-2 rounded-item border border-line bg-surface p-0.5 text-[11px]"
+            aria-label="Group the library"
+          >
+            {(
+              [
+                ["topic", "By topic", "Grouped like the research topic map"],
+                ["page", "By original page", "The demos from his pages, in the order they appear there"],
+              ] as const
+            ).map(([id, label, title]) => (
+              <button
+                key={id}
+                type="button"
+                title={title}
+                aria-pressed={by === id}
+                onClick={() => {
+                  if (by === id) return;
+                  setFolded(new Map());
+                  onBy(id);
+                }}
+                className={cn(
+                  "rounded-[5px] px-2 py-0.5",
+                  by === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+        )}
+        <fieldset
+          className="flex flex-wrap gap-1"
+          aria-label={paged ? "Filter by original page" : "Filter by topic group"}
+        >
           <Chip active={!group} onClick={() => onGroup(undefined)}>
             All <span className="opacity-60">{entries.length}</span>
           </Chip>
@@ -240,9 +328,29 @@ export function LibraryPane({
             </Chip>
           ))}
         </fieldset>
+        <div className="flex items-center gap-2 text-[10px] text-ink-muted">
+          <span className="tabular-nums" aria-live="polite">
+            {shown === entries.length || (paged && !searching && !group)
+              ? `${entries.length} plots`
+              : `${total || shown} of ${entries.length} plots`}
+          </span>
+          <span className="flex-1" />
+          <button type="button" className="hover:text-ink" onClick={() => foldAll(!allOpen)}>
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
+          <button
+            type="button"
+            className="hover:text-ink"
+            aria-pressed={compact}
+            title="Compact rows: titles only, no thumbnails"
+            onClick={flipCompact}
+          >
+            {compact ? "Thumbnails" : "Compact"}
+          </button>
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" data-library-list>
-        {total === 0 ? (
+        {shown === 0 ? (
           <p className="px-2 py-6 text-center text-xs text-ink-muted">
             No plot matches{searching ? ` “${q.trim()}”` : ""}.
             {(searching || group) && (
@@ -260,33 +368,29 @@ export function LibraryPane({
           </p>
         ) : (
           sections.map((s) => {
-            const open = searching || !closed.has(s.id);
+            const isOn = open.has(s.id);
             return (
               <section key={s.id} className="mt-1.5">
                 <button
                   type="button"
-                  aria-expanded={open}
-                  onClick={() =>
-                    setClosed((c) => {
-                      const n = new Set(c);
-                      if (n.has(s.id)) n.delete(s.id);
-                      else n.add(s.id);
-                      return n;
-                    })
-                  }
-                  className="flex w-full items-center gap-1 rounded-item px-1 py-1 text-left text-[11px] font-semibold text-ink-muted hover:text-ink [&_svg]:size-3.5 [&_svg]:shrink-0"
+                  aria-expanded={isOn}
+                  onClick={() => setFolded((f) => new Map(f).set(s.id, !isOn))}
+                  className="sticky top-0 z-10 flex w-full items-center gap-1 rounded-item bg-surface-sunken px-1 py-1 text-left text-[11px] font-semibold text-ink-muted hover:text-ink [&_svg]:size-3.5 [&_svg]:shrink-0"
                 >
-                  {open ? <ChevronDown /> : <ChevronRight />}
+                  {isOn ? <ChevronDown /> : <ChevronRight />}
                   <span className="min-w-0 flex-1 truncate" title={s.title}>
                     {s.title}
                   </span>
                   <span className="font-normal tabular-nums opacity-70">{s.count}</span>
                 </button>
-                {open &&
+                {isOn &&
                   s.runs.map((r) => (
                     <div key={r.topic ?? "all"} className="ml-2 border-l border-line pl-1.5">
                       {r.title && (
-                        <div className="truncate px-1.5 pt-1.5 pb-0.5 text-[10px] tracking-wide text-ink-muted uppercase">
+                        <div
+                          className="truncate px-1.5 pt-1.5 pb-0.5 text-[10px] tracking-wide text-ink-muted uppercase"
+                          title={r.where ? `${r.title} (${r.where})` : r.title}
+                        >
                           {r.title}
                         </div>
                       )}
@@ -299,6 +403,7 @@ export function LibraryPane({
                             selected={e.key === selected}
                             cursor={e.key === cursor}
                             pinned={pinned.includes(e.key)}
+                            compact={compact}
                             onOpen={() => onOpen(e.key)}
                             onPin={() => onPin(e.key)}
                           />

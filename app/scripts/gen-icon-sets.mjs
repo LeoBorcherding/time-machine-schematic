@@ -48,6 +48,7 @@ const WORDS = {
   Copy: ["copy", "content-copy", "copy-01"],
   Download: ["download", "download-minimalistic", "download-01", "arrow-download"],
   Eye: ["eye", "visibility", "view"],
+  EyeOff: ["eye-off", "eye-closed", "eye-slash", "visibility-off", "view-off", "eye-close", "eye-crossed"],
   File: ["file", "draft", "document", "file-01", "file-blank"],
   FileCode: ["file-code", "code-file", "code-blocks", "document-code", "file-code-01"],
   FileSearch: ["file-search", "find-in-page", "document-search", "file-search-01", "zoom-in"],

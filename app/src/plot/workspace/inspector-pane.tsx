@@ -457,8 +457,12 @@ export function InspectorPane({
                   {`// ${k}\n${v}`}
                 </pre>
               ))}
-              <Link to="/agent" className="text-accent underline-offset-4 hover:underline">
-                Open agent entities
+              <Link
+                to="/chat"
+                search={{ panel: "plots" }}
+                className="text-accent underline-offset-4 hover:underline"
+              >
+                Open the agent's plots in Chat
               </Link>
             </>
           )}
@@ -529,7 +533,8 @@ export function InspectorPane({
               <ImageIcon /> Gallery of saved plots and exports
             </Link>
             <Link
-              to="/latex"
+              to="/papers"
+              search={{ view: "mine" }}
               className="flex items-center gap-1.5 text-accent hover:underline [&_svg]:size-3.5"
             >
               <FileCode /> Insert in a LaTeX paper

@@ -6,13 +6,18 @@ import {
   allAxesMatch,
   axesMatch,
   buildLibrary,
+  demoIndex,
   flatOrder,
   libraryChips,
   librarySections,
   neighbour,
   overlaySpec,
+  pageChips,
+  pageOf,
+  pageSections,
   parseKey,
   searchLibrary,
+  type VisualLike,
 } from "./library";
 import { pushRecent, recentPlots, resetRecent } from "./recent";
 import {
@@ -291,5 +296,121 @@ describe("recent plots", () => {
     for (let i = 0; i < 20; i++) pushRecent(`k${i}`);
     expect(recentPlots()).toHaveLength(12);
     expect(recentPlots()[0]).toBe("k19");
+  });
+});
+
+describe("library by original page", () => {
+  const ids = plotDefs.slice(0, 4).map((d) => d.id);
+  const visuals: VisualLike[] = [
+    { id: "gif-late", kind: "gif", title: "Late GIF", where: "index.html:900", plots: [ids[0]!] },
+    {
+      id: "sim-early",
+      kind: "page-sim",
+      title: "Early sim",
+      where: "index.html:120",
+      plots: [ids[1]!, ids[0]!],
+    },
+    {
+      id: "paper-fig",
+      kind: "gif",
+      title: "Paper figure",
+      where: "temporal-mechanics.html:40",
+      plots: [ids[2]!],
+    },
+    { id: "scene", kind: "toolkit", title: "Toolkit scene", where: "time_machine.html:77", plots: [ids[2]!] },
+    {
+      id: "viewer",
+      kind: "archive-viewer",
+      title: "Archive viewer",
+      where: "research-archive/a.html:5",
+      plots: [],
+    },
+  ];
+  const lib = buildLibrary({ defs: plotDefs, topics, groups, agent, saved, visuals });
+
+  it("files each demo under the page it is on", () => {
+    expect(visuals.map(pageOf)).toEqual(["explainer", "explainer", "paper", "toolkit", "archive"]);
+  });
+
+  it("numbers a page's demos in the order they appear in his page", () => {
+    const idx = demoIndex(visuals);
+    expect(idx.get(ids[0]!)!.map((d) => [d.id, d.order])).toEqual([
+      ["sim-early", 0],
+      ["gif-late", 1],
+    ]);
+    expect(idx.get(ids[3]!)).toBeUndefined();
+  });
+
+  it("lists pages, then model plots with no demo, then agent and saved plots", () => {
+    const sections = pageSections(lib);
+    expect(sections.map((s) => s.id)).toEqual([
+      "page:explainer",
+      "page:paper",
+      "page:toolkit",
+      "page:models",
+      "agent",
+      "saved",
+    ]);
+    const explainer = sections[0]!;
+    expect(explainer.runs.map((r) => r.title)).toEqual(["Early sim", "Late GIF"]);
+    expect(explainer.runs[0]!.entries.map((e) => e.key)).toEqual([ids[0], ids[1]]);
+    expect(explainer.count).toBe(3);
+    // Every plot is reachable from this view.
+    const keys = new Set(flatOrder(sections).map((e) => e.key));
+    expect(keys.size).toBe(lib.length);
+  });
+
+  it("filters and searches by page and by demo name", () => {
+    expect(searchLibrary(lib, { group: "page:paper" }).map((e) => e.key)).toEqual([ids[2]]);
+    expect(searchLibrary(lib, { group: "page:models" }).every((e) => e.demos.length === 0)).toBe(true);
+    expect(
+      searchLibrary(lib, { q: "early sim" })
+        .map((e) => e.key)
+        .sort(),
+    ).toEqual([ids[0], ids[1]].sort());
+    const chips = pageChips(lib);
+    expect(chips.map((c) => c.id)).toEqual([
+      "page:explainer",
+      "page:paper",
+      "page:toolkit",
+      "page:models",
+      "agent",
+      "saved",
+    ]);
+    expect(chips[0]!.count).toBe(2);
+  });
+
+  it("treats a slow solve like a heavy one, and keeps `by` in the URL", () => {
+    const [slow] = buildLibrary({
+      defs: [{ ...plotDefs[0]!, heavy: undefined, slowSeconds: 12 }],
+      topics,
+      groups,
+    });
+    expect(slow!.heavy).toBe(true);
+    expect(parsePlotSearch({ by: "page" }).by).toBe("page");
+    expect(parsePlotSearch({ by: "nope" }).by).toBeUndefined();
+  });
+
+  it("stays quick with a few hundred plots", () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({
+      ...plotDefs[i % plotDefs.length]!,
+      id: `plot-${i}`,
+      title: `Plot number ${i}`,
+    }));
+    const vis: VisualLike[] = many.map((d, i) => ({
+      id: `v${i}`,
+      kind: i % 3 ? "gif" : "toolkit",
+      title: `Demo ${i}`,
+      where: `index.html:${1000 - i}`,
+      plots: [d.id],
+    }));
+    const t0 = performance.now();
+    const big = buildLibrary({ defs: many, topics, groups, visuals: vis });
+    const hits = searchLibrary(big, { q: "plot number 29" });
+    const sections = pageSections(big);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(big).toHaveLength(300);
+    expect(hits.length).toBeGreaterThanOrEqual(11);
+    expect(sections[0]!.runs[0]!.title).toBe("Demo 299");
   });
 });

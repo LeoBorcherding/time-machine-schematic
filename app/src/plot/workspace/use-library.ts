@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { listPlots as listAgentPlots, type PlotRecord } from "@/agent/api";
 import { useBackend } from "@/lib/backend";
 import { groups, makeSpec, plotDefById, plotDefs, topics } from "@/research/registry";
-import { loadAll } from "@/research/ui/use-research";
+import * as loader from "@/research/ui/use-research";
 import { research } from "@/tm/runtime";
 import type { PlotSpec } from "../contract";
 import { defaultParams, revivePlotJSON } from "../data";
@@ -12,7 +12,22 @@ import { exportPlot } from "../export";
 import { getPlot, getThumb, putThumb, useSavedPlots } from "../store";
 import { appTheme } from "../theme";
 import { stashedSpec } from "./adhoc";
-import { buildLibrary, type LibraryEntry, parseKey } from "./library";
+import { buildLibrary, type LibraryEntry, parseKey, type VisualLike } from "./library";
+
+// The research session's loader grows with its plots: when it offers a per-plot loader and its own
+// reader of his globals (archive pages, result files) those are used; otherwise the lab-wide ones.
+type Def = NonNullable<ReturnType<typeof plotDefById.get>>;
+const L = loader as typeof loader & {
+  loadFor?: (defs: Def[]) => Promise<void>;
+  labGet?: typeof research;
+};
+const loadDef = (def: Def) => (L.loadFor ? L.loadFor([def]) : L.loadAll());
+const labGet = L.labGet ?? research;
+
+// Its map from his GIFs, toolkit scenes, page sims and archive viewers to the plots that redraw them
+// (research/visuals.ts). Resolves to nothing until that file exists.
+const visualMods = import.meta.glob<{ visuals?: VisualLike[] }>("../../research/visuals.ts", { eager: true });
+export const visuals: VisualLike[] = Object.values(visualMods)[0]?.visuals ?? [];
 
 let agentCache: PlotRecord[] = [];
 
@@ -45,7 +60,7 @@ export function useLibrary(): { entries: LibraryEntry[]; agent: PlotRecord[] } {
   const agent = useAgentPlots();
   const saved = useSavedPlots();
   const entries = useMemo(
-    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [] }),
+    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [], visuals }),
     [agent, saved],
   );
   return { entries, agent };
@@ -65,7 +80,9 @@ const afterPaint = () => new Promise<void>((r) => setTimeout(r, 16));
 
 export const isHeavy = (key: string) => {
   const { kind, id } = parseKey(key);
-  return kind === "research" && !!plotDefById.get(id)?.heavy;
+  const def =
+    kind === "research" ? (plotDefById.get(id) as (Def & { slowSeconds?: number }) | undefined) : undefined;
+  return !!def && (!!def.heavy || !!def.slowSeconds);
 };
 
 async function makeResolved(key: string, agent: PlotRecord[], heavyParams?: Record<string, number>) {
@@ -73,9 +90,9 @@ async function makeResolved(key: string, agent: PlotRecord[], heavyParams?: Reco
   if (kind === "research") {
     const def = plotDefById.get(id);
     if (!def) throw new Error(`No research plot called "${id}".`);
-    await loadAll();
+    await loadDef(def);
     await afterPaint();
-    return makeSpec(def, research, def.heavy ? heavyParams : undefined);
+    return makeSpec(def, labGet, isHeavy(key) ? heavyParams : undefined);
   }
   if (kind === "adhoc") {
     const s = stashedSpec(key);

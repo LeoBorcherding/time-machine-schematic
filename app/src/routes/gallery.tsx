@@ -131,7 +131,8 @@ function SavedTile({ plot }: { plot: SavedPlot }) {
             <Gauge /> Open
           </Link>
           <Link
-            to="/latex"
+            to="/papers"
+            search={{ view: "mine" }}
             title="Open the LaTeX papers; the plot picker there inserts saved plots as figures"
             className="inline-flex h-8 items-center gap-1.5 rounded-control border px-3 text-sm hover:bg-surface-sunken [&_svg]:size-4"
           >
