@@ -15,7 +15,8 @@ const pages = {
 
 describe("topic map", () => {
   it("points only at sections that exist in his pages", () => {
-    for (const t of topics) for (const s of t.sections) expect(pages[s.page].has(s.id), `${t.id} → ${s.page}#${s.id}`).toBe(true);
+    for (const t of topics)
+      for (const s of t.sections) expect(pages[s.page].has(s.id), `${t.id} → ${s.page}#${s.id}`).toBe(true);
   });
   it("covers every explainer section and every paper section", () => {
     const used = new Set(topics.flatMap((t) => t.sections.map((s) => `${s.page}#${s.id}`)));
@@ -40,7 +41,8 @@ describe("topic map", () => {
     for (const t of topics) {
       expect(groups.some((g) => g.id === t.group)).toBe(true);
       for (const r of t.related) expect(topicById.has(r), `${t.id} → ${r}`).toBe(true);
-      for (const id of t.formulas) expect(fids.has(id) || id.startsWith("code-"), `${t.id} → ${id}`).toBe(true);
+      for (const id of t.formulas)
+        expect(fids.has(id) || id.startsWith("code-"), `${t.id} → ${id}`).toBe(true);
     }
   });
   it("uses only registered symbols in the paper formulas", () => {

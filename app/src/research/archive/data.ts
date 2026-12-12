@@ -9,7 +9,8 @@ export const ARCHIVE_FILES = Object.keys(manifest as Record<string, string>)
 
 const MAX_POINTS = 2000;
 const MAX_SERIES = 8;
-const X_NAMES = /^(t|time|x|r|radius|s|step|steps|frequency|freq|f|omega|w|phase|angle|theta|n|k|mass|m|level|d|distance|z)(_.*)?$/i;
+const X_NAMES =
+  /^(t|time|x|r|radius|s|step|steps|frequency|freq|f|omega|w|phase|angle|theta|n|k|mass|m|level|d|distance|z)(_.*)?$/i;
 
 function thin(n: number) {
   const k = Math.max(1, Math.ceil(n / MAX_POINTS));
@@ -33,9 +34,7 @@ export function parseCsv(text: string): Table | null {
 }
 
 function numericCols(t: Table) {
-  return t.columns
-    .map((c, i) => ({ c, i }))
-    .filter(({ i }) => t.rows.every((r) => Number.isFinite(r[i])));
+  return t.columns.map((c, i) => ({ c, i })).filter(({ i }) => t.rows.every((r) => Number.isFinite(r[i])));
 }
 
 function isMonotone(v: number[]) {
@@ -94,7 +93,8 @@ function records(v: Record<string, J>[]): Table {
 export function jsonToPlots(id: string, title: string, data: J, path = "", depth = 0): PlotSpec[] {
   if (depth > 4 || !data || typeof data !== "object") return [];
   const out: PlotSpec[] = [];
-  if (isRecords(data)) return tableToPlots(`${id}:${path}`, `${title}${path ? ` · ${path}` : ""}`, records(data));
+  if (isRecords(data))
+    return tableToPlots(`${id}:${path}`, `${title}${path ? ` · ${path}` : ""}`, records(data));
   if (Array.isArray(data)) return out;
   const obj = data as Record<string, J>;
   const byLen = new Map<number, string[]>();
@@ -105,11 +105,14 @@ export function jsonToPlots(id: string, title: string, data: J, path = "", depth
     if (keys.length < 2) continue;
     const t: Table = {
       columns: keys,
-      rows: (obj[keys[0] ?? ""] as number[]).map((_, j) => keys.map((k) => (obj[k] as number[])[j] ?? Number.NaN)),
+      rows: (obj[keys[0] ?? ""] as number[]).map((_, j) =>
+        keys.map((k) => (obj[k] as number[])[j] ?? Number.NaN),
+      ),
     };
     out.push(...tableToPlots(`${id}:${path}`, `${title}${path ? ` · ${path}` : ""}`, t));
   }
   for (const [k, v] of Object.entries(obj))
-    if (v && typeof v === "object") out.push(...jsonToPlots(id, title, v, path ? `${path}.${k}` : k, depth + 1));
+    if (v && typeof v === "object")
+      out.push(...jsonToPlots(id, title, v, path ? `${path}.${k}` : k, depth + 1));
   return out.slice(0, 12);
 }

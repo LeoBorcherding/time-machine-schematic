@@ -91,7 +91,11 @@ export function splitPage(page: TmPageName, html: string): Map<string, Section> 
         flush3();
         const num = text(el).match(/^(\d+\.\d+)/)?.[1];
         const ruleNo = text(el).match(/^Rule (\d+)/)?.[1];
-        const id = num ? `s${num}` : ruleNo ? `${h2.id}.rule${ruleNo}` : el.id || `${h2.id}.${h2.nodes.length}`;
+        const id = num
+          ? `s${num}`
+          : ruleNo
+            ? `${h2.id}.rule${ruleNo}`
+            : el.id || `${h2.id}.${h2.nodes.length}`;
         h3 = { id, title: text(el), nodes: [el] };
       } else h3?.nodes.push(el);
     }

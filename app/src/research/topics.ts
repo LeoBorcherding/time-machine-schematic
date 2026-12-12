@@ -283,7 +283,12 @@ const drafts: Draft[] = [
     title: "The Temporal Crystal",
     group: "crystals",
     sections: [...ix("temporal-crystal", "crystal-resonance", "tune-crystal"), ...tm("s7", "s7.1", "s7.2")],
-    gifs: ["temporal-crystal-assembly.gif", "crystal-of-hyper-time-cubes.gif", "temporal-crystal.gif", "tune-temporal-crystal.gif"],
+    gifs: [
+      "temporal-crystal-assembly.gif",
+      "crystal-of-hyper-time-cubes.gif",
+      "temporal-crystal.gif",
+      "tune-temporal-crystal.gif",
+    ],
     formulas: ["paper-eq16", "paper-eq17"],
     toolkit: [13],
     related: ["eight-lasers", "temporal-reflector", "mantle-and-store", "load-bearing-crystal"],

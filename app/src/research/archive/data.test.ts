@@ -5,7 +5,9 @@ import { ARCHIVE_FILES, jsonToPlots, parseCsv, tableToPlots } from "./data";
 describe("archive data plots", () => {
   it("lists the archive from the integrity manifest", () => {
     expect(ARCHIVE_FILES.length).toBeGreaterThan(300);
-    expect(ARCHIVE_FILES).toContain("research-archive/temporal-field-tests/temporal-field-lab/temporal-report-2026-12-12.md");
+    expect(ARCHIVE_FILES).toContain(
+      "research-archive/temporal-field-tests/temporal-field-lab/temporal-report-2026-12-12.md",
+    );
   });
   it("plots every CSV with his numbers unchanged", () => {
     const csvs = ARCHIVE_FILES.filter((f) => f.endsWith(".csv"));

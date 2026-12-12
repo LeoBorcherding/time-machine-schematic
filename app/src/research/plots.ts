@@ -25,16 +25,23 @@ export interface PlotDef {
   axes: PlotSpec["axes"];
   dims?: 2 | 3;
   note?: string;
-  series: (get: LabGetter, p: Record<string, number>) => Series[];
+  /** `p` holds the slider values, keyed by Param.id (always filled from the defaults). */
+  series: (get: LabGetter, p: Any) => Series[];
   /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
   extraScripts?: string[];
 }
 
-const lin = (a: number, b: number, n: number) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+const lin = (a: number, b: number, n: number) =>
+  Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 const log = (a: number, b: number, n: number) => lin(Math.log10(a), Math.log10(b), n).map((e) => 10 ** e);
 
 /** Calls `f` on each x and keeps only finite results (his functions return null where undefined). */
-function line(label: string, xs: number[], f: (x: number) => number | null | undefined, extra: Partial<Series> = {}): Series {
+function line(
+  label: string,
+  xs: number[],
+  f: (x: number) => number | null | undefined,
+  extra: Partial<Series> = {},
+): Series {
   const x: number[] = [];
   const y: number[] = [];
   for (const v of xs) {
@@ -74,7 +81,10 @@ function stasisWave(get: LabGetter) {
 }
 
 const pulse = (get: LabGetter, geometry: string, frequency: number, coupling = "square") =>
-  get<Any>("emittedPulse").model({ geometry, timing: "focus", frequency, coupling, cancel: "off" }, get<Any>("fieldLab").C);
+  get<Any>("emittedPulse").model(
+    { geometry, timing: "focus", frequency, coupling, cancel: "off" },
+    get<Any>("fieldLab").C,
+  );
 
 export const plotDefs: PlotDef[] = [
   // Foundations
@@ -86,7 +96,9 @@ export const plotDefs: PlotDef[] = [
     calls: "fieldLab.deficit(β)",
     formulas: ["code-deficit"],
     axes: { x: { label: "speed β = v/c", sym: "beta" }, y: { label: "deficit δ", sym: "dlt", scale: "log" } },
-    series: (get) => [line("δ(β)", log(1e-4, 0.999, 240), (b) => get<Any>("fieldLab").deficit(b), { sym: "dlt" })],
+    series: (get) => [
+      line("δ(β)", log(1e-4, 0.999, 240), (b) => get<Any>("fieldLab").deficit(b), { sym: "dlt" }),
+    ],
   },
   {
     id: "black-hole-orbit-clock",
@@ -96,21 +108,42 @@ export const plotDefs: PlotDef[] = [
     calls: "orbitLab.kerr(r, spin, inclination, 1.98847e40).meanLoss",
     params: [
       { id: "spin", sym: "spin", label: "spin a", min: 0, max: 0.998, step: 0.001, value: 0.6 },
-      { id: "inclination", sym: "incl", label: "inclination ι (rad)", min: 0, max: 1.5, step: 0.01, value: 0.2 },
+      {
+        id: "inclination",
+        sym: "incl",
+        label: "inclination ι (rad)",
+        min: 0,
+        max: 1.5,
+        step: 0.01,
+        value: 0.2,
+      },
     ],
-    axes: { x: { label: "orbit radius (GM/c²)", sym: "r", scale: "log" }, y: { label: "mean clock loss", sym: "Lam" } },
+    axes: {
+      x: { label: "orbit radius (GM/c²)", sym: "r", scale: "log" },
+      y: { label: "mean clock loss", sym: "Lam" },
+    },
     note: "Mass 1.98847e40 kg (10¹⁰ Suns), the Level 8 default in levelEight.setup. Unstable orbits are drawn dashed.",
     series: (get, p) => {
       const O = get<Any>("orbitLab");
       const rs = log(1.5, 60, 200);
-      const stable = line("stable", rs, (r) => {
-        const k = O.kerr(r, p.spin, p.inclination, 1.98847e40);
-        return k?.stable ? k.meanLoss : null;
-      }, { sym: "Lam" });
-      const unstable = line("unstable", rs, (r) => {
-        const k = O.kerr(r, p.spin, p.inclination, 1.98847e40);
-        return k && !k.stable ? k.meanLoss : null;
-      }, { sym: "Lam", dashed: true });
+      const stable = line(
+        "stable",
+        rs,
+        (r) => {
+          const k = O.kerr(r, p.spin, p.inclination, 1.98847e40);
+          return k?.stable ? k.meanLoss : null;
+        },
+        { sym: "Lam" },
+      );
+      const unstable = line(
+        "unstable",
+        rs,
+        (r) => {
+          const k = O.kerr(r, p.spin, p.inclination, 1.98847e40);
+          return k && !k.stable ? k.meanLoss : null;
+        },
+        { sym: "Lam", dashed: true },
+      );
       return [stable, unstable];
     },
   },
@@ -140,12 +173,21 @@ export const plotDefs: PlotDef[] = [
     source: { file: "lab/temporal-research.js", lines: [121, 125] },
     calls: "temporalResearch.rectification([e…])",
     formulas: ["code-rectification"],
-    axes: { x: { label: "swing ratio e = A/R₀", sym: "ecc" }, y: { label: "gain over GM/(c²R₀)", scale: "log" } },
+    axes: {
+      x: { label: "swing ratio e = A/R₀", sym: "ecc" },
+      y: { label: "gain over GM/(c²R₀)", scale: "log" },
+    },
     series: (get) => {
       const rows: Any[] = get<Any>("temporalResearch").rectification(lin(0.01, 0.95, 95));
       return [
         { kind: "line", label: "meanGain", x: rows.map((r) => r.e), y: rows.map((r) => r.meanGain) },
-        { kind: "line", label: "peakGain", x: rows.map((r) => r.e), y: rows.map((r) => r.peakGain), dashed: true },
+        {
+          kind: "line",
+          label: "peakGain",
+          x: rows.map((r) => r.e),
+          y: rows.map((r) => r.peakGain),
+          dashed: true,
+        },
       ];
     },
   },
@@ -176,7 +218,10 @@ export const plotDefs: PlotDef[] = [
     source: { file: "lab/model.js", lines: [22, 24] },
     calls: "fieldLab.load(β, source)",
     formulas: ["code-load"],
-    axes: { x: { label: "drive speed β", sym: "beta" }, y: { label: "fractional mass increase ε", sym: "eload", scale: "log" } },
+    axes: {
+      x: { label: "drive speed β", sym: "beta" },
+      y: { label: "fractional mass increase ε", sym: "eload", scale: "log" },
+    },
     series: (get) => {
       const L = get<Any>("fieldLab");
       const xs = log(1e-3, 0.75, 160);
@@ -193,12 +238,17 @@ export const plotDefs: PlotDef[] = [
       { id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 },
       { id: "phase", label: "phase", min: 0, max: 1, step: 0.01, value: 0 },
     ],
-    axes: { x: { label: "distance from the center x", sym: "r", unit: "m" }, y: { label: "clock lag Λ", sym: "Lam" } },
+    axes: {
+      x: { label: "distance from the center x", sym: "r", unit: "m" },
+      y: { label: "clock lag Λ", sym: "Lam" },
+    },
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(1, p.beta);
       const sc = L.snapshot(c, p.phase);
-      return [line("lag along x", lin(c.magnetRadius, 3, 300), (x) => L.gravity(c, sc, x, 0, 0), { sym: "Lam" })];
+      return [
+        line("lag along x", lin(c.magnetRadius, 3, 300), (x) => L.gravity(c, sc, x, 0, 0), { sym: "Lam" }),
+      ];
     },
   },
   {
@@ -209,7 +259,10 @@ export const plotDefs: PlotDef[] = [
     calls: "fieldLab.dipoleLag({p:[0,0,0], r:.05, axis:[0,0,1]}, x, y, z, tesla)",
     formulas: ["code-dipole"],
     params: [{ id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 }],
-    axes: { x: { label: "distance r", sym: "r", unit: "m", scale: "log" }, y: { label: "lag Λ", sym: "Lam", scale: "log" } },
+    axes: {
+      x: { label: "distance r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "lag Λ", sym: "Lam", scale: "log" },
+    },
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const d = { p: [0, 0, 0], r: 0.05, axis: [0, 0, 1] };
@@ -225,9 +278,13 @@ export const plotDefs: PlotDef[] = [
     title: "The chamber's magnets: own field-energy lag",
     topics: ["magnetic-sources"],
     source: { file: "lab/temporal-sources.js", lines: [171, 242] },
-    calls: "temporalSources.terms(build(configuration(1,0), null, 0, defaultSpin(), tesla), null, [x,0,0]).own",
+    calls:
+      "temporalSources.terms(build(configuration(1,0), null, 0, defaultSpin(), tesla), null, [x,0,0]).own",
     params: [{ id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 }],
-    axes: { x: { label: "distance x", sym: "r", unit: "m", scale: "log" }, y: { label: "own lag", sym: "Lam", scale: "log" } },
+    axes: {
+      x: { label: "distance x", sym: "r", unit: "m", scale: "log" },
+      y: { label: "own lag", sym: "Lam", scale: "log" },
+    },
     series: (get, p) => {
       const T = get<Any>("temporalSources");
       const set = T.build(get<Any>("fieldLab").configuration(1, 0), null, 0, T.defaultSpin(), p.tesla);
@@ -270,7 +327,10 @@ export const plotDefs: PlotDef[] = [
     source: { file: "lab/model.js", lines: [397, 402] },
     calls: "fieldLab.radiativeBinary(configuration(5, 0), D)",
     formulas: ["code-binary"],
-    axes: { x: { label: "distance D", sym: "Dist", unit: "m", scale: "log" }, y: { label: "strain h", sym: "h", scale: "log" } },
+    axes: {
+      x: { label: "distance D", sym: "Dist", unit: "m", scale: "log" },
+      y: { label: "strain h", sym: "h", scale: "log" },
+    },
     series: (get) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(5, 0);
@@ -285,7 +345,10 @@ export const plotDefs: PlotDef[] = [
     calls: "fieldLab.distantRing(configuration(6, β), r).mean",
     formulas: ["code-ring"],
     params: [{ id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 }],
-    axes: { x: { label: "distance from the center r", sym: "r", unit: "m", scale: "log" }, y: { label: "mean lag", sym: "Lam" } },
+    axes: {
+      x: { label: "distance from the center r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "mean lag", sym: "Lam" },
+    },
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(6, p.beta);
@@ -298,7 +361,9 @@ export const plotDefs: PlotDef[] = [
     topics: ["time-ring", "wells-and-waves"],
     source: { file: "lab/model.js", lines: [378, 395] },
     calls: "fieldLab.distantRing(configuration(6, 0), r).delta(φ)",
-    params: [{ id: "r", sym: "r", label: "clock distance r (m)", min: 3.2e8, max: 1.2e9, step: 1e6, value: 6e8 }],
+    params: [
+      { id: "r", sym: "r", label: "clock distance r (m)", min: 3.2e8, max: 1.2e9, step: 1e6, value: 6e8 },
+    ],
     axes: { x: { label: "angle φ", unit: "rad" }, y: { label: "lag swing δΛ", sym: "Lam" } },
     series: (get, p) => {
       const d = get<Any>("fieldLab").distantRing(get<Any>("fieldLab").configuration(6, 0), p.r);
@@ -336,7 +401,10 @@ export const plotDefs: PlotDef[] = [
     series: (get) => {
       const E = get<Any>("levelEight");
       const rs = lin(0, 100, 201);
-      return [line("potential", rs, (r) => E.galaxy(r).potential), line("motion", rs, (r) => E.galaxy(r).motion, { dashed: true })];
+      return [
+        line("potential", rs, (r) => E.galaxy(r).potential),
+        line("motion", rs, (r) => E.galaxy(r).motion, { dashed: true }),
+      ];
     },
   },
   {
@@ -350,11 +418,17 @@ export const plotDefs: PlotDef[] = [
       { id: "size", label: "size (outer / core radius)", min: 1, max: 1000, step: 1, value: 10 },
       { id: "cavity", label: "cavity radius (m)", min: 100, max: 1e5, step: 100, value: 1000 },
     ],
-    axes: { x: { label: "radius r", sym: "r", unit: "m", scale: "log" }, y: { label: "clock loss", sym: "Lam" } },
+    axes: {
+      x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "clock loss", sym: "Lam" },
+    },
     series: (get, p) => {
       const c = get<Any>("clockDesigns").cubeCluster({ size: p.size, cavity: p.cavity });
       const rs = log(p.cavity, 3 * c.R, 200);
-      return [line("held clock", rs, (r) => c.loss(r), { sym: "Lam" }), line("rider", rs, (r) => c.riderLoss(r), { dashed: true })];
+      return [
+        line("held clock", rs, (r) => c.loss(r), { sym: "Lam" }),
+        line("rider", rs, (r) => c.riderLoss(r), { dashed: true }),
+      ];
     },
   },
   {
@@ -364,12 +438,19 @@ export const plotDefs: PlotDef[] = [
     source: { file: "lab/clock-designs.js", lines: [272, 369] },
     calls: "clockDesigns.heldStack({layers, step}).riderLoss",
     formulas: ["code-ring-stack"],
-    params: [{ id: "step", sym: "stp", label: "ring step (× c)", min: 0.1, max: 0.5, step: 0.05, value: 0.3 }],
+    params: [
+      { id: "step", sym: "stp", label: "ring step (× c)", min: 0.1, max: 0.5, step: 0.05, value: 0.3 },
+    ],
     axes: { x: { label: "layers N", sym: "Nl" }, y: { label: "rider clock loss", sym: "Lam" } },
     series: (get, p) => {
       const D = get<Any>("clockDesigns");
       const ns = [1, 2, 3, 5, 7, 10, 14, 20, 28, 40];
-      return [{ ...line("riderLoss", ns, (n) => D.heldStack({ layers: n, step: p.step }).riderLoss, { sym: "Lam" }), kind: "points" } as Series];
+      return [
+        {
+          ...line("riderLoss", ns, (n) => D.heldStack({ layers: n, step: p.step }).riderLoss, { sym: "Lam" }),
+          kind: "points",
+        } as Series,
+      ];
     },
   },
   // Waves
@@ -379,7 +460,10 @@ export const plotDefs: PlotDef[] = [
     topics: ["hyper-time-cube", "breathing-chamber"],
     source: { file: "lab/clock-rate-sweep-data.js" },
     calls: "clockRateSweepData.readings[i].{inside,target}.extraLagPerHour",
-    axes: { x: { label: "drive frequency", unit: "Hz", scale: "log" }, y: { label: "extra lag", unit: "s per hour" } },
+    axes: {
+      x: { label: "drive frequency", unit: "Hz", scale: "log" },
+      y: { label: "extra lag", unit: "s per hour" },
+    },
     note: "His precomputed sweep (generator: research-archive/temporal-field-tests/temporal-geometry.cjs).",
     series: (get) => {
       const r: Any[] = get<Any>("clockRateSweepData").readings;
@@ -387,7 +471,13 @@ export const plotDefs: PlotDef[] = [
       return [
         { kind: "line", label: "inside", x, y: r.map((v) => v.inside.extraLagPerHour) },
         { kind: "line", label: "outside target", x, y: r.map((v) => v.target.extraLagPerHour) },
-        { kind: "line", label: "inside, phase reversed", x, y: r.map((v) => v.inside.phaseReversedExtraLagPerHour), dashed: true },
+        {
+          kind: "line",
+          label: "inside, phase reversed",
+          x,
+          y: r.map((v) => v.inside.phaseReversedExtraLagPerHour),
+          dashed: true,
+        },
       ];
     },
   },
@@ -406,7 +496,10 @@ export const plotDefs: PlotDef[] = [
       const a = pulse(get, "single", p.frequency).at([p.x, 0, 0]);
       if (!a) return [];
       const ts = lin(a.earliest - 1e-8, a.latest + 1e-8, 500);
-      return [line("ψ(t)", ts, (t) => a.sample(t), { sym: "psi" }), line("envelope", ts, (t) => a.sample(t, true), { dashed: true })];
+      return [
+        line("ψ(t)", ts, (t) => a.sample(t), { sym: "psi" }),
+        line("envelope", ts, (t) => a.sample(t, true), { dashed: true }),
+      ];
     },
   },
   // Lasers
@@ -415,9 +508,12 @@ export const plotDefs: PlotDef[] = [
     title: "The Temporal Laser's pulse at the focus",
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 125] },
-    calls: "emittedPulse.model({geometry:'dish'|'disk'|'rings', timing:'focus', frequency}).at([24,0,0]).sample(t, true)",
+    calls:
+      "emittedPulse.model({geometry:'dish'|'disk'|'rings', timing:'focus', frequency}).at([24,0,0]).sample(t, true)",
     formulas: ["paper-eq15"],
-    params: [{ id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 }],
+    params: [
+      { id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 },
+    ],
     axes: { x: { label: "time t", sym: "t", unit: "s" }, y: { label: "envelope |ψ|", sym: "psi" } },
     series: (get, p) =>
       ["dish", "disk", "rings"].map((g) => {
@@ -431,13 +527,17 @@ export const plotDefs: PlotDef[] = [
     topics: ["temporal-laser", "eight-lasers"],
     source: { file: "lab/emitted-pulse.js", lines: [93, 111] },
     calls: "emittedPulse.model({geometry:'dish', timing:'focus', frequency}).steady([x,y,0])",
-    params: [{ id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 }],
+    params: [
+      { id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 },
+    ],
     axes: { x: { label: "position", unit: "m" }, y: { label: "steady |ψ|", sym: "psi" } },
     series: (get, p) => {
       const m = pulse(get, "dish", p.frequency);
       return [
         line("along the axis (x)", lin(-20, 60, 321), (x) => m.steady([x, 0, 0]), { sym: "psi" }),
-        line("across the focus (y − 0, at x = 24)", lin(-12, 12, 241), (y) => m.steady([24, y, 0]), { dashed: true }),
+        line("across the focus (y − 0, at x = 24)", lin(-12, 12, 241), (y) => m.steady([24, y, 0]), {
+          dashed: true,
+        }),
       ];
     },
   },
@@ -447,18 +547,39 @@ export const plotDefs: PlotDef[] = [
     title: "Energy gain inside Crystal A",
     topics: ["temporal-crystal"],
     source: { file: "lab/stasis-wave.js", lines: [202, 275] },
-    calls: "createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve(crystalA, frequency).energy([24+x, .37, .21]) / u0",
+    calls:
+      "createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve(crystalA, frequency).energy([24+x, .37, .21]) / u0",
     formulas: ["code-energy-density", "paper-eq16"],
     heavy: true,
-    params: [{ id: "frequency", sym: "f", label: "frequency (Hz)", min: 49.5e6, max: 50.5e6, step: 0.05e6, value: 50e6 }],
-    axes: { x: { label: "distance from the core x", sym: "r", unit: "m" }, y: { label: "energy gain u/u₀", sym: "uE", scale: "log" } },
+    params: [
+      {
+        id: "frequency",
+        sym: "f",
+        label: "frequency (Hz)",
+        min: 49.5e6,
+        max: 50.5e6,
+        step: 0.05e6,
+        value: 50e6,
+      },
+    ],
+    axes: {
+      x: { label: "distance from the core x", sym: "r", unit: "m" },
+      y: { label: "energy gain u/u₀", sym: "uE", scale: "log" },
+    },
     note: "Crystal A: simple cubic, spacing 2.818 m, radius 11 m, hollow 0.5 m, strength 5 (his preset). The 0.37/0.21 m offsets avoid his 0.15 m site exclusion.",
     series: (get, p) => {
       const run = stasisWave(get).solve(crystalA(p.frequency), p.frequency);
-      return [line("u/u₀", lin(0, 25, 126), (x) => {
-        const e = run.energy([24 + x, 0.37, 0.21]);
-        return e == null ? null : e / run.u0;
-      }, { sym: "uE" })];
+      return [
+        line(
+          "u/u₀",
+          lin(0, 25, 126),
+          (x) => {
+            const e = run.energy([24 + x, 0.37, 0.21]);
+            return e == null ? null : e / run.u0;
+          },
+          { sym: "uE" },
+        ),
+      ];
     },
   },
   {
@@ -473,7 +594,12 @@ export const plotDefs: PlotDef[] = [
       const sw = stasisWave(get);
       const f0 = 50e6;
       const fs = lin(f0 * 0.99, f0 * 1.01, 21);
-      return [{ ...line("core", fs, (f) => sw.solve(crystalA(f0), f).core, { sym: "uE" }), kind: "points" } as Series];
+      return [
+        {
+          ...line("core", fs, (f) => sw.solve(crystalA(f0), f).core, { sym: "uE" }),
+          kind: "points",
+        } as Series,
+      ];
     },
   },
   // Balance
@@ -488,10 +614,17 @@ export const plotDefs: PlotDef[] = [
       { id: "L", sym: "L", label: "log₁₀ focus", min: 0, max: 14, step: 0.01, value: 7.78 },
       { id: "zone", label: "uniform zone (m)", min: 0.1, max: 100, step: 0.1, value: 1 },
     ],
-    axes: { x: { label: "radius r", sym: "r", unit: "m", scale: "log" }, y: { label: "clock rate ν", sym: "nu", scale: "log" } },
+    axes: {
+      x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "clock rate ν", sym: "nu", scale: "log" },
+    },
     series: (get, p) => {
       const L = get<Any>("fieldLab");
-      const m = get<Any>("stasisFocus").create({ focus: 10 ** p.L, zone: p.zone, storage: 5.15e-3 }, L.C, L.G);
+      const m = get<Any>("stasisFocus").create(
+        { focus: 10 ** p.L, zone: p.zone, storage: 5.15e-3 },
+        L.C,
+        L.G,
+      );
       const s: Any[] = m.samples;
       return [{ kind: "line", label: "ν(r)", sym: "nu", x: s.map((v) => v.r), y: s.map((v) => v.rate) }];
     },
@@ -511,7 +644,9 @@ export const plotDefs: PlotDef[] = [
       const ls = lin(0, 14, 15);
       return [
         line("core clock rate", ls, (l) => F.create({ focus: 10 ** l }, L.C, L.G).mean, { sym: "nu" }),
-        line("compactness 2GM/(c²R)", ls, (l) => F.create({ focus: 10 ** l }, L.C, L.G).compactness, { dashed: true }),
+        line("compactness 2GM/(c²R)", ls, (l) => F.create({ focus: 10 ** l }, L.C, L.G).compactness, {
+          dashed: true,
+        }),
       ];
     },
   },
@@ -522,8 +657,13 @@ export const plotDefs: PlotDef[] = [
     source: { file: "lab/stasis-shells.js", lines: [44, 100] },
     calls: "stasisShells.create(preset, innerRadius, C, G).frame(.25).rateAt(r)",
     formulas: ["code-shell"],
-    params: [{ id: "innerRadius", sym: "r", label: "inner radius (m)", min: 1, max: 10000, step: 1, value: 1 }],
-    axes: { x: { label: "radius r", sym: "r", unit: "m", scale: "log" }, y: { label: "clock rate", sym: "nu", scale: "log" } },
+    params: [
+      { id: "innerRadius", sym: "r", label: "inner radius (m)", min: 1, max: 10000, step: 1, value: 1 },
+    ],
+    axes: {
+      x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "clock rate", sym: "nu", scale: "log" },
+    },
     note: "The 16-shell model the toolkit notes describe; the assembled chamber's final result is the calm-chamber solve.",
     series: (get, p) => {
       const L = get<Any>("fieldLab");
@@ -544,7 +684,10 @@ export const plotDefs: PlotDef[] = [
     calls: "calmChamber.create(part).rateAt(r, fill)",
     formulas: ["code-calm-exterior"],
     params: [{ id: "fill", sym: "fill", label: "fill", min: 0, max: 1, step: 0.01, value: 1 }],
-    axes: { x: { label: "radius r", sym: "r", unit: "m", scale: "log" }, y: { label: "clock rate", sym: "nu", scale: "log" } },
+    axes: {
+      x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "clock rate", sym: "nu", scale: "log" },
+    },
     note: "Every rate here is his exact static GR solve, exported by studies/calm_export.py into calm-chamber-data.js. Single parts do not depend on fill.",
     series: (get, p) => {
       const C = get<Any>("calmChamber");
@@ -581,13 +724,23 @@ export const plotDefs: PlotDef[] = [
     topics: ["stored-waves"],
     source: { file: "lab/calm-chamber.js", lines: [61, 62] },
     calls: "calmChamber.create('calm-all').energyAt(r)",
-    axes: { x: { label: "radius r", sym: "r", unit: "m", scale: "log" }, y: { label: "wave energy density", sym: "uE", unit: "J/m³", scale: "log" } },
+    axes: {
+      x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
+      y: { label: "wave energy density", sym: "uE", unit: "J/m³", scale: "log" },
+    },
     series: (get) => {
       const all = get<Any>("calmChamber").create("calm-all");
-      return [line("energy", log(5, 3000, 300), (r) => {
-        const e = all.energyAt(r);
-        return e > 0 ? e : null;
-      }, { sym: "uE" })];
+      return [
+        line(
+          "energy",
+          log(5, 3000, 300),
+          (r) => {
+            const e = all.energyAt(r);
+            return e > 0 ? e : null;
+          },
+          { sym: "uE" },
+        ),
+      ];
     },
   },
 ];
@@ -614,6 +767,10 @@ export function makeSpec(d: PlotDef, get: LabGetter, params: Record<string, numb
 }
 
 /** id → (params) => PlotSpec, for a given way of reading his globals. */
-export function makePlotFactories(get: LabGetter): Record<string, (params?: Record<string, number>) => PlotSpec> {
-  return Object.fromEntries(plotDefs.map((d) => [d.id, (params?: Record<string, number>) => makeSpec(d, get, params)]));
+export function makePlotFactories(
+  get: LabGetter,
+): Record<string, (params?: Record<string, number>) => PlotSpec> {
+  return Object.fromEntries(
+    plotDefs.map((d) => [d.id, (params?: Record<string, number>) => makeSpec(d, get, params)]),
+  );
 }
