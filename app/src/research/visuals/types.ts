@@ -27,8 +27,16 @@ export interface Visual {
   title: string;
   /** Where it lives in his material, "file:line". */
   where: string;
-  /** What it shows, in one or two sentences. */
+  /** What the ORIGINAL shows, in one or two sentences: quantities, axes/units, scene elements, controls. */
   shows: string;
+  /** What the live plot(s) show, in the same terms (omit when there is no live plot). */
+  live?: string;
+  /**
+   * Every way the live plot differs from the original, however small: a quantity, axis, unit,
+   * range, default value, scene element, label, readout or control that is missing, added or
+   * drawn another way. Camera angle and colors need no entry. Empty means none.
+   */
+  differences?: string[];
   /** His functions and data files that produce its numbers, "file:line what". */
   sources: string[];
   /** plotDef ids that redraw it live (empty unless status is "live"). */
