@@ -10,6 +10,7 @@ import type { PlotSpec } from "../contract";
 import { defaultParams, revivePlotJSON } from "../data";
 import { exportPlot } from "../export";
 import { getPlot, getThumb, putThumb, useSavedPlots } from "../store";
+import { appTheme } from "../theme";
 import { stashedSpec } from "./adhoc";
 import { buildLibrary, type LibraryEntry, parseKey } from "./library";
 
@@ -153,7 +154,11 @@ export function useSpecs(
       const def = plotDefById.get(parseKey(key).id);
       const p = heavy ? { ...defaultParams(def?.params), ...compute[key] } : undefined;
       resolveSpec(key, agent, p).then(
-        (spec) => put(key, { status: "ready", spec, computedAt: p, sig }),
+        (spec) => {
+          put(key, { status: "ready", spec, computedAt: p, sig });
+          // A heavy plot's row gets its picture from the first run the user asks for.
+          if (heavy) void keepThumb(key, spec);
+        },
         (e: Error) => put(key, { status: "error", message: e.message, sig }),
       );
     });
@@ -177,15 +182,16 @@ export function useSpecs(
 // Thumbnails: rendered off screen one at a time, kept as object URLs for the session.
 const thumbs = new Map<string, string>();
 const waiting = new Map<string, Set<(url: string) => void>>();
-const queue: (() => Promise<void>)[] = [];
+/** Each job resolves to true when it had to draw (so the loop yields to the page before the next). */
+const queue: (() => Promise<boolean>)[] = [];
 let running = false;
 
 async function pump() {
   if (running) return;
   running = true;
   while (queue.length) {
-    await queue.shift()!().catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 8));
+    const drew = await queue.shift()!().catch(() => false);
+    if (drew) await new Promise((r) => setTimeout(r, 8));
   }
   running = false;
 }
@@ -201,6 +207,28 @@ function thumbSig(key: string): string {
   return String(h);
 }
 
+const thumbTheme = () => {
+  const theme = appTheme(document.documentElement);
+  return { theme, sig: (key: string) => `${thumbSig(key)}|${theme.bg}${theme.ink}` };
+};
+
+async function keepThumb(key: string, spec: PlotSpec) {
+  if (thumbs.has(key)) return;
+  const { theme, sig } = thumbTheme();
+  const blob = await exportPlot(spec, {
+    width: 240,
+    height: 150,
+    format: "png",
+    scale: 1,
+    title: false,
+    theme,
+    forceWebGL: true,
+  }).catch(() => undefined);
+  if (!blob) return;
+  thumbs.set(key, URL.createObjectURL(blob));
+  void putThumb(key, sig(key), blob);
+}
+
 function requestThumb(entry: LibraryEntry, agent: PlotRecord[], done: (url: string) => void) {
   const set = waiting.get(entry.key);
   if (set) {
@@ -210,9 +238,13 @@ function requestThumb(entry: LibraryEntry, agent: PlotRecord[], done: (url: stri
   waiting.set(entry.key, new Set([done]));
   queue.push(async () => {
     try {
-      const sig = thumbSig(entry.key);
-      let blob = await getThumb(entry.key, sig);
+      // Drawn in the app's own colors, so a dark theme doesn't get white tiles.
+      const { theme, sig } = thumbTheme();
+      let blob = await getThumb(entry.key, sig(entry.key));
+      const drew = !blob;
       if (!blob) {
+        // Heavy plots are never run just for a picture; theirs comes from the user's own Compute.
+        if (entry.heavy) return false;
         const spec = await resolveSpec(entry.key, agent);
         blob = await exportPlot(spec, {
           width: 240,
@@ -220,13 +252,15 @@ function requestThumb(entry: LibraryEntry, agent: PlotRecord[], done: (url: stri
           format: "png",
           scale: 1,
           title: false,
+          theme,
           forceWebGL: true,
         });
-        void putThumb(entry.key, sig, blob);
+        void putThumb(entry.key, sig(entry.key), blob);
       }
       const url = URL.createObjectURL(blob);
       thumbs.set(entry.key, url);
       for (const f of waiting.get(entry.key) ?? []) f(url);
+      return drew;
     } finally {
       waiting.delete(entry.key);
     }
@@ -236,7 +270,8 @@ function requestThumb(entry: LibraryEntry, agent: PlotRecord[], done: (url: stri
 
 /**
  * A small picture of the plot for its library row. Saved plots carry their own; research and agent
- * plots are drawn off screen when `visible`. Heavy plots never are (that would run his solver).
+ * plots are drawn off screen when `visible`. Heavy plots never are (that would run his solver);
+ * they show the picture kept from the last time the user computed them.
  */
 export function useThumb(entry: LibraryEntry, agent: PlotRecord[], visible: boolean): string | undefined {
   const [url, setUrl] = useState(() => thumbs.get(entry.key));
@@ -251,7 +286,7 @@ export function useThumb(entry: LibraryEntry, agent: PlotRecord[], visible: bool
       setUrl(u);
       return;
     }
-    if (!visible || entry.heavy) return;
+    if (!visible) return;
     let live = true;
     requestThumb(entry, agent, (u) => live && setUrl(u));
     return () => {

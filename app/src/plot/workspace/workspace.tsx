@@ -59,6 +59,7 @@ const useWorkspace = create<{
 }));
 
 const NO_SCALES: Scales = {};
+const OVERLAY_HINT = "Overlay needs the same quantity on each axis of every pinned plot";
 
 /** Research plots share the app-wide symbol colors; other plots color from their own spec. */
 const colorsOf = (key: string) => (parseKey(key).kind === "research" ? symbolColors : undefined);
@@ -531,24 +532,20 @@ export function PlotWorkspace({
                 onValueChange={(v) => setSearch({ layout: v === "overlay" ? "overlay" : undefined })}
                 options={[
                   { value: "side", label: "Side by side" },
-                  { value: "overlay", label: "Overlay", disabled: !canOverlay },
+                  {
+                    value: "overlay",
+                    label: <span title={canOverlay ? undefined : OVERLAY_HINT}>Overlay</span>,
+                    disabled: !canOverlay,
+                  },
                 ]}
               />
-              {!canOverlay && allReady && (
-                <span
-                  className="hidden text-[11px] text-ink-muted xl:inline"
-                  title="Overlay needs the same quantity on each axis"
-                >
-                  axes differ
-                </span>
-              )}
               {!overlay && (
                 <Switch
                   size="sm"
                   checked={!!search.link}
                   onCheckedChange={(c) => setSearch({ link: c ? true : undefined })}
                 >
-                  <span className="text-xs text-ink-muted">Link views</span>
+                  <span className="text-xs whitespace-nowrap text-ink-muted">Link views</span>
                 </Switch>
               )}
               <Button

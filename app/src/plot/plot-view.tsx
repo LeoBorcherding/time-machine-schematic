@@ -262,7 +262,10 @@ export function PlotView({
     exportAs: doExport,
     save: doSave,
     nav: () => navRef.current,
-    setNav: (n) => api.current?.setNav?.(n),
+    setNav: (n) => {
+      api.current?.setNav?.(n);
+      setNavText(viewLabel(n));
+    },
     window: () => windowRef.current,
     setWindow: (w) => api.current?.setWindow?.(w),
   }));
