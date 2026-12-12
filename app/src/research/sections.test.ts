@@ -19,6 +19,7 @@ describe("splitPage (Austin's text, cut verbatim from his pages)", () => {
     expect(s.get("s5.3")?.title).toMatch(/^5\.3 Monopole radiation/);
     expect(s.get("s3.rule6")?.title).toMatch(/^Rule 6/);
     expect(s.get("abstract")).toBeTruthy();
-    expect(s.get("s2")?.html).toContain("(1)");
+    expect(s.get("s2.1")?.html).toContain("(1)");
+    expect(s.get("s2")?.html).not.toContain("(1)");
   });
 });

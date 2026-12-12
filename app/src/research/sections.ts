@@ -6,9 +6,11 @@ export type TmPageName = "index.html" | "temporal-mechanics.html" | "time_machin
 
 export interface Section {
   page: TmPageName;
-  /** index.html: the <section id>; temporal-mechanics.html: the h2 id ("s5") or "s5.3" for an h3. */
+  /** index.html: the <section id>; temporal-mechanics.html: the h2 id ("s5", heading + lead only) or "s5.3" for an h3. */
   id: string;
   title: string;
+  /** The paper's status tag ("exact", "assumed", ...) when the heading carries one. */
+  tag?: string;
   html: string;
 }
 
@@ -35,7 +37,14 @@ function absolutize(root: Element, page: TmPageName) {
   }
 }
 
-const text = (e: Element | null) => (e?.textContent ?? "").replace(/\s+/g, " ").trim();
+const text = (e: Element | null) => {
+  if (!e) return "";
+  const c = e.cloneNode(true) as Element;
+  for (const t of c.querySelectorAll(".tag")) t.remove();
+  return (c.textContent ?? "").replace(/\s+/g, " ").trim();
+};
+/** The paper's status tag on an h3 ("exact", "assumed", ...), kept separate from the title. */
+const tagOf = (e: Element | null) => e?.querySelector(".tag")?.textContent?.trim();
 
 /** Splits one of Austin's pages into its sections. Pure (DOM in, sections out) so tests can use it. */
 export function splitPage(page: TmPageName, html: string): Map<string, Section> {
@@ -45,11 +54,12 @@ export function splitPage(page: TmPageName, html: string): Map<string, Section> 
     const box = doc.createElement("div");
     for (const n of nodes) box.appendChild(n.cloneNode(true));
     absolutize(box, page);
-    out.set(id, { page, id, title, html: box.innerHTML });
+    const tag = tagOf(nodes[0]?.matches("h2,h3") ? nodes[0] : null);
+    out.set(id, { page, id, title, ...(tag ? { tag } : {}), html: box.innerHTML });
   };
 
   if (page === "index.html") {
-    for (const s of doc.querySelectorAll("section[id]"))
+    for (const s of doc.querySelectorAll("#messages > section[id]"))
       if (s.querySelector("h2")) add(s.id, text(s.querySelector("h2")), [s]);
   } else if (page === "temporal-mechanics.html") {
     const article = doc.querySelector("article") ?? doc.body;
@@ -74,7 +84,9 @@ export function splitPage(page: TmPageName, html: string): Map<string, Section> 
         continue;
       }
       if (!h2) continue;
-      h2.nodes.push(el);
+      // An h2 section keeps only its lead (up to the first h3); each h3 is its own section, so a
+      // topic that shows both never repeats text.
+      if (el.tagName !== "H3" && !h3) h2.nodes.push(el);
       if (el.tagName === "H3") {
         flush3();
         const num = text(el).match(/^(\d+\.\d+)/)?.[1];
