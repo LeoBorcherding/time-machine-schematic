@@ -60,7 +60,7 @@ function seriesMeta(s: Series, color: string) {
       return { ...base, size: s.size, measured: !!s.measured };
     case "surface":
     case "heatmap":
-      return { ...base, nx: s.nx, ny: s.ny, x: s.x, y: s.y, colormap: s.colormap };
+      return { ...base, nx: s.nx, ny: s.ny, x: s.x, y: s.y, colormap: s.colormap, range: s.range };
     case "hline":
       return { ...base, level: s.y, bad: !!s.bad };
     default:

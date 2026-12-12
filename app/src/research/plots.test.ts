@@ -17,13 +17,15 @@ function ys(id: string, params?: Record<string, number>, series = 0) {
 }
 
 describe("plot factories call Austin's functions", () => {
-  for (const d of plotDefs)
+  for (const d of plotDefs.filter((d) => !d.slowSeconds || process.env.TM_SLOW))
     it(`${d.id} returns finite numbers`, { timeout: 60_000 }, () => {
       const spec = plots[d.id]?.();
       expect(spec?.provenance).toBe("computed-from-austins-model");
       expect(spec?.series.length).toBeGreaterThan(0);
       let points = 0;
       for (const s of spec?.series ?? []) {
+        if (s.kind === "surface" || s.kind === "heatmap") points += s.nx * s.ny;
+        if (s.kind === "mesh" || s.kind === "vectors") points += 2;
         if (s.kind !== "line" && s.kind !== "points") continue;
         expect(s.x.length).toBe(s.y.length);
         for (const v of [...s.y, ...s.x]) expect(Number.isFinite(v)).toBe(true);

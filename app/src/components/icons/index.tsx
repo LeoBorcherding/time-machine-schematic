@@ -134,6 +134,7 @@ export const Code2 = make("Code2");
 export const Copy = make("Copy");
 export const Download = make("Download");
 export const Eye = make("Eye");
+export const EyeOff = make("EyeOff");
 export const File = make("File");
 export const FileCode = make("FileCode");
 export const FileSearch = make("FileSearch");

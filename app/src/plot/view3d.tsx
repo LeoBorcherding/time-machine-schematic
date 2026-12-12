@@ -11,6 +11,10 @@ export interface ViewportApi {
   frameAll: () => void;
   toggleOrtho: () => void;
   snap?: (v: ViewName) => void;
+  /** Sets the 3D camera without reporting it through onNav (linked views). */
+  setNav?: (n: Nav) => void;
+  /** Sets the 2D window without reporting it through onWindow (linked views). */
+  setWindow?: (w: { x: [number, number]; y: [number, number] }) => void;
 }
 
 /** A 3D viewport on the Rust engine: the camera, navigation and drawing all happen in wasm. */
@@ -88,6 +92,12 @@ export function View3D({
     frameAll: () => act((e) => e.wasm.frame_all(now())),
     toggleOrtho: () => act((e) => e.wasm.toggle_ortho()),
     snap: (v) => act((e) => e.snap(v, now())),
+    setNav: (n) => {
+      // Recorded first, so the next frame sees no change and stays quiet.
+      navRef.current = n;
+      setNavState(n);
+      act((e) => e.setNav(n));
+    },
   }));
 
   // Data, styles and theme. Buffers that did not change are not sent again.

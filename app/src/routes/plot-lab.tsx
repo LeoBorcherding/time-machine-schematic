@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { Page } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
@@ -6,7 +6,13 @@ import type { PlotSpec, Series } from "@/plot";
 import { PlotView } from "@/plot";
 import { CodeView, type Formula, type SymbolDef, SymbolKey, Tex, useSymbolColors } from "@/symbols";
 
-export const Route = createFileRoute("/plot-lab")({ component: PlotLab });
+export const Route = createFileRoute("/plot-lab")({
+  // The engine's demo sandbox, a dev tool: plots people use live in the Plot workspace (/plot).
+  beforeLoad: () => {
+    if (!import.meta.env.DEV) throw notFound();
+  },
+  component: PlotLab,
+});
 
 // Demo data only: generic functions to exercise every series kind. None of this is Austin's model.
 
@@ -321,7 +327,7 @@ function PlotLab() {
   return (
     <Page
       wide
-      title="Plot lab"
+      title="Engine demo"
       description="Every series kind, 2D and 3D. 3D: drag or middle-drag to orbit, shift-drag to pan, scroll to zoom at the cursor, numpad 1/3/7 (ctrl for the opposite side), 5 for ortho, period or Home to frame. N and T toggle the panels."
     >
       <Card className="flex flex-col gap-4 p-4">

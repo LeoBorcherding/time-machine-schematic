@@ -395,9 +395,10 @@ impl Core {
         self.id_stale = true;
     }
 
-    /// Value range of grid series `i`, as drawn.
+    /// Colormap range of grid series `i`: the spec's fixed `range`, else the data's own.
     pub fn grid_range(&self, i: usize) -> Option<(f32, f32)> {
-        self.entries.get(i)?.grid.as_ref().map(|g| (g.lo, g.hi))
+        let g = self.entries.get(i)?.grid.as_ref()?;
+        Some(color_range(self.meta.series.get(i), g.lo, g.hi))
     }
 
     // --- view ----------------------------------------------------------------------------
@@ -792,6 +793,7 @@ impl Core {
             };
             (u.p[1], u.p[2], u.p[3]) = (axis(0), axis(1), axis(2));
             let row = colormap::row(s.colormap.as_deref()) as f32;
+            let (clo, chi) = color_range(Some(s), g.lo, g.hi);
             let (wx0, wx1) = (sp.ax[0].world(s.x[0]), sp.ax[0].world(s.x[1]));
             let (wy0, wy1) = (sp.ax[1].world(s.y[0]), sp.ax[1].world(s.y[1]));
             let drawable = [wx0, wx1, wy0, wy1].iter().all(|v| v.is_finite());
@@ -805,7 +807,7 @@ impl Core {
                     ((s.y[1] - s.y[0]) / cy) as f32,
                 ];
                 u.p[4] = [g.nx as f32, g.ny as f32, stride as f32, row];
-                u.p[5] = [g.lo, g.hi, hot as u8 as f32, 0.0];
+                u.p[5] = [clo, chi, hot as u8 as f32, 0.0];
                 u.p[6] = [
                     wx0 as f32,
                     ((wx1 - wx0) / cx) as f32,
@@ -822,8 +824,8 @@ impl Core {
                 u.p[0] = [s.x[0] as f32, s.x[1] as f32, s.y[0] as f32, s.y[1] as f32];
                 u.p[4] = [g.nx as f32, g.ny as f32, smooth as u8 as f32, row];
                 u.p[5] = [
-                    g.lo,
-                    g.hi,
+                    clo,
+                    chi,
                     hot as u8 as f32,
                     if d3 { (-HALF[2] + 0.002) as f32 } else { 0.0 },
                 ];
@@ -1088,6 +1090,13 @@ impl Core {
     }
 }
 
+fn color_range(s: Option<&SeriesMeta>, lo: f32, hi: f32) -> (f32, f32) {
+    match s.and_then(|s| s.range) {
+        Some([a, b]) if a.is_finite() && b.is_finite() && a != b => (a.min(b) as f32, a.max(b) as f32),
+        _ => (lo, hi),
+    }
+}
+
 fn bits_eq(a: &[f64], b: &[f64]) -> bool {
     bytemuck::cast_slice::<f64, u8>(a) == bytemuck::cast_slice::<f64, u8>(b)
 }
@@ -1118,6 +1127,16 @@ pub fn decode_pick(rgba: &[u8], w: u32, h: u32) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fixed_range_overrides_the_data_range() {
+        let mut s = SeriesMeta::default();
+        assert_eq!(color_range(Some(&s), -1.0, 3.0), (-1.0, 3.0));
+        s.range = Some([2.0, -2.0]);
+        assert_eq!(color_range(Some(&s), -1.0, 3.0), (-2.0, 2.0));
+        s.range = Some([1.0, 1.0]);
+        assert_eq!(color_range(Some(&s), -1.0, 3.0), (-1.0, 3.0));
+    }
 
     #[test]
     fn pick_decodes_the_hit_nearest_the_cursor() {

@@ -22,6 +22,15 @@ export const FOV = 35;
 const HALF = Math.PI / 2;
 /** Order matches the engine's `View` enum. */
 const VIEW_ORDER: Nav["view"][] = ["user", "front", "back", "right", "left", "top", "bottom"];
+/** The named views, as Blender labels them. Angles live in the engine. */
+export const VIEWS: Record<ViewName, { label: string }> = {
+  front: { label: "Front" },
+  back: { label: "Back" },
+  right: { label: "Right" },
+  left: { label: "Left" },
+  top: { label: "Top" },
+  bottom: { label: "Bottom" },
+};
 const LABEL: Record<Nav["view"], string> = {
   user: "User",
   front: "Front",

@@ -1,0 +1,699 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
+import type { PlotRecord } from "@/agent/api";
+import { PanelLeft, Pin, X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { Inspector } from "@/components/ui/inspector";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { groups, plotDefById, symbolColors } from "@/research/registry";
+import type { PlotSpec } from "../contract";
+import { defaultParams, resolveSeries, type Scales } from "../data";
+import type { Nav } from "../engine";
+import { PlotView, type PlotViewHandle } from "../plot-view";
+import type { Window2D } from "../view2d";
+import { stashedSpec } from "./adhoc";
+import { InspectorPane } from "./inspector-pane";
+import { adhocEntry, allAxesMatch, type LibraryEntry, neighbour, overlaySpec, parseKey } from "./library";
+import { KindBadge, LibraryPane } from "./library-pane";
+import { pushRecent, recentPlots } from "./recent";
+import {
+  type CompareLayout,
+  decodeParams,
+  encodeParams,
+  formatPinned,
+  MAX_PINNED,
+  type PlotSearch,
+  parsePinned,
+  togglePinned,
+} from "./url";
+import { type SpecState, useLibrary, useSpecs } from "./use-library";
+
+/** Per-plot view state for the session, so switching plots (or pages) and coming back keeps it. */
+const useWorkspace = create<{
+  params: Record<string, Record<string, number>>;
+  scales: Record<string, Scales>;
+  colormap: Record<string, string | undefined>;
+  /** Heavy plots: the slider values his solver last ran at. */
+  compute: Record<string, Record<string, number>>;
+  libraryOpen: boolean;
+  set: (patch: Partial<{ libraryOpen: boolean }>) => void;
+  setParams: (key: string, p: Record<string, number>) => void;
+  setScales: (key: string, s: Scales) => void;
+  setColormap: (key: string, c: string | undefined) => void;
+  setCompute: (key: string, p: Record<string, number>) => void;
+}>((set) => ({
+  params: {},
+  scales: {},
+  colormap: {},
+  compute: {},
+  libraryOpen: true,
+  set: (patch) => set(patch),
+  setParams: (key, p) => set((s) => ({ params: { ...s.params, [key]: p } })),
+  setScales: (key, v) => set((s) => ({ scales: { ...s.scales, [key]: v } })),
+  setColormap: (key, c) => set((s) => ({ colormap: { ...s.colormap, [key]: c } })),
+  setCompute: (key, p) => set((s) => ({ compute: { ...s.compute, [key]: p } })),
+}));
+
+const NO_SCALES: Scales = {};
+const OVERLAY_HINT = "Overlay needs the same quantity on each axis of every pinned plot";
+
+/** Research plots share the app-wide symbol colors; other plots color from their own spec. */
+const colorsOf = (key: string) => (parseKey(key).kind === "research" ? symbolColors : undefined);
+
+function StageMessage({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-card border border-line bg-surface-raised p-6 text-center text-sm text-ink-muted">
+      {children}
+    </div>
+  );
+}
+
+/** One plot filling its pane: the drawing, or why there isn't one yet. */
+function PlotPane({
+  entry,
+  state,
+  onCompute,
+  handle,
+  onNav,
+  onWindow,
+  headerExtra,
+}: {
+  entry: LibraryEntry;
+  state: SpecState;
+  onCompute: () => void;
+  handle?: React.Ref<PlotViewHandle>;
+  onNav?: (n: Nav) => void;
+  onWindow?: (w: Window2D) => void;
+  headerExtra?: React.ReactNode;
+}) {
+  const params = useWorkspace((s) => s.params[entry.key]);
+  const scales = useWorkspace((s) => s.scales[entry.key]) ?? NO_SCALES;
+  const colormap = useWorkspace((s) => s.colormap[entry.key]);
+  const { setParams, setScales } = useWorkspace.getState();
+  if (state.status === "needs-compute")
+    return (
+      <StageMessage>
+        <p className="font-semibold text-ink">{entry.title}</p>
+        <p>This one runs his full solver several times (a few seconds).</p>
+        <Button variant="secondary" onClick={onCompute}>
+          Compute
+        </Button>
+      </StageMessage>
+    );
+  if (state.status === "error")
+    return (
+      <StageMessage>
+        <p className="font-semibold text-ink">{entry.title}</p>
+        <p className="text-bad">{state.message}</p>
+      </StageMessage>
+    );
+  if (state.status === "loading")
+    return (
+      <StageMessage>
+        <Spinner />
+        <p>{entry.heavy ? "Running his solver…" : "Loading his model…"}</p>
+      </StageMessage>
+    );
+  const spec = state.spec;
+  return (
+    <PlotView
+      key={entry.key}
+      spec={spec}
+      colors={colorsOf(entry.key)}
+      fill
+      // Animated plots keep their own panel: it holds play, pause and speed.
+      noProperties={!spec.animate}
+      outliner={spec.series.length > 1 ? undefined : false}
+      workspaceLink={false}
+      params={params ?? defaultParams(spec.params)}
+      onParamsChange={(p) => setParams(entry.key, p)}
+      scales={scales}
+      onScalesChange={(s) => setScales(entry.key, s)}
+      colormap={colormap}
+      handle={handle}
+      onNav={onNav}
+      onWindow={onWindow}
+      headerExtra={headerExtra}
+    />
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ["/", "Search the library"],
+  ["↑ ↓", "Move through the library"],
+  ["Enter", "Open the highlighted plot"],
+  ["[  ]", "Previous / next plot"],
+  ["P", "Pin or unpin the plot for compare"],
+  ["?", "This list"],
+  ["Ctrl+Space", "Maximize the plot (Esc restores)"],
+  ["T", "Outliner: show, hide and solo series"],
+  [". or Home", "Frame everything"],
+  ["1 3 7", "3D: front, right, top (Ctrl for the opposite side)"],
+  ["5", "3D: perspective / orthographic"],
+  ["2 4 6 8", "3D: orbit in steps"],
+  ["Drag / Shift-drag", "Orbit or pan (2D: pan)"],
+  ["Click, then scroll", "Zoom at the cursor"],
+  ["Space", "Animated plots: play / pause"],
+];
+
+function ShortcutsHelp({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            className="grid size-7 shrink-0 place-items-center rounded-md border border-line bg-surface font-mono text-xs text-ink-muted hover:text-ink"
+          >
+            ?
+          </button>
+        }
+      />
+      <PopoverContent align="end" className="w-96 p-3">
+        <PopoverTitle>Keyboard shortcuts</PopoverTitle>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-xs">
+          {SHORTCUTS.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt>
+                <kbd className="rounded border border-line bg-surface-sunken px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap">
+                  {k}
+                </kbd>
+              </dt>
+              <dd className="text-ink-muted">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2 text-[11px] text-ink-muted">
+          Plot keys act on the plot you last clicked. Library keys work anywhere outside a text field.
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The Plot workspace: the library of everything plottable on the left, the plot (or 2 to 4 pinned
+ * plots) in the middle, the inspector on the right. Selection, slider values and the compare board
+ * live in `search`, so any page can link here.
+ */
+export function PlotWorkspace({
+  search,
+  setSearch,
+}: {
+  search: PlotSearch;
+  setSearch: (patch: Partial<PlotSearch>, opts?: { replace?: boolean }) => void;
+}) {
+  const { entries, agent } = useLibrary();
+  const ws = useWorkspace();
+  const byKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries]);
+  const find = useCallback(
+    (key: string | undefined): LibraryEntry | undefined => {
+      if (!key) return undefined;
+      const hit = byKey.get(key);
+      if (hit) return hit;
+      const kind = parseKey(key).kind;
+      if (kind === "adhoc") {
+        const s = stashedSpec(key);
+        return s && adhocEntry(key, s);
+      }
+      // Agent and saved lists arrive a moment after the page; hold the place until they do.
+      if (kind === "agent" || kind === "saved")
+        return {
+          key,
+          kind,
+          title: "Loading…",
+          group: kind,
+          topics: [],
+          dims: 2,
+          params: [],
+          demos: [],
+          text: "",
+        };
+      return undefined;
+    },
+    [byKey],
+  );
+
+  const pinnedAll = useMemo(() => parsePinned(search.cmp), [search.cmp]);
+  const pinned = useMemo(() => pinnedAll.filter((k) => find(k)), [pinnedAll, find]);
+  const comparing = pinned.length >= 2;
+  const layout: CompareLayout = search.layout ?? "side";
+
+  // Nothing in the URL: jump back in where you left off, else the first plot of the library.
+  const fallback = recentPlots().find((k) => byKey.has(k)) ?? entries[0]?.key;
+  const requested = search.id && find(search.id) ? search.id : undefined;
+  const focusedKey =
+    comparing && (!requested || !pinned.includes(requested)) ? pinned[0] : (requested ?? fallback);
+  const focused = find(focusedKey);
+  const unknown = search.id && !find(search.id) ? search.id : undefined;
+
+  useEffect(() => {
+    if (!search.id && focusedKey) setSearch({ id: focusedKey }, { replace: true });
+  }, [search.id, focusedKey, setSearch]);
+  useEffect(() => {
+    if (focusedKey && byKey.has(focusedKey)) pushRecent(focusedKey);
+  }, [focusedKey, byKey]);
+
+  const shownKeys = useMemo(
+    () => (comparing ? pinned : focusedKey ? [focusedKey] : []),
+    [comparing, pinned, focusedKey],
+  );
+  const states = useSpecs(shownKeys, agent, ws.compute);
+  const focusedState: SpecState = (focusedKey && states[focusedKey]) || { status: "loading" };
+  const focusedSpec = focusedState.status === "ready" ? focusedState.spec : null;
+  const paramDefs = focusedSpec?.params ?? focused?.params ?? [];
+  const params = useMemo(
+    () => ({ ...defaultParams(paramDefs), ...(focusedKey ? ws.params[focusedKey] : undefined) }),
+    [paramDefs, focusedKey, ws.params],
+  );
+
+  // URL → sliders (a deep link, back/forward). `wrote` is what this page put there itself.
+  const wrote = useRef<string | undefined>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the link changes, not on every slider tick
+  useEffect(() => {
+    if (!focusedKey || focusedKey !== search.id || search.p === wrote.current) return;
+    const defs = find(focusedKey)?.params.length ? find(focusedKey)!.params : paramDefs;
+    if (!defs.length) return;
+    const next = { ...defaultParams(defs), ...decodeParams(search.p, defs) };
+    wrote.current = search.p;
+    if (encodeParams(next, defs) !== encodeParams(ws.params[focusedKey], defs))
+      ws.setParams(focusedKey, next);
+  }, [focusedKey, search.id, search.p, paramDefs.length]);
+
+  // Sliders → URL, a beat after the last change.
+  const encoded = focusedKey ? encodeParams(ws.params[focusedKey], paramDefs) : undefined;
+  useEffect(() => {
+    if (!focusedKey || focusedKey !== search.id || encoded === search.p) return;
+    const id = setTimeout(() => {
+      wrote.current = encoded;
+      setSearch({ p: encoded }, { replace: true });
+    }, 250);
+    return () => clearTimeout(id);
+  }, [encoded, focusedKey, search.id, search.p, setSearch]);
+
+  const paramsFor = useCallback(
+    (key: string) => encodeParams(useWorkspace.getState().params[key], find(key)?.params),
+    [find],
+  );
+
+  const open = useCallback(
+    (key: string) => {
+      const p = paramsFor(key);
+      wrote.current = p;
+      // While comparing, opening another plot swaps it into the focused pane.
+      const cmp =
+        comparing && !pinned.includes(key) && focusedKey
+          ? formatPinned(pinned.map((k) => (k === focusedKey ? key : k)))
+          : search.cmp;
+      setSearch({ id: key, p, cmp });
+    },
+    [comparing, pinned, focusedKey, search.cmp, setSearch, paramsFor],
+  );
+
+  const pin = useCallback(
+    (key: string) => {
+      let next: string[];
+      if (pinned.includes(key)) {
+        next = togglePinned(pinned, key);
+        if (next.length < 2 && comparing) next = [];
+      } else if (pinned.length === 0 && focusedKey && key !== focusedKey) next = [focusedKey, key];
+      else next = togglePinned(pinned, key);
+      const patch: Partial<PlotSearch> = { cmp: formatPinned(next) };
+      if (next.length < 2) Object.assign(patch, { layout: undefined, link: undefined });
+      if (next.length >= 2 && focusedKey && !next.includes(focusedKey)) {
+        patch.id = next[0];
+        patch.p = paramsFor(next[0]!);
+        wrote.current = patch.p;
+      }
+      setSearch(patch);
+    },
+    [pinned, comparing, focusedKey, setSearch, paramsFor],
+  );
+
+  // Linked views
+  const handles = useRef(new Map<string, PlotViewHandle>());
+  const main = useRef<PlotViewHandle | null>(null);
+  const [nav, setNav] = useState<Nav | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a different plot starts from its own camera
+  useEffect(() => setNav(null), [focusedKey]);
+  const readySpecs = shownKeys
+    .map((k) => states[k])
+    .filter((s): s is Extract<SpecState, { status: "ready" }> => s?.status === "ready")
+    .map((s) => s.spec);
+  const allReady = readySpecs.length === shownKeys.length;
+  const canOverlay = comparing && allReady && allAxesMatch(readySpecs);
+  const overlay = comparing && layout === "overlay" && canOverlay;
+  const overlaid: PlotSpec | null = useMemo(() => {
+    if (!overlay) return null;
+    return overlaySpec(
+      shownKeys.map((k) => {
+        const spec = (states[k] as Extract<SpecState, { status: "ready" }>).spec;
+        return { spec, series: resolveSeries(spec, { ...defaultParams(spec.params), ...ws.params[k] }) };
+      }),
+    );
+  }, [overlay, shownKeys, states, ws.params]);
+  const link = !!search.link && comparing && !overlay;
+  const windowsMatch = canOverlay;
+
+  const setHandle = (key: string) => (h: PlotViewHandle | null) => {
+    if (h) handles.current.set(key, h);
+    else handles.current.delete(key);
+    if (key === focusedKey) main.current = h;
+  };
+  if (!overlay && focusedKey) main.current = handles.current.get(focusedKey) ?? main.current;
+  const onNav = (key: string) => (n: Nav) => {
+    if (key === focusedKey) setNav((p) => (p && p.view === n.view && p.ortho === n.ortho ? p : n));
+    if (link) for (const [k, h] of handles.current) if (k !== key) h.setNav(n);
+  };
+  const onWindow = (key: string) => (w: Window2D) => {
+    if (link && windowsMatch) for (const [k, h] of handles.current) if (k !== key) h.setWindow(w);
+  };
+
+  const compute = (key: string) => {
+    const e = find(key);
+    ws.setCompute(key, { ...defaultParams(e?.params), ...useWorkspace.getState().params[key] });
+  };
+
+  // The search box types into local state (the URL follows a beat later, so no keystroke is lost).
+  const [q, setQ] = useState(search.q ?? "");
+  const wroteQ = useRef(search.q);
+  useEffect(() => {
+    if (search.q !== wroteQ.current) {
+      wroteQ.current = search.q;
+      setQ(search.q ?? "");
+    }
+  }, [search.q]);
+  useEffect(() => {
+    const next = q.trim() ? q : undefined;
+    if (next === wroteQ.current) return;
+    const id = setTimeout(() => {
+      wroteQ.current = next;
+      setSearch({ q: next }, { replace: true });
+    }, 300);
+    return () => clearTimeout(id);
+  }, [q, setSearch]);
+
+  // Keyboard
+  const searchRef = useRef<HTMLInputElement>(null);
+  const orderRef = useRef<LibraryEntry[]>([]);
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [help, setHelp] = useState(false);
+  const onOrder = useCallback((o: LibraryEntry[]) => {
+    orderRef.current = o;
+  }, []);
+  const live = useRef({ focusedKey, cursor, open, pin });
+  live.current = { focusedKey, cursor, open, pin };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      const inSearch = t === searchRef.current;
+      const typing = !!t?.closest?.("input,textarea,select,[contenteditable=true]");
+      const { focusedKey: cur, cursor: at, open: go, pin: togglePin } = live.current;
+      const order = orderRef.current;
+      const move = (step: 1 | -1) => {
+        const next = neighbour(order, at ?? cur, step);
+        if (next) setCursor(next.key);
+      };
+      if (typing && !inSearch) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        // A focused plot keeps its own keys; so does an open menu.
+        if (!inSearch && t?.closest?.("[role=application],[role=menu],[role=listbox],[role=tablist]")) return;
+        e.preventDefault();
+        move(e.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (e.key === "Enter") {
+        if (!inSearch && t?.closest?.("button,a,[role=application]")) return;
+        const target = at ?? (inSearch ? order[0]?.key : undefined);
+        if (!target) return;
+        e.preventDefault();
+        go(target);
+        setCursor(undefined);
+        if (inSearch) searchRef.current?.blur();
+        return;
+      }
+      if (e.key === "Escape" && inSearch) {
+        searchRef.current?.blur();
+        setCursor(undefined);
+        return;
+      }
+      if (inSearch) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        useWorkspace.getState().set({ libraryOpen: true });
+        requestAnimationFrame(() => {
+          searchRef.current?.focus();
+          searchRef.current?.select();
+        });
+      } else if (e.key === "?") {
+        e.preventDefault();
+        setHelp((v) => !v);
+      } else if (e.key === "[" || e.key === "]") {
+        const next = neighbour(order, cur, e.key === "]" ? 1 : -1);
+        if (!next) return;
+        e.preventDefault();
+        setCursor(undefined);
+        go(next.key);
+      } else if ((e.key === "p" || e.key === "P") && cur) {
+        e.preventDefault();
+        togglePin(cur);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const group = groups.find((g) => g.id === focused?.group);
+  const record: PlotRecord | undefined =
+    focused?.kind === "agent" ? agent.find((r) => r.id === parseKey(focused.key).id) : undefined;
+  const heavyDef = focused?.kind === "research" ? plotDefById.get(parseKey(focused.key).id) : undefined;
+  const heavy =
+    focused && heavyDef?.heavy
+      ? {
+          computed: focusedState.status === "ready",
+          dirty:
+            focusedState.status === "ready" &&
+            JSON.stringify(focusedState.computedAt ?? {}) !== JSON.stringify(params),
+          onCompute: () => compute(focused.key),
+        }
+      : undefined;
+
+  return (
+    <div className="flex h-full min-h-0" data-plot-workspace>
+      {ws.libraryOpen && (
+        <LibraryPane
+          entries={entries}
+          agent={agent}
+          q={q}
+          group={search.g}
+          by={search.by ?? "topic"}
+          onBy={(by) =>
+            setSearch({ by: by === "page" ? "page" : undefined, g: undefined }, { replace: true })
+          }
+          onQuery={setQ}
+          onGroup={(g) => setSearch({ g }, { replace: true })}
+          selected={focusedKey}
+          cursor={cursor}
+          pinned={pinned}
+          onOpen={(k) => {
+            setCursor(undefined);
+            open(k);
+          }}
+          onPin={pin}
+          onOrder={onOrder}
+          searchRef={searchRef}
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2.5">
+          <button
+            type="button"
+            title={ws.libraryOpen ? "Hide the library" : "Show the library"}
+            aria-label={ws.libraryOpen ? "Hide the library" : "Show the library"}
+            aria-pressed={ws.libraryOpen}
+            onClick={() => ws.set({ libraryOpen: !ws.libraryOpen })}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-ink/8 hover:text-ink [&_svg]:size-4"
+          >
+            <PanelLeft />
+          </button>
+          {focused && (
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h1 className="truncate text-sm font-semibold">
+                {comparing ? `Comparing ${pinned.length} plots` : focused.title}
+              </h1>
+              {!comparing && <KindBadge kind={focused.kind} />}
+              {!comparing && (group || focused.topicTitle) && (
+                <span className="hidden truncate text-xs text-ink-muted lg:inline">
+                  {[group?.title, focused.topicTitle].filter(Boolean).join(" / ")}
+                </span>
+              )}
+            </div>
+          )}
+          <span className="ml-auto" />
+          {comparing && (
+            <>
+              <SegmentedControl
+                size="sm"
+                aria-label="Compare layout"
+                value={overlay ? "overlay" : "side"}
+                onValueChange={(v) => setSearch({ layout: v === "overlay" ? "overlay" : undefined })}
+                options={[
+                  { value: "side", label: "Side by side" },
+                  {
+                    value: "overlay",
+                    label: <span title={canOverlay ? undefined : OVERLAY_HINT}>Overlay</span>,
+                    disabled: !canOverlay,
+                  },
+                ]}
+              />
+              {!overlay && (
+                <Switch
+                  size="sm"
+                  checked={!!search.link}
+                  onCheckedChange={(c) => setSearch({ link: c ? true : undefined })}
+                >
+                  <span className="text-xs whitespace-nowrap text-ink-muted">Link views</span>
+                </Switch>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSearch({ cmp: undefined, layout: undefined, link: undefined })}
+              >
+                <X /> End compare
+              </Button>
+            </>
+          )}
+          {focused && !comparing && (
+            <Button
+              size="sm"
+              variant={pinnedAll.includes(focused.key) ? "secondary" : "ghost"}
+              title="Pin 2 to 4 plots to compare them (P)"
+              onClick={() => pin(focused.key)}
+            >
+              <Pin /> {pinnedAll.includes(focused.key) ? "Pinned: pick another to compare" : "Compare"}
+            </Button>
+          )}
+          <ShortcutsHelp open={help} onOpenChange={setHelp} />
+        </div>
+
+        <div className="min-h-0 flex-1 p-2">
+          {unknown && !comparing ? (
+            <StageMessage>
+              <p className="font-semibold text-ink">No plot called “{unknown}”.</p>
+              <p>Pick one from the library on the left.</p>
+            </StageMessage>
+          ) : !focused ? (
+            <StageMessage>
+              <Spinner />
+            </StageMessage>
+          ) : overlay && overlaid ? (
+            <PlotView
+              key={overlaid.id}
+              spec={overlaid}
+              fill
+              noProperties
+              workspaceLink={false}
+              handle={(h) => {
+                main.current = h;
+              }}
+              scales={ws.scales[focused.key] ?? NO_SCALES}
+              onScalesChange={(v) => ws.setScales(focused.key, v)}
+              colormap={ws.colormap[focused.key]}
+              onNav={(n) => setNav((p) => (p && p.view === n.view && p.ortho === n.ortho ? p : n))}
+            />
+          ) : comparing ? (
+            <div
+              className={cn(
+                "grid h-full min-h-0 gap-2",
+                pinned.length > 2 ? "grid-cols-2 grid-rows-2" : "grid-cols-2",
+              )}
+              data-compare={pinned.length}
+            >
+              {pinned.map((k) => {
+                const e = find(k)!;
+                const on = k === focusedKey;
+                return (
+                  <div
+                    key={k}
+                    data-pane={k}
+                    data-focused={on || undefined}
+                    onPointerDownCapture={() => !on && open(k)}
+                    className={cn(
+                      "min-h-0 min-w-0 rounded-card",
+                      on ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line",
+                      pinned.length === 3 && k === pinned[2] && "col-span-2",
+                    )}
+                  >
+                    <PlotPane
+                      entry={e}
+                      state={states[k] ?? { status: "loading" }}
+                      onCompute={() => compute(k)}
+                      handle={setHandle(k)}
+                      onNav={onNav(k)}
+                      onWindow={onWindow(k)}
+                      headerExtra={
+                        <button
+                          type="button"
+                          title="Unpin from compare"
+                          aria-label={`Unpin ${e.title}`}
+                          onPointerDownCapture={(ev) => ev.stopPropagation()}
+                          onClick={() => pin(k)}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-ink/8 hover:text-ink [&_svg]:size-4"
+                        >
+                          <X />
+                        </button>
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <PlotPane
+              entry={focused}
+              state={focusedState}
+              onCompute={() => compute(focused.key)}
+              handle={setHandle(focused.key)}
+              onNav={onNav(focused.key)}
+            />
+          )}
+        </div>
+        {pinnedAll.length === 1 && !comparing && (
+          <p className="shrink-0 border-t border-line px-3 py-1.5 text-xs text-ink-muted">
+            1 plot pinned. Pin another from the library (the pin on each row, up to {MAX_PINNED}) to compare
+            side by side or overlaid.
+          </p>
+        )}
+      </div>
+
+      {focused && (
+        <Inspector>
+          <InspectorPane
+            entry={focused}
+            spec={overlay && overlaid ? overlaid : focusedSpec}
+            record={record}
+            params={params}
+            onParam={(id, v) => ws.setParams(focused.key, { ...params, [id]: v })}
+            onResetParams={() => ws.setParams(focused.key, defaultParams(paramDefs))}
+            heavy={heavy}
+            nav={nav}
+            handle={main}
+            scales={ws.scales[focused.key] ?? NO_SCALES}
+            onScale={(k, s) => ws.setScales(focused.key, { ...ws.scales[focused.key], [k]: s })}
+            colormap={ws.colormap[focused.key]}
+            onColormap={(c) => ws.setColormap(focused.key, c)}
+            overlay={overlay}
+          />
+        </Inspector>
+      )}
+    </div>
+  );
+}

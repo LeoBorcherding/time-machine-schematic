@@ -151,7 +151,8 @@ export function layout2D(inp: Layout2DInput): Layout2D {
       case "surface":
       case "heatmap": {
         const v = s.kind === "surface" ? s.z : s.v;
-        const [lo, hi] = gridRange(v);
+        const [lo, hi] =
+          s.range && s.range[0] !== s.range[1] ? [Math.min(...s.range), Math.max(...s.range)] : gridRange(v);
         const rgba = colormapRGBA(v, lo, hi, s.colormap);
         // Row 0 is the lowest y; images draw top row first.
         const flipped = new Uint8ClampedArray(rgba.length);

@@ -108,6 +108,8 @@ pub struct SeriesMeta {
     pub x: [f64; 2],
     pub y: [f64; 2],
     pub colormap: Option<String>,
+    /// Fixed colormap range (data units); without it each grid spans its own min..max.
+    pub range: Option<[f64; 2]>,
     /// hline level (y in 2D, z in 3D).
     pub level: f64,
     pub bad: bool,

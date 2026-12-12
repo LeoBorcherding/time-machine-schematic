@@ -77,6 +77,7 @@ export function View2D({
   windowRef,
   apiRef,
   onHoverSeries,
+  onWindow,
   forceWebGL,
 }: {
   model: PlotModel;
@@ -86,6 +87,8 @@ export function View2D({
   windowRef: React.RefObject<Window2D | null>;
   apiRef?: React.Ref<ViewportApi>;
   onHoverSeries?: (i: number | null) => void;
+  /** Called when the user pans or zooms (not when the window follows the data). */
+  onWindow?: (w: Window2D) => void;
   forceWebGL?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -95,8 +98,10 @@ export function View2D({
   const hintT = useRef(0);
   const frame = useRef<Frame | null>(null);
   const [cross, setCross] = useState<{ x: number; y: number; snap: Snap | null } | null>(null);
-  const live = useRef({ model });
-  live.current = { model };
+  const live = useRef({ model, onWindow });
+  live.current = { model, onWindow };
+  /** The last window reported or set from outside, so neither echoes back. */
+  const lastWin = useRef<Window2D | null>(null);
 
   const view = useEngine({
     wrap,
@@ -116,7 +121,20 @@ export function View2D({
         ym: { d0: win.y[0], d1: win.y[1], r0: rect.y + rect.h, r1: rect.y, scale: sc.y },
       };
       // Only a window the user chose is worth restoring; otherwise the view keeps following the data.
-      windowRef.current = eng.wasm.window_is_user() ? win : null;
+      const user = eng.wasm.window_is_user();
+      windowRef.current = user ? win : null;
+      const prev = lastWin.current;
+      if (
+        user &&
+        (!prev ||
+          prev.x[0] !== win.x[0] ||
+          prev.x[1] !== win.x[1] ||
+          prev.y[0] !== win.y[0] ||
+          prev.y[1] !== win.y[1])
+      ) {
+        lastWin.current = win;
+        live.current.onWindow?.(win);
+      }
       const c = overlay.current;
       const ctx = c?.getContext("2d");
       if (!c || !ctx || !wrap.current) return;
@@ -141,7 +159,15 @@ export function View2D({
   };
   const home = () => act((e) => e.wasm.frame_all(performance.now()));
 
-  useImperativeHandle(apiRef, () => ({ frameAll: home, toggleOrtho: () => {} }));
+  useImperativeHandle(apiRef, () => ({
+    frameAll: home,
+    toggleOrtho: () => {},
+    setWindow: (w) => {
+      windowRef.current = w;
+      lastWin.current = w;
+      act((e) => e.wasm.set_window(w.x[0], w.x[1], w.y[0], w.y[1], true));
+    },
+  }));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {

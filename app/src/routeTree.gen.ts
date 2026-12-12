@@ -12,8 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AgentRouteImport } from './routes/agent'
 import { Route as ChatRouteImport } from './routes/chat'
-import { Route as JobsRouteImport } from './routes/jobs'
+import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as NotesRouteImport } from './routes/notes'
+import { Route as PlotRouteImport } from './routes/plot'
 import { Route as PlotLabRouteImport } from './routes/plot-lab'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as ResearchRouteImport } from './routes/research'
@@ -43,14 +44,19 @@ const ChatRoute = ChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const JobsRoute = JobsRouteImport.update({
-  id: '/jobs',
-  path: '/jobs',
+const GalleryRoute = GalleryRouteImport.update({
+  id: '/gallery',
+  path: '/gallery',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotesRoute = NotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlotRoute = PlotRouteImport.update({
+  id: '/plot',
+  path: '/plot',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlotLabRoute = PlotLabRouteImport.update({
@@ -123,8 +129,9 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
-  '/jobs': typeof JobsRoute
+  '/gallery': typeof GalleryRoute
   '/notes': typeof NotesRoute
+  '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/research': typeof ResearchRouteWithChildren
@@ -143,8 +150,9 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
-  '/jobs': typeof JobsRoute
+  '/gallery': typeof GalleryRoute
   '/notes': typeof NotesRoute
+  '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
@@ -163,8 +171,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
-  '/jobs': typeof JobsRoute
+  '/gallery': typeof GalleryRoute
   '/notes': typeof NotesRoute
+  '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/research': typeof ResearchRouteWithChildren
@@ -185,8 +194,9 @@ export interface FileRouteTypes {
     | '/'
     | '/agent'
     | '/chat'
-    | '/jobs'
+    | '/gallery'
     | '/notes'
+    | '/plot'
     | '/plot-lab'
     | '/prototype'
     | '/research'
@@ -205,8 +215,9 @@ export interface FileRouteTypes {
     | '/'
     | '/agent'
     | '/chat'
-    | '/jobs'
+    | '/gallery'
     | '/notes'
+    | '/plot'
     | '/plot-lab'
     | '/prototype'
     | '/settings'
@@ -224,8 +235,9 @@ export interface FileRouteTypes {
     | '/'
     | '/agent'
     | '/chat'
-    | '/jobs'
+    | '/gallery'
     | '/notes'
+    | '/plot'
     | '/plot-lab'
     | '/prototype'
     | '/research'
@@ -245,8 +257,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AgentRoute: typeof AgentRoute
   ChatRoute: typeof ChatRoute
-  JobsRoute: typeof JobsRoute
+  GalleryRoute: typeof GalleryRoute
   NotesRoute: typeof NotesRoute
+  PlotRoute: typeof PlotRoute
   PlotLabRoute: typeof PlotLabRoute
   PrototypeRoute: typeof PrototypeRoute
   ResearchRoute: typeof ResearchRouteWithChildren
@@ -281,11 +294,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/jobs': {
-      id: '/jobs'
-      path: '/jobs'
-      fullPath: '/jobs'
-      preLoaderRoute: typeof JobsRouteImport
+    '/gallery': {
+      id: '/gallery'
+      path: '/gallery'
+      fullPath: '/gallery'
+      preLoaderRoute: typeof GalleryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notes': {
@@ -293,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/notes'
       preLoaderRoute: typeof NotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/plot': {
+      id: '/plot'
+      path: '/plot'
+      fullPath: '/plot'
+      preLoaderRoute: typeof PlotRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/plot-lab': {
@@ -411,8 +431,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgentRoute: AgentRoute,
   ChatRoute: ChatRoute,
-  JobsRoute: JobsRoute,
+  GalleryRoute: GalleryRoute,
   NotesRoute: NotesRoute,
+  PlotRoute: PlotRoute,
   PlotLabRoute: PlotLabRoute,
   PrototypeRoute: PrototypeRoute,
   ResearchRoute: ResearchRouteWithChildren,

@@ -74,6 +74,7 @@ pub struct SeriesJson {
     pub nx: u32,
     pub ny: u32,
     pub colormap: Option<String>,
+    pub range: Option<[f64; 2]>,
     pub dashed: bool,
     pub size: Option<f64>,
     pub measured: bool,
@@ -370,6 +371,7 @@ impl PlotJson {
                 size: s.size,
                 measured: s.measured,
                 colormap: s.colormap.clone(),
+                range: s.range,
                 bad: s.bad,
                 ..SeriesMeta::default()
             };

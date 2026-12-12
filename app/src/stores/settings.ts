@@ -23,6 +23,8 @@ interface SettingsState {
   appearanceTab: AppearanceTab;
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
+  /** Sidebar entries (by route) the user has hidden; the pages still open by URL. */
+  hiddenNav: string[];
   setTheme: (theme: Theme) => void;
   setPalette: (palette: string) => void;
   setStyle: (style: StyleId) => void;
@@ -34,6 +36,7 @@ interface SettingsState {
   setAppearanceTab: (tab: AppearanceTab) => void;
   toggleSidebar: () => void;
   toggleInspector: () => void;
+  toggleNavHidden: (to: string) => void;
 }
 
 export const DEFAULT_CUSTOM_PALETTE: CustomPalette = {
@@ -42,6 +45,9 @@ export const DEFAULT_CUSTOM_PALETTE: CustomPalette = {
   hue2: 280,
   neutralChroma: 0.01,
 };
+
+/** Hidden until asked for: the notebook and the two dev tools. */
+export const DEFAULT_HIDDEN_NAV = ["/notes", "/ui", "/prototype"];
 
 export const useSettings = create<SettingsState>()(
   persist(
@@ -57,6 +63,7 @@ export const useSettings = create<SettingsState>()(
       appearanceTab: "colors",
       sidebarCollapsed: false,
       inspectorOpen: true,
+      hiddenNav: DEFAULT_HIDDEN_NAV,
       setTheme: (theme) => set({ theme }),
       setPalette: (palette) => set({ palette }),
       setStyle: (style) => set({ style }),
@@ -71,6 +78,10 @@ export const useSettings = create<SettingsState>()(
       setAppearanceTab: (appearanceTab) => set({ appearanceTab }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+      toggleNavHidden: (to) =>
+        set((s) => ({
+          hiddenNav: s.hiddenNav.includes(to) ? s.hiddenNav.filter((x) => x !== to) : [...s.hiddenNav, to],
+        })),
     }),
     {
       name: "settings",

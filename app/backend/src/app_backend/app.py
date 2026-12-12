@@ -9,7 +9,6 @@ from . import __version__
 from .agent.api import router as agent_router
 from .agent.runner import AgentRunner
 from .auth import require_token
-from .jobs import Job, JobManager, JobRequest
 from .latex.api import latex_router
 from .latex.compile import CompileJobs
 from .latex.library import PaperLibrary
@@ -21,7 +20,6 @@ from .system import SystemInfo, system_info
 
 
 def create_app(settings: Settings) -> FastAPI:
-    jobs = JobManager()
     prototypes = PrototypeRunner()
     agent = AgentRunner()
     latex_jobs = CompileJobs()
@@ -29,7 +27,6 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
-        await jobs.shutdown()
         await prototypes.shutdown()
         await agent.shutdown()
         await latex_jobs.shutdown()
@@ -53,34 +50,6 @@ def create_app(settings: Settings) -> FastAPI:
     @api.get("/system")
     def system() -> SystemInfo:
         return system_info()
-
-    @api.get("/jobs")
-    def list_jobs() -> list[Job]:
-        return jobs.list()
-
-    @api.post("/jobs", status_code=status.HTTP_201_CREATED)
-    async def create_job(req: JobRequest) -> Job:
-        return jobs.submit(req)
-
-    @api.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
-    async def cancel_job(job_id: str) -> None:
-        if jobs.get(job_id) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job")
-        jobs.cancel(job_id)
-
-    @api.get("/jobs/{job_id}/events")
-    async def job_events(job_id: str) -> StreamingResponse:
-        if jobs.get(job_id) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job")
-
-        async def stream() -> AsyncIterator[str]:
-            async for job in jobs.watch(job_id):
-                event = "end" if job.state in {"done", "cancelled", "failed"} else "update"
-                yield f"event: {event}\ndata: {job.model_dump_json()}\n\n"
-
-        return StreamingResponse(
-            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
-        )
 
     @api.get("/prototypes/status")
     def prototype_status() -> Status:
