@@ -24,6 +24,7 @@ import { COLORMAPS, cssColor, sampleColormap } from "../colormap";
 import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
+import { LookPanel } from "../look-panel";
 import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
@@ -386,6 +387,14 @@ export function InspectorPane({
           </div>
         )}
       </InspectorSection>
+
+      {spec && (
+        <InspectorSection title={spec.dims === 3 ? "Scene, lighting and material" : "Scene"}>
+          <div className="-mx-2.5">
+            <LookPanel spec={spec} />
+          </div>
+        </InspectorSection>
+      )}
 
       <InspectorSection title="Formula">
         {math.formulas.length === 0 && math.symbols.length === 0 ? (

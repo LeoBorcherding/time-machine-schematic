@@ -28,6 +28,10 @@ export interface ExportOptions {
   forceWebGL?: boolean;
   /** 3D lighting and material; defaults to the plot's own look. */
   look?: Look;
+  /** 3D box and grid walls (default true). */
+  box?: boolean;
+  /** Grid lines on 3D surfaces. */
+  wireframe?: boolean;
 }
 
 const MIME = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" } as const;
@@ -75,6 +79,8 @@ async function engineFigure(
       const win = o.window ?? homeWindow(m);
       eng.wasm.set_window(win.x[0], win.x[1], win.y[0], win.y[1], !!o.window);
     }
+    eng.wasm.set_box(o.box !== false);
+    eng.wasm.set_wireframe(!!o.wireframe);
     const shot = await eng.snapshot(true);
     const labels = eng.overlay().map((p) => (top && p.t === "text" ? { ...p, y: p.y + top } : p));
     const prims: Prim[] = [
@@ -174,6 +180,8 @@ export function engineJSON(
       window: o.window,
       title: o.title !== false,
       look: spec.dims === 3 ? resolveLook(spec, o.look) : undefined,
+      box: o.box,
+      wireframe: !!o.wireframe,
     },
   } as typeof json);
 }

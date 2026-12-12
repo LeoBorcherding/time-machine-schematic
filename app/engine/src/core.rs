@@ -71,6 +71,8 @@ pub struct Core {
     pub wire: bool,
     pub contours: u32,
     pub look: scene::Look,
+    /// The 3D box: edges, grid walls, ticks and axis titles.
+    pub show_box: bool,
     layout: Option<Layout2D>,
     px: Option<PxScale>,
     packed_view: Option<[f64; 4]>,
@@ -240,6 +242,7 @@ impl Core {
             wire: false,
             contours: 0,
             look: scene::Look::default(),
+            show_box: true,
             layout: None,
             px: None,
             packed_view: None,
@@ -631,8 +634,10 @@ impl Core {
         if self.meta.dims == 2 {
             self.ensure_layout();
             self.layout.as_ref().map(|l| l.prims.clone()).unwrap_or_default()
-        } else {
+        } else if self.show_box {
             labels::labels_3d(&self.meta, &self.nav, self.w, self.h)
+        } else {
+            Vec::new()
         }
     }
 
@@ -910,6 +915,7 @@ impl Core {
                 0.0,
             ],
             key: f(key, 0.0),
+            room: [self.dark_room() as u8 as f32, 0.0, 0.0, 0.0],
             mat: [
                 c(lk.material.shine),
                 c(lk.material.metal),
@@ -936,6 +942,12 @@ impl Core {
     }
 
     /// Batches in draw order; `frame` adds the grid and box.
+    /// A dark background turns on the dim room: low fill, colored rims.
+    fn dark_room(&self) -> bool {
+        let c = scene::rgb(&self.meta.theme.bg);
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.3
+    }
+
     /// True for marks the look shades: surfaces, solid meshes and arrow heads, 3D sphere points.
     fn lit(&self, role: Option<Role>) -> bool {
         self.meta.dims == 3 && matches!(role, None | Some(Role::Solid) | Some(Role::Points { .. }))
@@ -945,7 +957,7 @@ impl Core {
     fn draw_list(&self, frame: bool) -> Vec<(&Batch, bool)> {
         let glass = frame && self.meta.dims == 3 && self.look.is_glass();
         let mut out: Vec<(&Batch, bool)> = Vec::new();
-        if frame {
+        if frame && (self.show_box || self.meta.dims == 2) {
             out.extend(self.frame.iter().map(|(_, b)| (b, false)));
         }
         let visible: Vec<usize> = (0..self.entries.len()).filter(|&i| !self.meta.is_hidden(i)).collect();

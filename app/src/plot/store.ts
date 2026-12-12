@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { SourceRef } from "@/symbols/contract";
-import type { PlotJSON, PlotSpec } from "./contract";
+import type { Look, PlotJSON, PlotSpec } from "./contract";
 import { revivePlotJSON, toPlotJSON } from "./data";
 import { exportPlot } from "./export";
 
@@ -57,9 +57,9 @@ const MAX_EXPORTS = 40;
  */
 export async function savePlot(
   plot: PlotSpec | PlotJSON,
-  opts: { params?: Record<string, number>; t?: number; thumbnail?: Blob | false } = {},
+  opts: { params?: Record<string, number>; t?: number; thumbnail?: Blob | false; look?: Look } = {},
 ): Promise<number> {
-  const json = toPlotJSON(plot as PlotSpec, opts.params, opts.t);
+  const json = toPlotJSON(plot as PlotSpec, opts.params, opts.t, opts.look);
   let thumbnail: Blob | undefined;
   if (opts.thumbnail instanceof Blob) thumbnail = opts.thumbnail;
   else if (opts.thumbnail !== false)

@@ -11,17 +11,6 @@ const TAU = 2 * Math.PI;
 
 const lab = (get: LabGetter) => get<Any>("fieldLab");
 
-/** One cached value per name: a slider re-solve replaces the last one instead of piling up. */
-function slot<T>(get: LabGetter, name: string, key: string, make: () => T): T {
-  const s = memo(get, `g3-slot-${name}`, () => ({ key: "", has: false, value: undefined as T | undefined }));
-  if (!s.has || s.key !== key) {
-    s.value = make();
-    s.key = key;
-    s.has = true;
-  }
-  return s.value as T;
-}
-
 const pts = (label: string, ps: Any[], extra: Partial<Series> = {}): Series =>
   ({
     kind: "points",
@@ -54,13 +43,22 @@ const circle = (c: number[], r: number, i: number, j: number, n = 97) =>
   });
 /** Play clock to a 0..1 loop that reads 1 (the finished picture) at t = 0. */
 const loop = (t: number, seconds: number) => (t <= 0 ? 1 : (t % seconds) / seconds);
+/** The largest |ψ| on a sampled grid: one fixed colour range for every phase of the loop. */
+function peak(g: ReturnType<typeof complexGrid>) {
+  let m = 0;
+  for (let i = 0; i < g.re.length; i++) {
+    const a = Math.hypot(g.re[i] ?? 0, g.im[i] ?? 0);
+    if (a > m) m = a;
+  }
+  return m;
+}
 
 // ---- his models, built once per reader -----------------------------------------------------------
 
-const dishModel = (get: LabGetter, frequency = F0) =>
-  slot(get, "dish", String(frequency), () =>
+const dishModel = (get: LabGetter) =>
+  memo(get, "g3-dish", () =>
     get<Any>("emittedPulse").model(
-      { geometry: "dish", timing: "focus", frequency, coupling: "linear" },
+      { geometry: "dish", timing: "focus", frequency: F0, coupling: "linear" },
       lab(get).C,
     ),
   );
@@ -102,8 +100,8 @@ function stasis(get: LabGetter) {
 }
 
 const MANTLE_CASES = [
-  { key: "a", design: "none", name: "Crystal A alone" },
-  { key: "shell", design: "shell", name: "Crystal A + Temporal Mantle" },
+  { key: "a", design: "none", name: "Temporal Crystal A alone" },
+  { key: "shell", design: "shell", name: "+ Temporal Mantle" },
   { key: "out", design: "shell-out", name: "Mantle moved out 37.5 cm" },
 ] as const;
 const mantleCfg = (design: string) => ({ ...crystalA(), design });
@@ -172,6 +170,11 @@ const coreGain = (r: Any) => intensity(r.solution.field(CORE)) / intensity(r.bea
 // incident plane wave, handed to his solver.
 const SHEET_N = 13;
 const SHEET_D = 3;
+const SHEET_TUNING = -1.2; // his default chamber tuning (toolkit.js:236)
+const SHEET_LAYERS = 3; // the GIF draws three columns of chambers; his scene offers 1, 2 or 3
+const SHEET_X: [number, number] = [-21, 21]; // his window XR, ZR (toolkit.js:241)
+const SHEET_Z: [number, number] = [-13, 13];
+const SHEET_CLAMP = 1.6; // his colour clamp (toolkit.js:267)
 function planeWave(get: LabGetter) {
   const L = lab(get);
   const k = (L.TAU * F0) / L.C;
@@ -269,7 +272,6 @@ function cubeSeries(get: LabGetter, lengthScale: number, at: number[]): Series[]
     ),
     pts(`${chambers.length} Time Chambers · ${of("body").length} spheres`, of("body"), { size: 4 }),
     pts(`${of("core").length} chamber cores`, of("core"), { size: 2.5 }),
-    pts(`${of("magnet").length} magnets`, of("magnet"), { size: 2 }),
   ];
 }
 const CUBE_SCALE = 0.151; // "Each cube is built at 0.151 scale" (lab/toolkit.js:62)
@@ -279,19 +281,26 @@ const metres = (label: string, range: [number, number]) => ({ label, unit: "m", 
 
 // ---- plots --------------------------------------------------------------------------------------
 
+const BEAM_NS: [number, number] = [4, 430]; // the first and last clock readings of temporal-beam.gif
+const BEAM_STILL_NS = 230; // its frame with the pulse on the focus
+const A_SPACING = 2.818;
+const A_RADIUS = 11;
+const A_CAVITY = 0.5;
+const TUNE_STEP_SECONDS = 0.2;
+
 const mantleMaps: PlotDef[] = MANTLE_CASES.map(({ key, design, name }) => ({
   id: `mantle-energy-${key}`,
   title: `Wrap the crystal in a Temporal Mantle: ${name}`,
   topics: ["mantle-and-store"],
   source: { file: "lab/stasis-wave.js", lines: [202, 275] },
-  calls: `createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve({...crystalA, design: "${design}"}).energy([24+h/√2, h/√2, v]) / solve(crystalA).u0;  .core / solve(crystalA).core`,
+  calls: `createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve({...crystalA, design: "${design}"}).energy([24+h/√2, h/√2, v]) / solve(crystalA).energy(core);  .core / solve(crystalA).core`,
   formulas: ["code-energy-density"],
   heavy: true,
   axes: {
     x: metres("along the cube diagonal h", [-20, 20]),
     y: metres("height z", [-20, 20]),
   },
-  note: `Slice through the core that holds four of the eight beam lines. Colour is log₁₀ of his energy density over the bare-beam core value (a display scale chosen here); the three maps share that normalisation but each is coloured over its own range.${
+  note: `Slice through the core that holds four of the eight beam lines. Colour is his wave energy density as a multiple of Crystal A's value at the core, so the centre of each map reads its "core wave intensity ×"; the three maps share one colour range, 0 to the Mantle case's core value.${
     design === "shell-out"
       ? " This case is not a preset of his: the Mantle cubes of designed-structures.js are each moved 0.375 m straight out from the core here (positions only) and handed to his solver; his own script for it is not in the repo. It reproduces the GIF's ×0.42."
       : ""
@@ -299,33 +308,36 @@ const mantleMaps: PlotDef[] = MANTLE_CASES.map(({ key, design, name }) => ({
   series: (get) => {
     const run = mantleRun(get, design);
     const a = mantleRun(get, "none");
+    const coreA: number = memo(get, "g3-core-energy-A", () => a.energy(CORE));
+    const top: number = mantleRun(get, "shell").core / a.core;
     const n = 29;
     const map = memo(get, `g3-map-${design}`, () =>
       grid([-20, 20], [-20, 20], n, n, (h, v) => {
         const e = run.energy(slicePoint(h, v));
-        return e == null || !(e > 0) ? null : Math.log10(e / a.u0);
+        return e == null ? null : e / coreA;
       }),
     );
     const flat: Any[] = run.sites.filter(inSlice).map(toSlice);
-    const isA = (p: Any) => Math.hypot(p[0], p[1]) <= 11 + 1e-6;
+    const isA = (p: Any) => Math.hypot(p[0], p[1]) <= A_RADIUS + 1e-6;
     return [
       {
         kind: "heatmap",
         sym: "uE",
-        label: `log₁₀ energy / bare core · core wave intensity ×${(run.core / a.core).toPrecision(3)} of Crystal A`,
+        label: `${name} · core wave intensity ×${Number((run.core / a.core).toPrecision(2))}`,
         nx: n,
         ny: n,
         x: [-20, 20],
         y: [-20, 20],
         v: map,
         colormap: "magma",
+        range: [0, top],
       },
-      pts2(`Crystal A sites in the slice (${flat.filter(isA).length})`, flat.filter(isA), { size: 3 }),
+      pts2("Crystal A sites in the slice", flat.filter(isA), { size: 3 }),
       ...(design === "none"
         ? []
         : [
             pts2(
-              `Mantle sites in the slice (${flat.filter((p) => !isA(p)).length})`,
+              "Mantle sites in the slice",
               flat.filter((p) => !isA(p)),
               { size: 4 },
             ),
@@ -349,7 +361,7 @@ export const defs: PlotDef[] = [
       y: metres("y", [-50, 50]),
       z: metres("z", [-50, 50]),
     },
-    note: "The GIF's turntable is a camera move: drag the plot to turn it. The rim is a circle through his rim emitters.",
+    note: "The GIF's turntable is a camera move: drag the plot to turn it. The rim is a circle about the focus at his largest emitter distance, in the plane of his rim emitters.",
     series: (get) => {
       const dish = dishModel(get);
       const em: Any[] = dish.emitters.map((e: Any) => e.p);
@@ -357,10 +369,12 @@ export const defs: PlotDef[] = [
       const ns = dish.at(dish.focus).earliest * 1e9;
       return [
         pts(`${em.length} emitter centers`, em, { size: 5 }),
-        pts(`focus · ${far.toFixed(1)} m from each · ${ns.toFixed(1)} ns travel time`, [dish.focus], {
-          size: 7,
-        }),
-        path("dish rim", circle(dish.focus, far, 1, 2), { dashed: true }),
+        pts(
+          `focus · ${far.toFixed(1)} m from each to the focus · equal path lengths · ${ns.toFixed(1)} ns travel time`,
+          [dish.focus],
+          { size: 7 },
+        ),
+        path("rim", circle(dish.focus, far, 1, 2)),
       ];
     },
   },
@@ -370,7 +384,7 @@ export const defs: PlotDef[] = [
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 49] },
     calls:
-      'emittedPulse.model({geometry: "dish", timing: "focus", …}, fieldLab.C).emitters[i].{p, delay}, .at(focus).earliest; front = p + (t − delay)·fieldLab.C toward the focus',
+      'emittedPulse.model({geometry: "dish", timing: "focus", …}, fieldLab.C).emitters[i].{p, delay}, .at(focus).earliest; front = p + (t − delay) / (arrival − delay) of the way to the focus',
     dims: 3,
     animate: true,
     axes: {
@@ -378,32 +392,27 @@ export const defs: PlotDef[] = [
       y: metres("y", [-50, 50]),
       z: metres("z", [-50, 50]),
     },
-    note: "Each gold dot is the front of one emitter's wave, launched at his delay and moving at c along its path. One loop runs from launch to arrival.",
+    note: "Each gold dot is the front of one emitter's wave: it leaves at his launch delay and reaches the focus at his arrival time, so it is drawn that fraction of the way along its path. One loop runs from launch to arrival, as in the GIF.",
     series: (get, _p, t) => {
       const dish = dishModel(get);
-      const c = lab(get).C;
       const F: number[] = dish.focus;
       const arrive: number = dish.at(F).earliest;
       const now = loop(t, 8) * arrive;
-      const zig: Any[] = dish.emitters.flatMap((e: Any) => [e.p, F]);
+      const em: Any[] = dish.emitters.map((e: Any) => e.p);
+      const far = Math.max(...em.map((p) => dist(p, F)));
       const fronts = dish.emitters.map((e: Any) => {
-        const s = Math.min(1, Math.max(0, ((now - e.delay) * c) / dist(e.p, F)));
+        const s = Math.min(1, Math.max(0, (now - e.delay) / (arrive - e.delay)));
         return e.p.map((v: number, m: number) => v + s * ((F[m] ?? 0) - v));
       });
-      const delays: number[] = dish.emitters.map((e: Any) => e.delay);
       return [
-        path(`${dish.emitters.length} equal paths to the focus`, zig),
-        pts(
-          `emitters · launch delays 0 to ${(Math.max(...delays) * 1e12).toFixed(1)} ps (they fire together)`,
-          dish.emitters.map((e: Any) => e.p),
-          { size: 4 },
+        path(
+          `equal ${far.toFixed(1)} m wave paths`,
+          em.flatMap((p) => [p, F]),
         ),
-        pts(
-          `wave fronts · ${(now * 1e9).toFixed(0)} ns since launch (arrive at ${(arrive * 1e9).toFixed(1)} ns)`,
-          fronts,
-          { size: 5, sym: "psi" },
-        ),
+        pts(`all ${em.length} emitters fire together`, em, { size: 4 }),
+        pts(`wave fronts · ${(now * 1e9).toFixed(0)} ns since launch`, fronts, { size: 5, sym: "psi" }),
         pts("focus", [F], { size: 7 }),
+        path("rim", circle(F, far, 1, 2)),
       ];
     },
   },
@@ -413,28 +422,26 @@ export const defs: PlotDef[] = [
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [52, 92] },
     calls:
-      'emittedPulse.model({geometry: "dish", timing: "focus", frequency, coupling: "linear"}, fieldLab.C).at([x, y, 0]).sample(t, true), shown up to .compareScale',
+      'emittedPulse.model({geometry: "dish", timing: "focus", frequency: 50e6, coupling: "linear"}, fieldLab.C).at([x, y, 0]).sample(t, true), colour range 0 to .compareScale',
     animate: true,
-    params: [
-      { id: "frequency", sym: "f", label: "frequency (Hz)", min: 10e6, max: 150e6, step: 1e6, value: F0 },
-    ],
     axes: { x: metres("x (beam axis)", [-36, 72]), y: metres("y", [-51, 51]) },
-    note: "Slice through the dish centre. Brightness is his pulse envelope, capped at his display scale (compareScale = the envelope at the focus at mid-pulse). Emitters are folded into the slice at their distance from the axis. One loop is his own period.",
-    series: (get, p, t) => {
-      const dish = dishModel(get, p.frequency);
+    note: "Slice through the dish centre. Brightness is his pulse envelope on one fixed scale, 0 to his compareScale (the envelope at the focus at mid-pulse); values above it are shown at the top of the scale. Emitters are folded into the slice at their distance from the axis. The clock runs over the GIF's 4 to 430 ns.",
+    series: (get, _p, t) => {
+      const dish = dishModel(get);
       const nx = 73;
       const ny = 69;
-      const at = slot(get, "beam-grid", String(p.frequency), () => {
+      const at = memo(get, "g3-beam-grid", () => {
         const out: Any[] = [];
         for (let j = 0; j < ny; j++)
           for (let i = 0; i < nx; i++)
             out.push(dish.at([-36 + (108 * i) / (nx - 1), -51 + (102 * j) / (ny - 1), 0]));
-        return { out, focus: dish.at(dish.focus) };
+        return out;
       });
-      const now = (t <= 0 ? 0.68 : (t % 9) / 9) * dish.period;
+      const ns = t <= 0 ? BEAM_STILL_NS : BEAM_NS[0] + ((t % 9) / 9) * (BEAM_NS[1] - BEAM_NS[0]);
+      const now = ns * 1e-9;
       const v = new Float32Array(nx * ny);
       for (let i = 0; i < v.length; i++) {
-        const a = at.out[i];
+        const a = at[i];
         v[i] = a ? Math.min(a.sample(now, true), dish.compareScale) : Number.NaN;
       }
       const folded = dish.emitters.flatMap((e: Any) => {
@@ -444,21 +451,27 @@ export const defs: PlotDef[] = [
           [e.p[0], -r],
         ];
       });
-      const focusNow = at.focus.sample(now, true) / dish.compareScale;
       return [
         {
           kind: "heatmap",
           sym: "psi",
-          label: `pulse envelope · ${(now * 1e9).toFixed(0)} ns · ${(p.frequency / 1e6).toFixed(0)} MHz, four cycles (${(dish.pulseWidth * 1e9).toFixed(0)} ns) per emitter`,
+          label: `pulse envelope · ${ns.toFixed(0)} ns · 50 MHz pulse, four cycles (${(dish.pulseWidth * 1e9).toFixed(0)} ns) per emitter`,
           nx,
           ny,
           x: [-36, 72],
           y: [-51, 51],
           v,
           colormap: "inferno",
+          range: [0, dish.compareScale],
         },
-        pts2(`${dish.emitters.length} emitters, folded into the slice`, folded, { size: 3 }),
-        pts2(`focus · envelope ${(100 * focusNow).toFixed(0)}% of the display scale`, [dish.focus], {
+        pts2("Dish", folded, { size: 3 }),
+        {
+          kind: "line",
+          label: "beam axis",
+          x: [-36, 72],
+          y: [0, 0],
+        },
+        pts2(`Focus · ${dist(dish.emitters[0].p, dish.focus).toFixed(1)} m to the focus`, [dish.focus], {
           size: 6,
         }),
       ];
@@ -470,27 +483,22 @@ export const defs: PlotDef[] = [
     topics: ["temporal-crystal"],
     source: { file: "lab/temporal-crystal.js", lines: [56, 63] },
     calls:
-      'temporalCrystal.build({pattern: "sc", spacing, radius, cavity, unit: "point", center: [0, 0, 0]})',
+      'temporalCrystal.build({pattern: "sc", spacing: 2.818, radius: 11, cavity: 0.5, unit: "point", center: [0, 0, 0]})',
     dims: 3,
     animate: true,
-    params: [
-      { id: "spacing", label: "site spacing (m)", min: 1.5, max: 12, step: 0.001, value: 2.818 },
-      { id: "radius", sym: "r", label: "model radius (m)", min: 3, max: 16, step: 0.1, value: 11 },
-      { id: "cavity", label: "hollow core (m)", min: 0, max: 8, step: 0.01, value: 0.5 },
-    ],
-    axes: { x: metres("x", [-16, 16]), y: metres("y", [-16, 16]), z: metres("z", [-16, 16]) },
-    note: "Crystal A by default (250 sites). Layers are his sites grouped by their x position, added one at a time; the outline is a sphere of the model radius.",
-    series: (get, p, t) => {
-      const built = slot(get, "layers", `${p.spacing}/${p.radius}/${p.cavity}`, () => {
+    axes: { x: metres("x", [-12, 12]), y: metres("y", [-12, 12]), z: metres("z", [-12, 12]) },
+    note: "Crystal A (250 sites). Layers are his sites grouped by their x position, added one at a time; the outline is a sphere of the model radius.",
+    series: (get, _p, t) => {
+      const built = memo(get, "g3-layers", () => {
         const sites: number[][] = get<Any>("temporalCrystal").build({
           pattern: "sc",
-          spacing: p.spacing,
-          radius: p.radius,
-          cavity: p.cavity,
+          spacing: A_SPACING,
+          radius: A_RADIUS,
+          cavity: A_CAVITY,
           unit: "point",
           center: [0, 0, 0],
         });
-        const layer = (s: number[]) => Math.round((s[0] ?? 0) / p.spacing);
+        const layer = (s: number[]) => Math.round((s[0] ?? 0) / A_SPACING);
         const ids = [...new Set(sites.map(layer))].sort((a, b) => a - b);
         return { sites, layer, ids };
       });
@@ -500,18 +508,15 @@ export const defs: PlotDef[] = [
       const shown = built.sites.filter((s) => built.layer(s) <= last);
       return [
         pts(
-          `${shown.length} of ${built.sites.length} sites shown · ${shownLayers} of ${K} grid layers · ${p.spacing} m site spacing`,
+          `${shownLayers} of ${K} grid layers · ${A_SPACING} m site spacing · ${shown.length} of ${built.sites.length} sites shown`,
           shown,
           { size: 4 },
         ),
-        path(
-          `${p.radius} m model radius`,
-          [...circle([0, 0, 0], p.radius, 0, 1), ...circle([0, 0, 0], p.radius, 0, 2)],
-          {
-            dashed: true,
-          },
-        ),
-        pts("hollow core: the center lattice site is empty", [[0, 0, 0]], { size: 6 }),
+        path(`${A_RADIUS} m model radius`, [
+          ...circle([0, 0, 0], A_RADIUS, 0, 1),
+          ...circle([0, 0, 0], A_RADIUS, 0, 2),
+        ]),
+        pts("Hollow core: the center lattice site is empty", [[0, 0, 0]], { size: 6 }),
       ];
     },
   },
@@ -526,8 +531,8 @@ export const defs: PlotDef[] = [
     axes: { x: metres("x", span(24, 12)), y: metres("y", [-12, 12]), z: metres("z", [-12, 12]) },
     note: "The 250 sites of Crystal A, with his Hyper Time Cube drawn in one of them at the 0.151 scale his toolkit states (lab/toolkit.js:62), so it just fills its 2.818 m cell. Zoom into the highlighted site; the full-size cube is the next plot.",
     series: (get) => [
-      pts(`${sitesA(get).length} lattice sites`, sitesA(get), { size: 2.5 }),
-      pts("one site, shown as its cube", [CUBE_SITE], { size: 7 }),
+      pts(`${sitesA(get).length} lattice sites · one cube per site`, sitesA(get), { size: 2.5 }),
+      pts("the highlighted cube", [CUBE_SITE], { size: 7 }),
       ...cubeSeries(get, CUBE_SCALE, CUBE_SITE),
     ],
   },
@@ -540,7 +545,7 @@ export const defs: PlotDef[] = [
       'chamberBeam.frame(fieldLab, clockRateSweepData, {lengthScale: 1, mass: 1, stationary: true, pattern: "sync", radiusM: 7, channel: "extraLagPerHour", selected: clockRateSweepData.readings[0]}, 0).chambers',
     dims: 3,
     axes: { x: metres("x", [-9, 9]), y: metres("y", [-9, 9]), z: metres("z", [-9, 9]) },
-    note: "The full-size Hyper Time Cube at rest: each chamber's six spheres, its core and its three magnets, at the positions his frame returns. Dot sizes are not to scale.",
+    note: "The full-size Hyper Time Cube at rest: each chamber's six spheres and its core, at the positions his frame returns. Dot sizes are not to scale.",
     series: (get) => cubeSeries(get, 1, [0, 0, 0]),
   },
   {
@@ -549,43 +554,41 @@ export const defs: PlotDef[] = [
     topics: ["temporal-crystal"],
     source: { file: "lab/viewer.js", lines: [1268, 1277] },
     calls:
-      'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·frequency/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency, …}).steadyWave).field([x, y, 0])',
-    dims: 3,
+      'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·50e6/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency: 50e6, …}).steadyWave).field([x, y, 0])',
     animate: true,
-    params: [
-      { id: "frequency", sym: "f", label: "frequency (Hz)", min: 49e6, max: 51e6, step: 0.05e6, value: F0 },
-    ],
-    axes: {
-      x: metres("x (beam axis)", [8, 40]),
-      y: metres("y", [-16, 16]),
-      z: { label: "wave ψ", sym: "psi", range: [-0.5, 0.5] },
-    },
-    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults). The surface is Re[ψ e^{iωt}] of the complex field his solver returns; only the phase turns per frame, at a display speed. The core ratio is |ψ|² of his solved amplitude over |ψ|² of his bare beam, the ratio viewer.js:1274-1276 forms inline.",
-    series: (get, p, t) => {
-      const r = slot(get, "one-beam", String(p.frequency), () => {
-        const run = oneBeam(get, p.frequency);
+    axes: { x: metres("x (beam axis)", [10, 38]), y: metres("y", [-12, 12]) },
+    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns per frame, at a display speed.",
+    series: (get, _p, t) => {
+      const r = memo(get, "g3-one-beam", () => {
+        const run = oneBeam(get, F0);
+        const field = complexGrid([10, 38], [-12, 12], 57, 49, (x, y) => run.solution.field([x, y, 0]));
         return {
-          run,
-          gain: coreGain(run),
-          field: complexGrid([8, 40], [-16, 16], 49, 37, (x, y) => run.solution.field([x, y, 0])),
-          inPlane: run.sites.filter((s) => Math.abs(s[2]) < 1e-6).map((s) => [s[0], s[1], 0]),
+          field,
+          top: peak(field),
+          inPlane: run.sites.filter((s) => Math.abs(s[2]) < 1e-6),
         };
       });
       return [
         {
-          kind: "surface",
+          kind: "heatmap",
           sym: "psi",
-          label: `steady wave · ${r.run.sites.length} cubes · core intensity ${r.gain.toFixed(1)}× bare beam`,
+          label: "steady wave phases in one slice",
           nx: r.field.nx,
           ny: r.field.ny,
           x: r.field.x,
           y: r.field.y,
-          z: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
+          v: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
           colormap: "coolwarm",
+          range: [-r.top, r.top],
         },
-        pts(`scatterers in the slice (${r.inPlane.length})`, r.inPlane, { size: 3 }),
-        path(`crystal outline, ${ONE.radius} m`, circle(CORE, ONE.radius, 0, 1), { dashed: true }),
-        pts("hollow core", [CORE], { size: 6 }),
+        pts2("scatterers", r.inPlane, { size: 3 }),
+        {
+          kind: "line",
+          label: "crystal outline",
+          x: circle(CORE, ONE.radius, 0, 1).map((p) => p[0] ?? 0),
+          y: circle(CORE, ONE.radius, 0, 1).map((p) => p[1] ?? 0),
+        },
+        pts2("Hollow core", [CORE], { size: 6 }),
       ];
     },
   },
@@ -596,34 +599,25 @@ export const defs: PlotDef[] = [
     source: { file: "lab/viewer.js", lines: [1268, 1277] },
     calls:
       "|temporalCrystal.solve(sites, 2πf/c, scatteringStrength, beam.steadyWave).field(core)|² / |beam.steadyWave(core)|², f = 49.00 … 51.00 MHz in 0.05 MHz steps",
-    heavy: true,
+    animate: true,
     axes: {
-      x: { label: "frequency", sym: "f", unit: "MHz" },
-      y: { label: "core intensity (× bare beam)", sym: "psi" },
+      x: { label: "frequency", sym: "f", unit: "MHz", range: [49, 51] },
+      y: { label: "core intensity (× bare beam)", sym: "psi", range: [0, 250] },
     },
-    note: "41 exact solves of the one-beam crystal (spacing 3.16 m, 178 cubes), the same calls as crystalSolve in his viewer. The ratio of the two |ψ|² is the one viewer.js:1274-1276 forms inline; it is intensity, not the energy-based core gain of the eight-laser model.",
-    series: (get) => {
+    note: "41 exact solves of the one-beam crystal (spacing 3.16 m, 178 cubes), the same calls as crystalSolve in his viewer, at the GIF's 41 frequencies. The ratio of the two |ψ|² is the one viewer.js:1274-1276 forms inline; it is intensity, not the energy-based core gain of the eight-laser model. The marker steps through the same 41 points as the GIF.",
+    series: (get, _p, t) => {
       const fs = Array.from({ length: 41 }, (_, i) => (4900 + 5 * i) / 100);
       const gains = memo(get, "g3-tune", () => fs.map((f) => coreGain(oneBeam(get, f * 1e6))));
-      const peak = gains.indexOf(Math.max(...gains));
-      const frames = [49, 49.55, 50.1, 50.65].map((f) => fs.indexOf(f));
+      const i = t <= 0 ? 0 : Math.floor(t / TUNE_STEP_SECONDS) % fs.length;
       return [
         { kind: "line", sym: "psi", label: "core intensity vs bare beam", x: fs, y: gains },
         {
           kind: "points",
-          label: `peak ${(gains[peak] ?? 0).toFixed(1)}× at ${(fs[peak] ?? 0).toFixed(2)} MHz`,
-          x: [fs[peak] ?? 0],
-          y: [gains[peak] ?? 0],
+          label: `${(fs[i] ?? 0).toFixed(2)} MHz · ${(gains[i] ?? 0).toFixed(1)}× bare beam at the core`,
+          x: [fs[i] ?? 0],
+          y: [gains[i] ?? 0],
           size: 6,
         },
-        {
-          kind: "points",
-          label: `the GIF's frames: ${frames.map((i) => `${(fs[i] ?? 0).toFixed(2)} MHz ${(gains[i] ?? 0).toFixed(1)}×`).join(", ")}`,
-          x: frames.map((i) => fs[i] ?? 0),
-          y: frames.map((i) => gains[i] ?? 0),
-          size: 4.5,
-        },
-        { kind: "hline", label: "bare beam (1×)", y: 1 },
       ];
     },
   },
@@ -633,31 +627,21 @@ export const defs: PlotDef[] = [
     topics: ["eight-lasers"],
     source: { file: "lab/stasis-wave.js", lines: [202, 230] },
     calls:
-      "createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve(crystalA).{sites, frames[i].toWorld([0, 0, 0]), frames[i].toWorld(beam.emitters[j].p)}",
+      "createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve(crystalA).{sites, frames[i].toWorld([0, 0, 0])}",
     dims: 3,
     axes: { x: metres("x", span(24, 22)), y: metres("y", [-22, 22]), z: metres("z", [-22, 22]) },
-    note: "What his eight-laser model actually solves: eight compact disk lasers on the diagonals of a cube around Crystal A. The full-size eight-dish build (about 96 m of room) is described on the page but not modelled, so it is not drawn.",
+    note: "The eight aiming directions his eight-laser model uses: the centres of its eight compact lasers on the diagonals of a cube around Crystal A. The full-size eight-dish build (about 96 m of room) is described on the page but not modelled, so the markers sit where his model puts its sources.",
     series: (get) => {
       const run = mantleRun(get, "none");
       const centres: Any[] = run.frames.map((f: Any) => f.toWorld([0, 0, 0]));
-      const emitters: Any[] = run.frames.flatMap((f: Any) =>
-        run.beam.emitters.map((e: Any) => f.toWorld(e.p)),
-      );
-      const far = Math.max(...centres.map((p) => dist(p, CORE)));
       return [
-        pts(`Crystal A · ${run.sites.length} sites`, run.sites, { size: 2.5 }),
-        pts(
-          `${centres.length} aiming directions · model sources ${far.toFixed(1)} m from the focus`,
-          centres,
-          { size: 7 },
-        ),
-        pts(`compact model emitters (${centres.length} × ${run.beam.emitters.length})`, emitters, {
-          size: 1.8,
-        }),
+        pts("the crystal (Crystal A sites)", run.sites, { size: 2.5 }),
+        pts(`${centres.length} aiming directions`, centres, { size: 7 }),
         path(
-          "beam lines to one focus inside the crystal",
+          "aiming lines",
           centres.flatMap((p) => [p, CORE]),
         ),
+        pts("one focus inside the crystal", [CORE], { size: 5 }),
       ];
     },
   },
@@ -666,35 +650,30 @@ export const defs: PlotDef[] = [
     title: "Make a mirror out of chambers: one chamber",
     topics: ["temporal-reflector"],
     source: { file: "lab/temporal-crystal.js", lines: [66, 122] },
-    calls: "temporalCrystal.solve([[0, 0, 0]], 2π·50e6/c, tuning, planeWave).field([x, 1.5, z])",
-    dims: 3,
+    calls: "temporalCrystal.solve([[0, 0, 0]], 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z])",
     animate: true,
-    params: [{ id: "tuning", label: "chamber tuning", min: -3, max: 3, step: 0.02, value: -1.2 }],
-    axes: {
-      x: metres("x (wave travels →)", [-21, 21]),
-      y: metres("z", [-21, 21]),
-      z: { label: "wave ψ", sym: "psi", range: [-2.4, 2.4] },
-    },
-    note: "The GIF's left panel, computed with his solver instead of drawn: one chamber in the plane wave of his one-reflector scene (toolkit.js:244), on the same slice 1.5 m off the chamber. Same height scale as the sheet plot.",
-    series: (get, p, t) => {
-      const g = slot(get, "one-chamber", String(p.tuning), () => {
+    axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
+    note: "The GIF's left panel, computed with his solver instead of drawn: one chamber in the plane wave of his one-reflector scene (toolkit.js:244), with that scene's default tuning, window, slice 1.5 m off the chamber and ±1.6 colour range.",
+    series: (get, _p, t) => {
+      const g = memo(get, "g3-one-chamber", () => {
         const { k, inc } = planeWave(get);
-        const sol = get<Any>("temporalCrystal").solve([[0, 0, 0]], k, p.tuning, inc);
-        return complexGrid([-21, 21], [-21, 21], 43, 43, (x, z) => sol.field([x, SHEET_D / 2, z]));
+        const sol = get<Any>("temporalCrystal").solve([[0, 0, 0]], k, SHEET_TUNING, inc);
+        return complexGrid(SHEET_X, SHEET_Z, 71, 45, (x, z) => sol.field([x, SHEET_D / 2, z]));
       });
       return [
         {
-          kind: "surface",
+          kind: "heatmap",
           sym: "psi",
-          label: "incoming wave + what one chamber throws back",
+          label: "One chamber: breathes with the wave and throws a little back in every direction",
           nx: g.nx,
           ny: g.ny,
           x: g.x,
           y: g.y,
-          z: atPhase(g, (TAU * t) / PHASE_SECONDS),
+          v: atPhase(g, (TAU * t) / PHASE_SECONDS),
           colormap: "coolwarm",
+          range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
-        pts("one chamber", [[0, 0, 0]], { size: 6 }),
+        pts2("the chamber", [[0, 0]], { size: 6 }),
       ];
     },
   },
@@ -704,52 +683,46 @@ export const defs: PlotDef[] = [
     topics: ["temporal-reflector"],
     source: { file: "lab/toolkit.js", lines: [232, 256] },
     calls:
-      "temporalCrystal.solve(13 × 13 chambers per layer at 3 m, layers at x = 0, 3, 6 m, 2π·50e6/c, tuning, planeWave).field([x, 1.5, z])",
-    dims: 3,
+      "temporalCrystal.solve(13 × 13 chambers per layer at 3 m, three layers at x = 0, 3, 6 m, 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z])",
     animate: true,
-    params: [
-      { id: "layers", label: "layers", min: 1, max: 3, step: 1, value: 1 },
-      { id: "tuning", label: "chamber tuning", min: -3, max: 3, step: 0.02, value: -1.2 },
-    ],
-    axes: {
-      x: metres("x (wave travels →)", [-21, 21]),
-      y: metres("z", [-21, 21]),
-      z: { label: "wave ψ", sym: "psi", range: [-2.4, 2.4] },
-    },
-    note: "His toolkit's exact one-reflector solve (sites, wave number, tuning, incident wave and slice as in toolkit.js:243-250), in place of the GIF's drawn pattern. In front of the sheet the wave stands; behind it almost nothing passes. His readouts (passing through, thrown back) are averages his toolkit forms inline, so they are not shown.",
-    series: (get, p, t) => {
-      const layers = Math.round(p.layers);
-      const r = slot(get, "sheet", `${layers}/${p.tuning}`, () => {
-        const s = sheet(get, layers, p.tuning);
+    axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
+    note: "His toolkit's exact one-reflector solve (sites, wave number, default tuning, incident wave, slice, window and ±1.6 colour range as in toolkit.js:241-267), in place of the GIF's drawn pattern, with three of his layers as the GIF draws three columns. In front of the sheet the wave stands; behind it almost nothing passes.",
+    series: (get, _p, t) => {
+      const r = memo(get, "g3-sheet", () => {
+        const s = sheet(get, SHEET_LAYERS, SHEET_TUNING);
         return {
-          row: s.sites.filter((q) => q[1] === 0).map((q) => [q[0], q[2], 0]),
-          count: s.sites.length,
-          field: complexGrid([-21, 21], [-21, 21], 57, 57, (x, z) => s.sol.field([x, SHEET_D / 2, z])),
+          // his draw (toolkit.js:271): every chamber inside the window, projected onto (x, z)
+          dots: s.sites
+            .filter((q) => q[1] === 0 && Math.abs(q[2] ?? 0) <= SHEET_Z[1])
+            .map((q) => [q[0], q[2]]),
+          field: complexGrid(SHEET_X, SHEET_Z, 71, 45, (x, z) => s.sol.field([x, SHEET_D / 2, z])),
         };
       });
       return [
         {
-          kind: "surface",
+          kind: "heatmap",
           sym: "psi",
-          label: `wave around ${layers} layer${layers > 1 ? "s" : ""} of ${SHEET_N} × ${SHEET_N} chambers (${r.count})`,
+          label:
+            "A sheet, half a wavelength apart: incoming + thrown back in front, weaker transmission behind",
           nx: r.field.nx,
           ny: r.field.ny,
           x: r.field.x,
           y: r.field.y,
-          z: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
+          v: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
           colormap: "coolwarm",
+          range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
-        pts("chambers (the row beside the slice)", r.row, { size: 3.5 }),
+        pts2("chambers", r.dots, { size: 3.5 }),
       ];
     },
   },
   ...(
     [
-      { key: "mantle", design: "shell", name: "Temporal Mantle", half: 20 },
-      { key: "reflector", design: "reflector", name: "reflectors", half: 41 },
+      { key: "mantle", design: "shell", name: "Temporal Mantle", panel: "Crystal A with the Mantle" },
+      { key: "reflector", design: "reflector", name: "reflectors", panel: "Crystal A with the Reflectors" },
     ] as const
   ).map(
-    ({ key, design, name, half }): PlotDef => ({
+    ({ key, design, name, panel }): PlotDef => ({
       id: `sculpt-${key}-sites`,
       title: `Find places for the echoes to come back: the ${name}`,
       topics: ["mantle-and-store"],
@@ -757,22 +730,23 @@ export const defs: PlotDef[] = [
       calls: `createDesignedStructures().sites("${design}", [24, 0, 0], temporalCrystal.build(crystalA)).{sites, crystalCount}`,
       dims: 3,
       animate: true,
-      axes: {
-        x: metres("x", span(24, half)),
-        y: metres("y", [-half, half]),
-        z: metres("z", [-half, half]),
-      },
-      note: "Crystal A first, then his added cubes in the order his function returns them (nearest the core first), revealed by radius.",
+      // one spatial scale for both layouts, as in the GIF
+      axes: { x: metres("x", span(24, 41)), y: metres("y", [-41, 41]), z: metres("z", [-41, 41]) },
+      note: "Crystal A first, then his added cubes in the order his function returns them (nearest the core first), revealed by radius. Both layouts are drawn at the same scale.",
       series: (get, _p, t) => {
         const s = memo(get, `g3-sculpt-${design}`, () => designed(get).sites(design, CORE, sitesA(get)));
         const added: Any[] = s.sites.slice(s.crystalCount);
         const n = Math.max(1, Math.min(added.length, Math.round((loop(t, 9) / 0.8) * added.length)));
         const near = dist(added[0], CORE);
-        const reach = dist(added[n - 1], CORE);
+        const far = Math.max(...added.map((p) => dist(p, CORE)));
+        const reach =
+          key === "mantle"
+            ? `${near.toFixed(1)}–${far.toFixed(1)} m from center`
+            : `Out to ${far.toFixed(0)} m from center`;
         return [
-          pts(`Crystal A · ${s.crystalCount}-site core`, s.sites.slice(0, s.crystalCount), { size: 2.5 }),
+          pts(`${panel} · ${s.crystalCount}-site core`, s.sites.slice(0, s.crystalCount), { size: 2.5 }),
           pts(
-            `${n.toLocaleString("en-US")} of ${added.length.toLocaleString("en-US")} added sites · ${near.toFixed(1)} to ${reach.toFixed(1)} m from center`,
+            `${n.toLocaleString("en-US")} of ${added.length.toLocaleString("en-US")} added sites · ${reach}`,
             added.slice(0, n),
             { size: key === "mantle" ? 3.5 : 2 },
           ),
@@ -791,7 +765,10 @@ export const defs: PlotDef[] = [
     heavy: true,
     slowSeconds: 25,
     axes: {
-      x: { label: "0 Crystal A · 1 with the Mantle · 2 Mantle moved out 37.5 cm", range: [-0.5, 2.5] },
+      x: {
+        label: "0 Temporal Crystal A alone · 1 + Temporal Mantle · 2 Mantle moved out 37.5 cm",
+        range: [-0.5, 2.5],
+      },
       y: { label: "× Crystal A alone", scale: "log" },
     },
     note: "Three of his full analyses with his default options (about 20 s). Case 2 is not a preset of his: his Mantle cubes are each moved 0.375 m straight out from the core here and handed to his solver (his own script for it is not in the repo).",
@@ -800,12 +777,12 @@ export const defs: PlotDef[] = [
       const runA = mantleRun(get, "none");
       const perW = MANTLE_CASES.map((c) => mantleAnalysis(get, c.design).lagPerW / a.lagPerW);
       const core = MANTLE_CASES.map((c) => mantleRun(get, c.design).core / runA.core);
-      const list = (v: number[]) => v.map((x) => `${x.toPrecision(3)}×`).join(" / ");
+      const list = (v: number[]) => v.map((x) => `${Number(x.toPrecision(3))}×`).join(" / ");
       return [
         {
           kind: "points",
           sym: "Lam",
-          label: `clock drag per watt ${list(perW)}`,
+          label: `${list(perW)} clock drag per watt`,
           x: [0, 1, 2],
           y: perW,
           size: 7,
@@ -818,7 +795,6 @@ export const defs: PlotDef[] = [
           y: core,
           size: 5,
         },
-        { kind: "hline", label: "Crystal A alone (1×)", y: 1 },
       ];
     },
   },
@@ -828,31 +804,33 @@ export const defs: PlotDef[] = [
     topics: ["mantle-and-store"],
     source: { file: "lab/stasis-wave.js", lines: [202, 275] },
     calls:
-      'createStasisWave(…).solve({...crystalA, design: "reflector", lasers: "mirror"}).{sites, emitters, core, extent}',
+      'createStasisWave(…).solve({...crystalA, design: "reflector", lasers: "mirror"}).{sites, emitters, frames[i].toWorld([0, 0, 0]), extent}',
     axes: {
       x: metres("along the cube diagonal h", [-42, 42]),
       y: metres("height z", [-42, 42]),
     },
-    note: "A slice through his 40 m point-source storage model: the plane through the core that holds four of the eight beam lines. The blue and gold ripples of the GIF are a drawing and are not reproduced; the stored-energy map costs about 9 ms per point with 4,738 cubes and is left out.",
+    note: "A slice through his 40 m point-source storage model: the plane through the core that holds four of the eight beam lines. The blue and gold ripples of the GIF are a drawing and are not reproduced.",
     series: (get) => {
       const run = reflectorRun(get);
       const flat = (ps: Any[]) => ps.filter(inSlice).map(toSlice);
       const r = (p: Any) => dist(p, CORE);
       const added: Any[] = run.sites.slice(run.centralCount);
+      const lasers: Any[] = flat(run.frames.map((f: Any) => f.toWorld([0, 0, 0])));
+      const zig = lasers.flatMap((p) => [[0, 0], p]);
       return [
-        pts2(`Crystal A sites in the slice`, flat(run.sites.slice(0, run.centralCount)), { size: 3 }),
+        pts2("Crystal A sites in the slice", flat(run.sites.slice(0, run.centralCount)), { size: 3 }),
         pts2("close-in layer (added cubes inside 19 m)", flat(added.filter((p) => r(p) < 19)), { size: 3.5 }),
-        pts2(
-          `reflectors out to ${run.extent.toFixed(0)} m · ${run.sites.length.toLocaleString("en-US")} cubes in all`,
-          flat(added.filter((p) => r(p) >= 19)),
-          { size: 3 },
-        ),
-        pts2(
-          `compact model emitters (${run.emitters.length.toLocaleString("en-US")} in all)`,
-          flat(run.emitters.map((e: Any) => e.p)),
-          { size: 2 },
-        ),
-        pts2(`core · energy gain ${run.core.toFixed(0)}×`, [[0, 0]], { size: 6 }),
+        pts2(`reflector cubes, out to ${run.extent.toFixed(0)} m`, flat(added.filter((p) => r(p) >= 19)), {
+          size: 3,
+        }),
+        pts2("compact modeled emitters", flat(run.emitters.map((e: Any) => e.p)), { size: 2 }),
+        {
+          kind: "line",
+          label: "beam lines in the slice",
+          x: zig.map((p) => p[0]),
+          y: zig.map((p) => p[1]),
+        },
+        pts2("core", [[0, 0]], { size: 6 }),
       ];
     },
   },
@@ -864,11 +842,12 @@ export const defs: PlotDef[] = [
     calls:
       'createStasisWave(…).truePower(solve({...crystalA, design: "reflector", lasers: "mirror"})) and truePower(solve({...crystalA, lasers: "mirror", cavity: 12}))',
     heavy: true,
+    slowSeconds: 25,
     axes: {
       x: { label: "0 mirror lasers alone · 1 with the reflectors", range: [-0.5, 1.5] },
       y: { label: "net power leaving", unit: "W", scale: "log" },
     },
-    note: 'Two of his truePower results: the net wave power leaving a big sphere, for the same mirror lasers with no cubes (a hollow wider than the crystal) and with the 4,738-cube reflector layout. The percentage is the ratio of those two outputs: ratio inferred from his wording, not a function of his. The GIF\'s "1 mm of placement error keeps 82%" has no script or result file in the repo and is not plotted.',
+    note: 'Two of his truePower results: the net wave power leaving a big sphere, for the same mirror lasers with no cubes (a hollow wider than the crystal) and with the 4,738-cube reflector layout. The percentages are the ratio of those two outputs: ratio inferred from his wording, not a function of his. The GIF\'s "1 mm of placement error keeps 82%" has no script or result file in the repo and is not plotted.',
     series: (get) => {
       const sw = stasis(get);
       const [bare, kept] = memo(get, "g3-return", () => [
@@ -879,7 +858,7 @@ export const defs: PlotDef[] = [
       return [
         {
           kind: "points",
-          label: `net power leaving · with reflectors / alone = ${(100 * left).toFixed(2)}% topped up by lasers, ${(100 * (1 - left)).toFixed(2)}% sent back (ratio inferred from his wording, not a function of his)`,
+          label: `Waves trying to leave 100% · Sent back by reflectors ${(100 * (1 - left)).toFixed(2)}% · Topped up by lasers ${(100 * left).toFixed(2)}% (ratio inferred from his wording, not a function of his)`,
           x: [0, 1],
           y: [bare, kept],
           size: 7,
@@ -931,7 +910,7 @@ export const defs: PlotDef[] = [
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
       y: { label: "clock rate", sym: "nu", unit: "s/s", scale: "log" },
     },
-    note: "The fill follows his own fillAt over his period (the waves build, then hold), played at a display speed. The flat stretch inside 5 m is the calm room: the same rate everywhere means no force and no tide in his spherical model.",
+    note: "The fill follows his own fillAt over his period (the waves build, then hold), played at a display speed. The flat stretch inside 5 m is the quiet room: the same rate at the middle and at the wall means no force and no tide in his spherical model.",
     series: (get, _p, t) => {
       const ch = memo(get, "g3-calm", () => get<Any>("calmChamber").create("calm-all"));
       const radii: number[] = get<Any>("calmChamberData").radii;
@@ -959,186 +938,323 @@ export const defs: PlotDef[] = [
 
 // ---- the map from his GIFs to those plots ---------------------------------------------------------
 
-const gif = (
-  id: string,
-  line: number,
-  title: string,
-  shows: string,
-  sources: string[],
-  plots: string[],
-  reason?: string,
-): Visual => ({
-  id,
+const gif = (v: {
+  id: string;
+  line: number;
+  title: string;
+  shows: string;
+  live: string;
+  differences: string[];
+  sources: string[];
+  plots: string[];
+  reason?: string;
+}): Visual => ({
+  id: v.id,
   kind: "gif",
-  title,
-  where: `index.html:${line}`,
-  shows,
-  sources,
-  plots,
+  title: v.title,
+  where: `index.html:${v.line}`,
+  shows: v.shows,
+  live: v.live,
+  differences: v.differences,
+  sources: v.sources,
+  plots: v.plots,
   status: "live",
-  ...(reason ? { reason } : {}),
+  ...(v.reason ? { reason: v.reason } : {}),
 });
 
 export const visuals: Visual[] = [
-  gif(
-    "temporal-laser-assembly.gif",
-    517,
-    "Build a Temporal Laser around the target",
-    "A turntable of the 48 emitter centres on a 48.1 m hemisphere around the focus.",
-    [
+  gif({
+    id: "temporal-laser-assembly.gif",
+    line: 517,
+    title: "Build a Temporal Laser around the target",
+    shows:
+      'A turntable (0° to 360°) of the 48 emitter centres on a hemisphere, the dish rim as a circle and a gold ring at the focus. No axes. Prints "48 emitter centers", "48.1 m from each to the focus", "Equal path lengths", "≈161 ns travel time" and "N° of 360°". No controls.',
+    live: "The same 48 emitter centres, the focus and the rim in a 3D box with x, y, z axes in metres; the focus label carries 48.1 m, equal path lengths and the travel time. No controls.",
+    differences: [
+      'The turntable does not play: the viewer turns the camera, and the "N° of 360°" readout is missing.',
+      "Travel time reads 160.4 ns (his at(focus).earliest); the GIF prints ≈161 ns.",
+      "x, y, z axes in metres are added; the GIF has none.",
+      "The rim is a circle sampled here about the focus at his largest emitter distance (48.1 m), in the plane x = 24 where his rim emitters lie; no function of his returns a rim.",
+      "The focus is a dot, not a ring.",
+    ],
+    sources: [
       "lab/emitted-pulse.js:9 DISH_RADIUS and the 48 DISH_UNITS",
       "lab/emitted-pulse.js:21 positions('dish'), read as model(...).emitters[i].p",
       "lab/emitted-pulse.js:52 at(focus).earliest, the travel time",
     ],
-    ["laser-dish-assembly"],
-    "The rotation is a camera move, left to the viewer. The computed travel time is 160.4 ns; the GIF prints ≈161 ns.",
-  ),
-  gif(
-    "temporal-laser-timing.gif",
-    527,
-    "Let the dish do the timing",
-    "Wave fronts leave all 48 emitters together and meet at the focus; an inset shows one cube pulsing.",
-    [
+    plots: ["laser-dish-assembly"],
+  }),
+  gif({
+    id: "temporal-laser-timing.gif",
+    line: 527,
+    title: "Let the dish do the timing",
+    shows:
+      'The dish from the side: 48 emitters, the rim, a line from every emitter to the focus ring, and gold wave fronts that leave together and meet at the focus; a clock "0 to 161 ns since launch". An inset shows one Hyper Time Cube pulsing ("All 12 corners pulse together", an illustrative motion cycle). No axes, no controls.',
+    live: "The 48 emitters, the rim, the 48 paths to the focus and the gold fronts in a 3D box in metres, with the clock in the front label running 0 to 160 ns. No controls.",
+    differences: [
+      "The inset with the pulsing cube is missing (the GIF calls its motion illustrative); the cube at rest is in hyper-time-cube-chambers.",
+      "Each front is placed here at the fraction (t − his delay) / (his arrival − his delay) of its path; no function of his returns a front position.",
+      "The clock ends at 160 ns (his arrival 160.4 ns); the GIF's last frame reads 161 ns.",
+      "The still (before play) shows the fronts at the focus; the GIF opens at 0 ns.",
+      "x, y, z axes in metres are added; the GIF has none.",
+      "The rim is a circle sampled here at his largest emitter distance, as in laser-dish-assembly.",
+      "The focus is a dot, not a ring.",
+    ],
+    sources: [
       "lab/emitted-pulse.js:43 model(): each emitter's delay with timing 'focus'",
       "lab/emitted-pulse.js:52 at(focus).earliest, the arrival time",
     ],
-    ["laser-timing-fronts"],
-    "The inset's pulsing cube is labelled an illustrative motion cycle in the GIF and is left out; the cube at rest is in hyper-time-cube-chambers.",
-  ),
-  gif(
-    "temporal-beam.gif",
-    537,
-    "Fire a Temporal Beam",
-    "A slice through the dish: the four-cycle 50 MHz pulse converges on the focus, crosses it and moves on.",
-    [
+    plots: ["laser-timing-fronts"],
+    reason: "The inset's pulsing cube is an illustrative motion cycle (the GIF says so) and is left out.",
+  }),
+  gif({
+    id: "temporal-beam.gif",
+    line: 537,
+    title: "Fire a Temporal Beam",
+    shows:
+      'A 2D slice through the dish centre: brightness is the pulse envelope on a fixed scale; the emitters as blue dots ("Dish"), a thin axis line, the focus ring ("Focus"), a 10 m scale bar and a clock running 4 to 430 ns in 50 frames. Prints "50 MHz pulse", "48.1 m to the focus", "Four cycles per emitter". No controls.',
+    live: "The same slice (x −36 to 72 m, y −51 to 51 m) as a heatmap of his pulse envelope on the fixed range 0 to his compareScale, the folded emitters, the axis line and the focus, with the clock in the label running 4 to 430 ns. No controls.",
+    differences: [
+      "Axes in metres replace the 10 m scale bar.",
+      "The envelope is sampled on a 73 × 69 grid; the GIF's map is finer.",
+      "The fixed colour range (0 to compareScale) is requested from the renderer, which may still colour each frame over its own range; values are also capped at compareScale.",
+      "The clock moves continuously from 4 to 430 ns instead of in 50 steps of about 8.7 ns.",
+      "The still (before play) shows 230 ns, the pulse on the focus; the GIF opens at 4 ns.",
+      "The slice window and the folding of the emitters into the slice (x, ± distance from the axis) were read off the GIF; his script for it is not in the repo.",
+      'The pulse length is printed as "four cycles (80 ns)"; the GIF prints "Four cycles per emitter" only.',
+      "The focus is a dot, not a ring.",
+    ],
+    sources: [
       "lab/emitted-pulse.js:52 model().at(p).sample(t, true), the pulse envelope",
       "lab/emitted-pulse.js:124 compareScale, his display scale",
-      "lab/emitted-pulse.js:51 period, his loop length",
+      "lab/emitted-pulse.js:47 pulseWidth, four cycles",
     ],
-    ["beam-pulse-slice"],
-    "The plot engine colours each frame over its own range, so faint frames are stretched; his fixed scale is applied only as a cap.",
-  ),
-  gif(
-    "temporal-crystal-assembly.gif",
-    548,
-    "Build a Temporal Crystal out of Hyper Time Cubes",
-    "Crystal A assembled layer by layer inside its 11 m sphere, with the empty centre site.",
-    ["lab/temporal-crystal.js:56 build()", "lab/temporal-crystal.js:16 cubic(), the simple-cubic sites"],
-    ["crystal-a-layers"],
-    "The fade of the front layers is a rendering effect and is left out.",
-  ),
-  gif(
-    "crystal-of-hyper-time-cubes.gif",
-    552,
-    "One Hyper Time Cube per lattice site",
-    "A zoom from the 250 sites into one site, which is a Hyper Time Cube with twelve Time Chambers; then a schematic wave.",
-    [
+    plots: ["beam-pulse-slice"],
+  }),
+  gif({
+    id: "temporal-crystal-assembly.gif",
+    line: 548,
+    title: "Build a Temporal Crystal out of Hyper Time Cubes",
+    shows:
+      'Crystal A built layer by layer inside a circle (its 11 m sphere), sites joined by thin grid lines; then the front layers fade and a green marker shows the empty centre site. Prints "N of 7 grid layers", "2.818 m site spacing", "11 m model radius", "N of 250 sites shown", "Hollow core: The center lattice site is empty". No axes, no controls.',
+    live: "His 250 sites added layer by layer (21, 58, 103, 147, 192, 229, 250) in a 3D box in metres, the 11 m sphere outline and the centre marker, with the same counts in the label. No controls.",
+    differences: [
+      "The thin grid lines joining the sites of a layer are missing.",
+      "The front layers do not fade at the end; the centre marker is shown all the time.",
+      "The sphere outline is two great circles, not one silhouette circle.",
+      "Layers are his sites grouped here by x position; which axis the GIF stacks along is not stated.",
+      "The still (before play) shows all 7 layers; the GIF opens with 1.",
+      "x, y, z axes in metres are added; the GIF has none.",
+    ],
+    sources: [
+      "lab/temporal-crystal.js:56 build()",
+      "lab/temporal-crystal.js:16 cubic(), the simple-cubic sites",
+    ],
+    plots: ["crystal-a-layers"],
+  }),
+  gif({
+    id: "crystal-of-hyper-time-cubes.gif",
+    line: 552,
+    title: "One Hyper Time Cube per lattice site",
+    shows:
+      'A zoom from the 250 sites of Crystal A, one of them highlighted, into that site: an icosahedron frame with twelve Time Chambers, each a ring of spheres around a gold centre. Then blue bars (incoming wave) and a gold arc (scattered wave), labelled schematic. Prints "250 lattice sites", "One cube per site", "Twelve Time Chambers", "One on each corner", "One scatterer in the wave model". No axes, no controls.',
+    live: "Two stills in 3D boxes in metres: the 250 sites with his Hyper Time Cube drawn at one site at his 0.151 scale, and the full-size cube (30-edge frame, 12 chambers of 6 spheres and a core).",
+    differences: [
+      "The zoom does not play: it is two separate plots, and the viewer zooms.",
+      "The incoming-wave bars and the scattered-wave arc are missing (a drawing in the GIF; the solved single-scatterer wave is in one-chamber-wave).",
+      'The line "One scatterer in the wave model" is missing.',
+      "Which site the GIF highlights is not stated; the cube is drawn at [26.818, 0, 2.818].",
+      "Spheres and cores are dots of fixed size, not to scale; the GIF draws each chamber with an outline ring.",
+      "The labels add counts the GIF does not print (30 edges, 72 spheres, 12 chamber cores).",
+      "x, y, z axes in metres are added; the GIF has none.",
+    ],
+    sources: [
       "lab/temporal-crystal.js:56 build(), the 250 sites",
       "lab/chamber-beam.js:24 frame(...).chambers, the twelve chambers and their spheres",
       "lab/toolkit.js:62 the 0.151 scale of a cube in its site",
     ],
-    ["hyper-time-cube-site", "hyper-time-cube-chambers"],
-    "The arriving and scattered wave is a drawing (the GIF says so) and nothing computes that picture; the real single-scatterer wave is in one-chamber-wave. The zoom is left to the viewer.",
-  ),
-  gif(
-    "temporal-crystal.gif",
-    562,
-    "Send the beam into the crystal",
-    "A slice of the one-beam crystal: the steady wave oscillating around the hollow core.",
-    [
+    plots: ["hyper-time-cube-site", "hyper-time-cube-chambers"],
+    reason:
+      "The arriving and scattered wave is a drawing (the GIF says so) and nothing computes that picture, so it is left out.",
+  }),
+  gif({
+    id: "temporal-crystal.gif",
+    line: 562,
+    title: "Send the beam into the crystal",
+    shows:
+      'A 2D slice of the one-beam driven crystal: blue and amber are opposite phases of the steady wave, oscillating through one cycle on a fixed scale; white dots are the 36 scatterers in the slice; the crystal outline; a "Hollow core" marker. No axes, numbers or controls.',
+    live: "The same slice (x 10 to 38 m, y −12 to 12 m) as a heatmap of Re[ψ e^{iωt}] from his solver on one fixed range, the 36 scatterers, the 11 m outline and the hollow-core marker.",
+    differences: [
+      "Axes in metres are added; the GIF has none.",
+      "The field is sampled on a 57 × 49 grid; the GIF's map is finer.",
+      "The fixed colour range is ± the largest |ψ| in the slice; the GIF's own scale is not stated, and the renderer may still colour each frame over its own range.",
+      "The slice window was read off the GIF (his script for it is not in the repo).",
+      "One cycle plays in 4 s as a continuous phase, not 32 frames.",
+    ],
+    sources: [
       "lab/viewer.js:1268 crystalSolve, the sequence of calls reproduced",
       "lab/temporal-crystal.js:66 solve() and its field()",
       "lab/emitted-pulse.js:95 steadyWave, the incident beam",
     ],
-    ["one-beam-crystal-wave"],
-  ),
-  gif(
-    "tune-temporal-crystal.gif",
-    572,
-    "Give the frequency dial a turn",
-    "Core intensity against frequency from 49 to 51 MHz, as a multiple of the bare beam.",
-    [
+    plots: ["one-beam-crystal-wave"],
+  }),
+  gif({
+    id: "tune-temporal-crystal.gif",
+    line: 572,
+    title: "Give the frequency dial a turn",
+    shows:
+      'A line chart: core intensity (0× to 250×, multiples of the bare beam) against frequency (49.0 to 51.0 MHz), 41 points, with a marker stepping along it and the readout "f MHz, N× bare beam at the core" (4.1× at 49.00, 25.2× at 49.55, 135.6× at 50.10, 15.4× at 50.65). No controls.',
+    live: "The same 41-point curve on the same axes and ranges, with the marker stepping through the 41 points and the same readout in its label. No controls.",
+    differences: [
+      "The core ratio is formed here as |ψ|² of his solved field over |ψ|² of his bare beam, both at the core: a ratio of two of his outputs that the GIF prints (viewer.js:1274-1276 forms it inline).",
+      "The curve is drawn whole from the start; the GIF brightens it behind the marker.",
+    ],
+    sources: [
       "lab/viewer.js:1268 crystalSolve, the sequence of calls reproduced",
       "lab/viewer.js:1274 the |ψ|² ratio at the core",
       "lab/temporal-crystal.js:66 solve()",
     ],
-    ["one-beam-crystal-tune"],
-    "The sweeping marker is replaced by the GIF's four frame values marked on the curve.",
-  ),
-  gif(
-    "eight-temporal-lasers.gif",
-    582,
-    "Aim eight Temporal Lasers at the crystal",
-    "Eight lasers on the diagonals of a cube, aimed at one focus inside Crystal A (drawn schematically).",
-    [
+    plots: ["one-beam-crystal-tune"],
+  }),
+  gif({
+    id: "eight-temporal-lasers.gif",
+    line: 582,
+    title: "Aim eight Temporal Lasers at the crystal",
+    shows:
+      'A schematic: eight ringed markers on the diagonals of a cube, a line from each to a circle (the crystal) with one focus at its centre. Prints "8 aiming directions", "One focus inside the crystal", "About 96 m of room needed for the full apertures by area". No axes, no controls.',
+    live: "The eight aiming directions of his eight-laser model (its laser centres), a line from each to the focus, and Crystal A's 250 sites, in a 3D box in metres.",
+    differences: [
+      "The markers sit 24 m from the focus, where his model puts its compact sources; the GIF is a schematic with no scale.",
+      '"About 96 m of room needed for the full apertures by area" is missing: nothing in his code computes it.',
+      "The crystal is drawn as its 250 sites, not as an outline circle.",
+      "x, y, z axes in metres are added; the GIF has none.",
+    ],
+    sources: [
       "lab/stasis-wave.js:19 STASIS_SETS.cube8, read through solve(...).frames",
       "lab/stasis-wave.js:191 stasisFrame().toWorld",
-      "lab/stasis-wave.js:202 solve(), the sites and the compact beam",
+      "lab/stasis-wave.js:202 solve(), the sites",
     ],
-    ["eight-lasers-layout"],
-    '"About 96 m of room" for full-size dishes is prose only (temporal-mechanics.html:231); his model places compact sources 24 m out, and that is what is drawn.',
-  ),
-  gif(
-    "temporal-reflector-one.gif",
-    593,
-    "Make a mirror out of chambers",
-    "Two wave panels: one chamber scattering a plane wave, and a sheet of chambers half a wavelength apart throwing it back.",
-    [
+    plots: ["eight-lasers-layout"],
+    reason:
+      '"About 96 m of room" for full-size dishes is prose only (temporal-mechanics.html:231) and is left out; his model places compact sources 24 m out.',
+  }),
+  gif({
+    id: "temporal-reflector-one.gif",
+    line: 593,
+    title: "Make a mirror out of chambers",
+    shows:
+      'Two 2D wave panels, blue and amber for opposite phases, labelled an illustrative wave pattern. Left, "One chamber": a plane wave arrives from the left and one chamber throws a round ripple back. Right, "A sheet, half a wavelength apart": three columns of 7 chambers (the back two fainter), a standing pattern in front and darkness behind. No axes, numbers or controls.',
+    live: "Two heatmaps of Re[ψ e^{iωt}] from his solver, on his toolkit scene's window (x −21 to 21 m, z −13 to 13 m) and ±1.6 colour range: one chamber in his plane wave, and his three-layer sheet of 13 × 13 chambers 3 m apart, with the chambers as dots. No controls.",
+    differences: [
+      "The GIF's pattern is a drawing; the plots are his exact solve, so the patterns differ in detail.",
+      "The wave is the steady state from the first frame; the GIF shows the wave arriving first.",
+      "The sheet shows 9 chambers per column (his 13 × 13 layers inside his window), not 7, and the back layers are not drawn fainter.",
+      "The two panels are two separate plots.",
+      "Axes in metres are added; the GIF has none.",
+      "The three-layer case is his toolkit scene with Layers set to 3 (its default is 1), chosen to match the three columns in the GIF.",
+      "The field is sampled on a 71 × 45 grid at nodes; his toolkit samples 168 × 104 cell centres.",
+      "The fixed ±1.6 colour range is requested from the renderer, which may still colour each frame over its own range.",
+    ],
+    sources: [
       "lab/toolkit.js:232 reflectorScene.solve, the sequence of calls reproduced",
       "lab/temporal-crystal.js:66 solve() and its field()",
     ],
-    ["one-chamber-wave", "reflector-sheet-wave"],
-    "The GIF is an illustrative pattern; the plots are his exact solve, so they differ from it in detail. His toolkit readouts (passing through, thrown back) are averages formed inline in toolkit.js:252-254, not by a function of his, and are left out.",
-  ),
-  gif(
-    "temporal-sculptor.gif",
-    603,
-    "Find places for the echoes to come back",
-    "Crystal A with the 462 Mantle sites added (left) and the 4,488 reflector sites added (right), revealed by radius.",
-    [
+    plots: ["one-chamber-wave", "reflector-sheet-wave"],
+  }),
+  gif({
+    id: "temporal-sculptor.gif",
+    line: 603,
+    title: "Find places for the echoes to come back",
+    shows:
+      'Two 2D projections at the same scale, each inside a large circle: Crystal A (blue, "250-site core") with the Mantle sites (violet) added on the left and the reflector sites (gold) on the right, revealed by radius. Prints "N of 462 added sites, 11.2–18.7 m from center" and "N of 4,488 added sites, Out to 40 m from center". No axes, no controls.',
+    live: "Two 3D plots at the same scale (±41 m): his 250 crystal sites and his added sites revealed nearest first, with the same counts and distances in the label. No controls.",
+    differences: [
+      "Each layout is a 3D point cloud the viewer can turn, not a flat projection.",
+      "The large circle around each layout is missing.",
+      "The two panels are two separate plots.",
+      "The reveal never shows 0 added sites (it starts at 1), and the still (before play) shows all of them; the GIF opens at 0.",
+      "x, y, z axes in metres are added; the GIF has none.",
+    ],
+    sources: [
       "lab/designed-structures.js:14 designs.shell.reps and designs.reflector.reps",
       "lab/designed-structures.js:12 images(), the 48 mirror images",
       "lab/designed-structures.js:24 sites(), crystal first then added cubes nearest first",
     ],
-    ["sculpt-mantle-sites", "sculpt-reflector-sites"],
-  ),
-  gif(
-    "temporal-mantle.gif",
-    614,
-    "Wrap the crystal in a Temporal Mantle",
-    "Three intensity maps: Crystal A alone, with the Mantle (core ×18, ≈40× per watt), and the Mantle moved out 37.5 cm (×0.42, 0.25×).",
-    [
-      "lab/stasis-wave.js:202 solve(): energy, u0, core",
+    plots: ["sculpt-mantle-sites", "sculpt-reflector-sites"],
+  }),
+  gif({
+    id: "temporal-mantle.gif",
+    line: 614,
+    title: "Wrap the crystal in a Temporal Mantle",
+    shows:
+      'Three intensity maps on one display scale, glowing gently: "Temporal Crystal A alone" (core wave intensity ×1, 1× clock drag per watt), "+ Temporal Mantle" (×18, ≈40×) and "Mantle moved out 37.5 cm" (×0.42, 0.25×). White dots are the crystal sites in the slice, violet dots the Mantle sites, green the core. No axes, no controls.',
+    live: "Three heatmaps of his wave energy density on the slice through the core (h, z from −20 to 20 m), as multiples of Crystal A's core value on one shared colour range, with the crystal sites, Mantle sites and core as dots and the core ×1 / ×18 / ×0.42 in the label; a fourth plot gives the three clock-drag-per-watt ratios.",
+    differences: [
+      '"Mantle moved out 37.5 cm" is not a preset of his: radially shifted copies of his Mantle reps (designs.shell.reps, each moved 0.375 m straight out from the core) are registered as a design on a private createStasisWave instance and solved by his solver; his own script for it is not in the repo.',
+      "What the GIF's maps plot and on what scale is not stated; the plots show his energy(p) over Crystal A's energy at the core, linear, range 0 to the Mantle case's core value (18.3).",
+      "The shared colour range is requested from the renderer, which may still colour each map over its own range.",
+      "The maps are sampled on a 29 × 29 grid; the GIF's are finer.",
+      "The slice window (±20 m) was chosen here; the GIF's is not stated.",
+      "The three panels are three separate plots, and the maps do not pulse.",
+      "Axes in metres are added; the GIF has none.",
+      "Clock drag per watt is not printed under each map: it is a separate plot of three points on a log axis (with the core ratios beside them), reading 1× / 39.4× / 0.248× where the GIF prints 1× / ≈40× / 0.25×.",
+      "The clock-drag plot takes about 20 s of his analyze() and is drawn on click.",
+    ],
+    sources: [
+      "lab/stasis-wave.js:202 solve(): energy, core",
       "lab/stasis-wave.js:309 analyze().lagPerW",
       "lab/designed-structures.js:14 designs.shell.reps",
     ],
-    ["mantle-energy-a", "mantle-energy-shell", "mantle-energy-out", "mantle-per-watt"],
-    "The moved-out case is not a preset of his: his Mantle cubes are moved 0.375 m radially here and solved by his solver (his own script is not in the repo). The engine colours each map over its own range, so the GIF's shared display scale is not reproduced.",
-  ),
-  gif(
-    "temporal-reflector.gif",
-    626,
-    "Make a larger store around the sources",
-    "A slice of the 4,738-cube reflector layout with the compact emitters, ripples leaving and returning, and the share sent back.",
-    [
+    plots: ["mantle-energy-a", "mantle-energy-shell", "mantle-energy-out", "mantle-per-watt"],
+  }),
+  gif({
+    id: "temporal-reflector.gif",
+    line: 626,
+    title: "Make a larger store around the sources",
+    shows:
+      'A slice through the 40 m point-source storage model: blue Crystal A sites, a violet close-in layer, gold reflector sites, pink bars for the compact modeled emitters on four beam lines, the core, and drawn blue and gold rings moving out and back. Prints "Waves trying to leave 100%", "Sent back by reflectors 99.96%", "Topped up by lasers 0.04%" and "1 mm of placement error keeps 82% of the gain". No axes, no controls.',
+    live: "The same slice (h, z from −42 to 42 m) with his sites split the same way, his emitters, the four beam lines and the core; a second plot gives the two net powers behind 99.96% / 0.04%; a third gives clock lag per watt for Crystal A and the reflector layout.",
+    differences: [
+      "The blue and gold rings are missing (a drawing in the GIF).",
+      '"1 mm of placement error keeps 82% of the gain" is missing: no script or result file for it is in the repo.',
+      "99.96% and 0.04% are not beside the slice: they are in the label of a separate plot of two points (net power leaving, log axis), formed here as the ratio of two of his truePower outputs. That ratio is inferred from his wording, not a function of his.",
+      'The clock-lag-per-watt plot (the page\'s "about 12,500×") is added; the GIF does not show it. It takes about 35 s of his analyze() and is drawn on click.',
+      "The split of the added cubes into a close-in layer and reflectors at 19 m is chosen here to match the GIF's colours.",
+      "The emitters are dots, not bars.",
+      "Axes in metres are added; the GIF has none.",
+    ],
+    sources: [
       "lab/stasis-wave.js:202 solve() with design 'reflector' and mirror lasers",
       "lab/stasis-wave.js:279 truePower()",
       "lab/stasis-wave.js:309 analyze().lagPerW",
       "lab/designed-structures.js:15 designs.reflector.reps",
     ],
-    ["reflector-slice-sites", "reflector-return-fraction", "reflector-per-watt"],
-    'The ripples are a drawing and are left out. 99.96% / 0.04% is shown only as the ratio of two truePower outputs (ratio inferred from his wording, not a function of his). "1 mm keeps 82% of the gain" has no script or result file and is not plotted. The stored-energy map (about 9 ms per point) is left out.',
-  ),
-  gif(
-    "calm-room-rule.gif",
-    644,
-    "A slow room can still be a calm room",
-    "Three clocks in a spherical room read the same rate as the energy around the room builds up.",
-    [
+    plots: ["reflector-slice-sites", "reflector-return-fraction", "reflector-per-watt"],
+    reason:
+      'The ripples are a drawing and "1 mm keeps 82% of the gain" has no script or result file; both are left out.',
+  }),
+  gif({
+    id: "calm-room-rule.gif",
+    line: 644,
+    title: "A slow room can still be a calm room",
+    shows:
+      'A round room with three identical clocks, a violet halo growing around it and gold ticks outside ("pull outside, inside none"). A bar "Energy around the room" fills from 0 to 100% while "Every clock in the room runs at" falls from 0.5517 to 0.0086 s/s. Prints "Force in the room: zero", "Tide in the room: zero", "Waves reaching the middle: none". No axes, no controls.',
+    live: "His clock rate against radius (log axes, s/s against metres) as the fill goes from 0 to 100%, with three clocks inside the 5 m room sitting on the flat stretch; the label gives the energy around the room in % and the rate every clock in the room runs at.",
+    differences: [
+      "The scene is redrawn as a chart: clock rate against radius instead of a room with three clock faces.",
+      "The violet halo and the gold pull ticks are missing.",
+      'The energy bar is a percentage in the label; "Force zero", "Tide zero" and "Waves reaching the middle: none" are not printed (they are statements of his spherical model, seen as the flat stretch).',
+      "The fill follows his fillAt (a steady rise, then held); the GIF eases through its fill levels.",
+      "The three clocks are placed at r = 0.5, 2.5 and 4.9 m; the GIF does not state their radii.",
+      "The still (before play) shows the full chamber, 0.0086 s/s; the GIF opens at 0.5517 s/s.",
+      "The curve extends outside the room to 3 km (all of his radii); the GIF shows only the room and its halo.",
+    ],
+    sources: [
       "lab/calm-chamber.js:42 create('calm-all'): rateAt(r, fill), fillAt(t), period",
       "lab/calm-chamber-data.js calmChamberData.radii, fills, fillRates",
     ],
-    ["calm-room-rule"],
-    '"Force zero, tide zero, no waves in the middle" are statements of his spherical model (the flat stretch of the curve), not separately computed values.',
-  ),
+    plots: ["calm-room-rule"],
+    reason:
+      '"Force zero, tide zero, no waves in the middle" are statements of his spherical model (the flat stretch of the curve), not separately computed values.',
+  }),
 ];

@@ -3,17 +3,20 @@ import type { Look } from "./contract";
 import { drawCanvas } from "./draw";
 import {
   type Backend,
+  defaultNav,
   type Nav,
   type Pick,
   type PlotEngine,
   resolveLook,
   sameNav,
+  unitBoxRadius,
   type ViewName,
 } from "./engine";
 import { Gizmo } from "./gizmo";
 import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
 import { formatNumber } from "./scale";
+import { useStage } from "./stage";
 import { useEngine } from "./use-engine";
 
 export interface ViewportApi {
@@ -55,8 +58,15 @@ export function View3D({
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const [nav, setNavState] = useState<Nav | null>(navRef.current);
-  const [wire, setWire] = useState(false);
+  const wire = useStage((s) => s.surfaceGrid);
+  const box = useStage((s) => s.box);
+  const setStage = useStage((s) => s.set);
+  const setWire = (f: (v: boolean) => boolean) =>
+    setStage({ surfaceGrid: f(useStage.getState().surfaceGrid) });
+  const toggleBox = () => setStage({ box: !useStage.getState().box });
   const [contours, setContours] = useState(false);
+  const [spin, setSpin] = useState(false);
+  const viewStep = useRef(0);
   const [tip, setTip] = useState<{ pick: Pick; x: number; y: number } | null>(null);
   const live = useRef({ model, onNav });
   live.current = { model, onNav };
@@ -123,8 +133,37 @@ export function View3D({
     act((e) => {
       e.wasm.set_wireframe(wire);
       e.wasm.set_contours(contours ? 12 : 0);
+      e.wasm.set_box(box);
     });
-  }, [wire, contours, view.ready]);
+  }, [wire, contours, box, view.ready]);
+
+  // Auto-rotate: a slow turntable around the vertical axis; any drag stops it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `act` reads the live engine
+  useEffect(() => {
+    if (!spin) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (t: number) => {
+      const dt = Math.min(50, t - last);
+      last = t;
+      act((e) => e.wasm.orbit(dt * 0.04, 0));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [spin, view.ready]);
+  const home = () =>
+    act((e) => {
+      const r = wrap.current;
+      const aspect = r?.clientHeight ? r.clientWidth / r.clientHeight : 1;
+      const from = e.nav();
+      e.setNav({ ...defaultNav(unitBoxRadius, aspect), ortho: from.ortho });
+    });
+  const CYCLE: ViewName[] = ["front", "right", "back", "left", "top"];
+  const nextView = () => {
+    const v = CYCLE[viewStep.current++ % CYCLE.length]!;
+    act((e) => e.snap(v, now()));
+  };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-applies the look to a new engine
   useEffect(() => {
@@ -148,6 +187,7 @@ export function View3D({
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
+    setSpin(false);
     e.preventDefault();
     wrap.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -231,6 +271,12 @@ export function View3D({
     } else if (!used && !e.ctrlKey && e.shiftKey && e.code === "KeyC") {
       setContours((v) => !v);
       used = true;
+    } else if (!used && !e.ctrlKey && e.shiftKey && e.code === "KeyB") {
+      toggleBox();
+      used = true;
+    } else if (!used && !e.ctrlKey && !e.shiftKey && e.code === "KeyR") {
+      setSpin((v) => !v);
+      used = true;
     }
     if (!used) return;
     e.preventDefault();
@@ -245,7 +291,7 @@ export function View3D({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a 3D viewport is a pointer + keyboard surface
       tabIndex={0}
       role="application"
-      aria-label="3D plot viewport. Drag to orbit, shift-drag to pan, scroll to zoom, numpad 1 3 7 for views, 5 for ortho, period to frame, shift Z for wireframe, shift C for contours."
+      aria-label="3D plot viewport. Drag to orbit, shift-drag to pan, scroll to zoom, numpad 1 3 7 for views, 5 for ortho, period to frame, shift Z for surface grid, shift C for contours, shift B for the box, R to auto-rotate."
       className="relative h-full w-full touch-none overflow-hidden outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/50"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -285,6 +331,12 @@ export function View3D({
           onWireframe={() => setWire((v) => !v)}
           contours={contours}
           onContours={() => setContours((v) => !v)}
+          autoRotate={spin}
+          onAutoRotate={() => setSpin((v) => !v)}
+          onHome={home}
+          onNextView={nextView}
+          box={box}
+          onBox={toggleBox}
         />
       )}
     </div>

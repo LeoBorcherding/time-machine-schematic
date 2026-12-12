@@ -29,6 +29,8 @@ pub struct Globals {
     pub key: [f32; 4],
     /// Look: shine, metal, glow, glass.
     pub mat: [f32; 4],
+    /// x = 1 in a dark room.
+    pub room: [f32; 4],
 }
 
 #[repr(C)]
@@ -670,8 +672,8 @@ mod tests {
 
     #[test]
     fn uniform_blocks_match_the_wgsl_structs() {
-        // Globals: mat4 + 9 vec4. Draw: 8 vec4 + vec4<u32>.
-        assert_eq!(std::mem::size_of::<Globals>(), 64 + 9 * 16);
+        // Globals: mat4 + 10 vec4. Draw: 8 vec4 + vec4<u32>.
+        assert_eq!(std::mem::size_of::<Globals>(), 64 + 10 * 16);
         assert_eq!(std::mem::size_of::<DrawUniform>(), 9 * 16);
     }
 

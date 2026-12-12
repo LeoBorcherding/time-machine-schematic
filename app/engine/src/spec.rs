@@ -120,6 +120,9 @@ pub struct RenderJson {
     pub contours: u32,
     /// The user's look; overrides the plot's own `look`.
     pub look: Option<Look>,
+    /// The 3D box; shown unless false.
+    #[serde(rename = "box")]
+    pub show_box: Option<bool>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct WindowJson {
@@ -152,6 +155,7 @@ pub struct Scene {
     pub wireframe: bool,
     pub contours: u32,
     pub look: Look,
+    pub show_box: bool,
 }
 
 /// Ids of the `\sym{id}{tex}` occurrences in a formula, nested ones included.
@@ -487,6 +491,7 @@ impl PlotJson {
             wireframe: r.wireframe,
             contours: r.contours,
             look: r.look.or(self.look).unwrap_or_default(),
+            show_box: r.show_box.unwrap_or(true),
         }
     }
 }

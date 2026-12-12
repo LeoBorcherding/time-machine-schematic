@@ -26,6 +26,12 @@ export function Gizmo({
   onWireframe,
   contours,
   onContours,
+  autoRotate,
+  onAutoRotate,
+  onHome,
+  onNextView,
+  box,
+  onBox,
 }: {
   nav: Nav;
   axisColor: Partial<Record<AxisKey, string>>;
@@ -40,6 +46,14 @@ export function Gizmo({
   onWireframe?: () => void;
   contours?: boolean;
   onContours?: () => void;
+  autoRotate?: boolean;
+  onAutoRotate?: () => void;
+  /** Back to the opening three-quarter view. */
+  onHome?: () => void;
+  /** Steps through front, right, back, left, top. */
+  onNextView?: () => void;
+  box?: boolean;
+  onBox?: () => void;
 }) {
   const { right, up, back } = basis(nav);
   const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -153,6 +167,43 @@ export function Gizmo({
         <button type="button" className={BTN} title="Frame all (. or Home)" onClick={onFrame}>
           <FrameGlyph />
         </button>
+        {onAutoRotate && (
+          <button
+            type="button"
+            className={cn(BTN, autoRotate && ON)}
+            title="Auto-rotate (R)"
+            aria-pressed={!!autoRotate}
+            onClick={onAutoRotate}
+          >
+            <SpinGlyph />
+          </button>
+        )}
+        {onHome && (
+          <button type="button" className={BTN} title="Three-quarter view" onClick={onHome}>
+            <IsoGlyph />
+          </button>
+        )}
+        {onNextView && (
+          <button
+            type="button"
+            className={BTN}
+            title="Next view: front, right, back, left, top"
+            onClick={onNextView}
+          >
+            <CameraGlyph />
+          </button>
+        )}
+        {onBox && (
+          <button
+            type="button"
+            className={cn(BTN, box && ON)}
+            title="Box and grid walls (Shift B)"
+            aria-pressed={!!box}
+            onClick={onBox}
+          >
+            <BoxGlyph />
+          </button>
+        )}
         {onWireframe && (
           <button
             type="button"
@@ -260,6 +311,28 @@ const FrameGlyph = () => (
   <svg {...G} aria-hidden="true">
     <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
     <circle cx="8" cy="8" r="2" />
+  </svg>
+);
+const SpinGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.4h-2.4" />
+  </svg>
+);
+const IsoGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M8 2.5 13 5v6l-5 2.5L3 11V5zM3 5l5 2.5L13 5M8 7.5v6" />
+  </svg>
+);
+const CameraGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <rect x="2" y="5" width="9" height="7" rx="1" />
+    <path d="m11 7.5 3-1.5v5l-3-1.5" />
+  </svg>
+);
+const BoxGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <rect x="2.5" y="2.5" width="11" height="11" />
+    <path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11" opacity=".5" />
   </svg>
 );
 const WireGlyph = () => (

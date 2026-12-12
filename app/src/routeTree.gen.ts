@@ -27,6 +27,7 @@ import { Route as PapersPaperIdRouteImport } from './routes/papers.$paperId'
 import { Route as ResearchIndexRouteImport } from './routes/research.index'
 import { Route as ResearchTopicRouteImport } from './routes/research.$topic'
 import { Route as ResearchArchiveRouteImport } from './routes/research.archive'
+import { Route as ResearchCatalogRouteImport } from './routes/research.catalog'
 import { Route as ResearchOriginalsRouteImport } from './routes/research.originals'
 
 const IndexRoute = IndexRouteImport.update({
@@ -119,6 +120,11 @@ const ResearchArchiveRoute = ResearchArchiveRouteImport.update({
   path: '/archive',
   getParentRoute: () => ResearchRoute,
 } as any)
+const ResearchCatalogRoute = ResearchCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => ResearchRoute,
+} as any)
 const ResearchOriginalsRoute = ResearchOriginalsRouteImport.update({
   id: '/originals',
   path: '/originals',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
+  '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
   '/latex/': typeof LatexIndexRoute
   '/papers/': typeof PapersIndexRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
+  '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
   '/latex': typeof LatexIndexRoute
   '/papers': typeof PapersIndexRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
+  '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
   '/latex/': typeof LatexIndexRoute
   '/papers/': typeof PapersIndexRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
+    | '/research/catalog'
     | '/research/originals'
     | '/latex/'
     | '/papers/'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
+    | '/research/catalog'
     | '/research/originals'
     | '/latex'
     | '/papers'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
+    | '/research/catalog'
     | '/research/originals'
     | '/latex/'
     | '/papers/'
@@ -399,6 +411,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResearchArchiveRouteImport
       parentRoute: typeof ResearchRoute
     }
+    '/research/catalog': {
+      id: '/research/catalog'
+      path: '/catalog'
+      fullPath: '/research/catalog'
+      preLoaderRoute: typeof ResearchCatalogRouteImport
+      parentRoute: typeof ResearchRoute
+    }
     '/research/originals': {
       id: '/research/originals'
       path: '/originals'
@@ -412,6 +431,7 @@ declare module '@tanstack/react-router' {
 interface ResearchRouteChildren {
   ResearchTopicRoute: typeof ResearchTopicRoute
   ResearchArchiveRoute: typeof ResearchArchiveRoute
+  ResearchCatalogRoute: typeof ResearchCatalogRoute
   ResearchOriginalsRoute: typeof ResearchOriginalsRoute
   ResearchIndexRoute: typeof ResearchIndexRoute
 }
@@ -419,6 +439,7 @@ interface ResearchRouteChildren {
 const ResearchRouteChildren: ResearchRouteChildren = {
   ResearchTopicRoute: ResearchTopicRoute,
   ResearchArchiveRoute: ResearchArchiveRoute,
+  ResearchCatalogRoute: ResearchCatalogRoute,
   ResearchOriginalsRoute: ResearchOriginalsRoute,
   ResearchIndexRoute: ResearchIndexRoute,
 }

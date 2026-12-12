@@ -16,6 +16,8 @@ struct Globals {
   key: vec4<f32>,
   // Look: shine, metal, glow, glass.
   mat: vec4<f32>,
+  // x = 1 in a dark room.
+  room: vec4<f32>,
 };
 
 struct Draw {
@@ -93,6 +95,9 @@ fn noise3(p: vec3<f32>) -> f32 {
 
 const SKY: vec3<f32> = vec3<f32>(0.92, 0.95, 1.0);
 const GROUND: vec3<f32> = vec3<f32>(0.30, 0.28, 0.27);
+// The dark room: a dim blue sky, a black floor.
+const SKY_DARK: vec3<f32> = vec3<f32>(0.20, 0.24, 0.34);
+const GROUND_DARK: vec3<f32> = vec3<f32>(0.015, 0.015, 0.02);
 
 // The look: soft wrapped key, hemisphere fill, GGX specular, metal, glow and glass.
 // `base` is linear; `grain` scales the grit micro-normal (0 for impostors). Returns linear rgb
@@ -115,12 +120,15 @@ fn look(n_in: vec3<f32>, base: vec3<f32>, pos: vec3<f32>, grain: f32) -> vec4<f3
     let g = vec3<f32>(noise3(q), noise3(q + 17.3), noise3(q + 41.7)) - 0.5;
     n = normalize(n + g * (grit * 0.5 * fade));
   }
+  let dark = G.room.x;
+  let sky = mix(SKY, SKY_DARK, dark);
+  let ground = mix(GROUND, GROUND_DARK, dark);
   let l = G.key.xyz;
   let w = G.light.y;
   let ndl_raw = dot(n, l);
   let wrap = max((ndl_raw + w) / (1.0 + w), 0.0);
   let key = G.light.x * wrap * (1.0 - 0.3 * w);
-  let fill = mix(GROUND, SKY, n.z * 0.5 + 0.5) * G.light.z;
+  let fill = mix(ground, sky, n.z * 0.5 + 0.5) * G.light.z;
   // GGX with Schlick Fresnel and Smith visibility.
   let rough = mix(0.85, 0.05, shine);
   let a = rough * rough;
@@ -139,14 +147,17 @@ fn look(n_in: vec3<f32>, base: vec3<f32>, pos: vec3<f32>, grain: f32) -> vec4<f3
   let spec = fres * (ggx * vis * ndl * G.light.x);
   // A cheap environment: the same hemisphere seen in the mirror direction, blurrier when rough.
   let r = reflect(-v, n);
-  let env = mix(GROUND, SKY, smoothstep(-0.4, 0.6, r.z)) * mix(0.35, 1.0, shine);
+  let env = mix(ground, sky, smoothstep(-0.4, 0.6, r.z)) * mix(0.35, 1.0, shine);
   let f_env = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndv, 5.0) * shine;
   var col = base * (1.0 - metal) * (fill + vec3<f32>(key)) + spec + env * f_env * (0.25 + 0.75 * metal) * G.light.z * 2.0;
   // Glow: self-lit in the series color, with the shading flattened toward it.
   col = mix(col, base, glow * 0.4) + base * glow * 1.2;
-  // Glass: see-through body, bright Fresnel rim, sharp highlight.
   let rim = pow(1.0 - ndv, 3.0);
-  col += SKY * (rim * glass * 0.6);
+  // In the dark room the edges catch a soft light in their own color; glow turns it into neon.
+  let tint = base / max(max(base.r, max(base.g, base.b)), 0.05);
+  col += tint * (rim * dark * (0.45 + 1.6 * glow) * G.light.z * 2.0);
+  // Glass: see-through body, bright Fresnel rim, sharp highlight.
+  col += sky * (rim * glass * 0.6);
   let lum = dot(spec, vec3<f32>(0.333));
   let alpha = clamp(mix(1.0, 0.1 + rim * 0.85, glass) + lum * glass, 0.0, 1.0);
   return vec4<f32>(col, alpha);

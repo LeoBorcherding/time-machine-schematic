@@ -352,6 +352,10 @@ impl Engine {
     pub fn set_contours(&self, levels: u32) {
         self.inner.borrow_mut().core.contours = levels;
     }
+    /// Shows or hides the 3D box (edges, grid walls, ticks, axis titles).
+    pub fn set_box(&self, on: bool) {
+        self.inner.borrow_mut().core.show_box = on;
+    }
     /// The look as [intensity, softness, ambient, azimuth, elevation, shine, metal, glow, glass].
     /// Only uniforms change; no geometry is re-sent.
     pub fn set_look(&self, v: &[f64]) {
