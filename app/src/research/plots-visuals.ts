@@ -5,8 +5,9 @@ import * as g2 from "./visuals/g2";
 import * as g3 from "./visuals/g3";
 import * as g4 from "./visuals/g4";
 import * as pg from "./visuals/pg";
+import * as rc from "./visuals/rc";
 import * as tka from "./visuals/tka";
 import * as tkb from "./visuals/tkb";
 
-export const visualGroups = [g1, g2, g3, g4, tka, tkb, pg];
+export const visualGroups = [g1, g2, g3, g4, tka, tkb, pg, rc];
 export const visualPlotDefs: PlotDef[] = visualGroups.flatMap((g) => g.defs);

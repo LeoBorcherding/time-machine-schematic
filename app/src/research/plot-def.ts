@@ -9,6 +9,9 @@ export type LabGetter = <T = unknown>(name: string) => T;
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped classic-script objects
 export type Any = any;
 
+/** Evaluates an expression in one of his pages' global scope (see PlotDef.pages). */
+export type PageEval = <T = Any>(expr: string) => T;
+
 export interface PlotDef {
   id: string;
   title: string;
@@ -20,6 +23,11 @@ export interface PlotDef {
   params?: Param[];
   /** Heavy factories (crystal solves) are drawn once on demand instead of live. */
   heavy?: boolean;
+  /**
+   * His solve takes this many seconds on one thread (measured in node). Such plots are drawn on
+   * click like other heavy ones, and the test suite only builds them when TM_SLOW=1.
+   */
+  slowSeconds?: number;
   axes: PlotSpec["axes"];
   dims?: 2 | 3;
   note?: string;
@@ -30,6 +38,17 @@ export interface PlotDef {
   animate?: boolean;
   /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
   extraScripts?: string[];
+  /**
+   * His archive HTML pages (path from the repo root) whose own inline functions the factory calls.
+   * Each is run unmodified (a hidden iframe in the app, jsdom in tests) and read through
+   * `get<PageEval>("page:<path>")`, which evaluates an expression in that page's global scope.
+   */
+  pages?: string[];
+  /**
+   * His result files (JSON/CSV, path from the repo root) the factory reads: fetched before the
+   * build and handed over verbatim as text by `get<string>("data:<path>")`.
+   */
+  data?: string[];
 }
 
 export const lin = (a: number, b: number, n: number) =>

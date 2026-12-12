@@ -17,7 +17,7 @@ function ys(id: string, params?: Record<string, number>, series = 0) {
 }
 
 describe("plot factories call Austin's functions", () => {
-  for (const d of plotDefs)
+  for (const d of plotDefs.filter((d) => !d.slowSeconds || process.env.TM_SLOW))
     it(`${d.id} returns finite numbers`, { timeout: 60_000 }, () => {
       const spec = plots[d.id]?.();
       expect(spec?.provenance).toBe("computed-from-austins-model");
