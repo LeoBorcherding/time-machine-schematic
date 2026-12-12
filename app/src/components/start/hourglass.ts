@@ -1,7 +1,9 @@
 // A pixel-art hourglass, simulated and drawn in code at a low resolution (the canvas is scaled up
 // with image-rendering: pixelated). Sand is a falling-sand automaton inside the glass; when the top
 // bulb runs out the glass turns over and it starts again. Shading is ordered dithering between a
-// few steps of the app's own palette.
+// few steps of the app's own palette. It's a time machine's hourglass: the sand runs backwards,
+// rising from the bottom bulb through the neck and piling against the top (the automaton still
+// falls; the glass is symmetric, so it is drawn mirrored top to bottom).
 import { dither, ditherLevel } from "./dither";
 
 export const W = 96;
@@ -122,6 +124,8 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [
 
 /** Draws the glass into RGBA `out` (W×H×4). Pure: same state and palette, same pixels. */
 export function render(g: Hourglass, p: HourglassPalette, out: Uint8ClampedArray): Uint8ClampedArray {
+  // Mirrored read of the simulation, so grains travel upwards on screen.
+  const grain = (x: number, sy: number) => g.sand[(H - 1 - sy) * W + x];
   // Turning over: the glass is squashed toward its waist and back, like a coin seen edge-on.
   const turn = g.flip > 0 ? Math.abs(Math.cos((g.flip / FLIP_FRAMES) * Math.PI)) : 1;
   const squash = Math.max(0.08, turn);
@@ -159,7 +163,7 @@ export function render(g: Hourglass, p: HourglassPalette, out: Uint8ClampedArray
       }
       if (hw === 0) continue;
       if (dx < hw) {
-        if (g.sand[sy * W + x]) {
+        if (grain(x, sy)) {
           // Sand: lit from the upper left, darker toward the right wall.
           const light = 0.85 - ((x - (CX - hw)) / (hw * 2 + 1)) * 0.7 + (sy % 3 === 0 ? 0.08 : 0);
           put(i, sandSteps[ditherLevel(light, x, sy, 3)]!);
@@ -168,7 +172,7 @@ export function render(g: Hourglass, p: HourglassPalette, out: Uint8ClampedArray
           put(i, mix(p.bg, p.glass, 0.45));
         }
         // A highlight streak down the left of each bulb.
-        if (!g.sand[sy * W + x] && Math.abs(dx - hw * 0.72) < 0.8 && x < CX && dither(0.6, x, y))
+        if (!grain(x, sy) && Math.abs(dx - hw * 0.72) < 0.8 && x < CX && dither(0.6, x, y))
           put(i, mix(p.bg, p.glass, 0.9));
       } else if (dx < hw + 1.2) {
         put(i, p.glass);
