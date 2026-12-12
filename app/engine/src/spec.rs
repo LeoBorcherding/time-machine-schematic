@@ -415,7 +415,7 @@ impl PlotJson {
                 }
                 Kind::Mesh => {
                     (d.f0, d.f1, d.idx) = (s.positions.f32s(), s.normals.f32s(), s.indices.clone());
-                    for p in d.f0.chunks_exact(3) {
+                    for p in d.f0.as_chunks::<3>().0.iter() {
                         for c in 0..3 {
                             add(c, p[c] as f64, on);
                         }
@@ -531,7 +531,8 @@ mod tests {
         // Key order r, lag: teal then coral. The unsymboled series takes the next spare color.
         assert_eq!(s.meta.axis_color.x.as_deref(), Some("#1D9E75"));
         assert_eq!(s.meta.series[0].color, "#D85A30");
-        assert_eq!(s.meta.series[1].color, "#378ADD");
+        // Like the app: only series symbols take palette colors away from unsymboled series.
+        assert_eq!(s.meta.series[1].color, "#1D9E75");
         assert_eq!(s.meta.series[2].color, BAD);
     }
 

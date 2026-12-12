@@ -167,13 +167,19 @@ impl Canvas {
         for j in (ay.min(by) - pad).floor() as i64..=(ay.max(by) + pad).ceil() as i64 {
             for i in (ax.min(bx) - pad).floor() as i64..=(ax.max(bx) + pad).ceil() as i64 {
                 let (px, py) = (i as f64 + 0.5, j as f64 + 0.5);
-                let t = if len2 > 0.0 {
-                    (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0)
+                // Butt caps, as the canvas draws them: distance across, and how far past an end.
+                let len = len2.sqrt();
+                let (along, across) = if len > 0.0 {
+                    (
+                        ((px - ax) * dx + (py - ay) * dy) / len,
+                        ((px - ax) * dy - (py - ay) * dx).abs() / len,
+                    )
                 } else {
-                    0.0
+                    (0.0, ((px - ax).powi(2) + (py - ay).powi(2)).sqrt())
                 };
-                let d = ((px - ax - dx * t).powi(2) + (py - ay - dy * t).powi(2)).sqrt();
-                self.put(i, j, rgb, ((hw - d + 0.5).clamp(0.0, 1.0)) as f32 * alpha);
+                let past = (-along).max(along - len).max(0.0);
+                let cover = (hw - across + 0.5).clamp(0.0, 1.0) * (0.5 - past + 0.5).clamp(0.0, 1.0);
+                self.put(i, j, rgb, cover as f32 * alpha);
             }
         }
     }
@@ -181,7 +187,7 @@ impl Canvas {
     fn stroke_path(&mut self, pts: &[f64], width: f64, dash: Option<&[f64]>, rgb: [f32; 3], alpha: f32) {
         let mut prev: Option<[f64; 2]> = None;
         let mut travelled = 0.0;
-        for p in pts.chunks_exact(2) {
+        for p in pts.as_chunks::<2>().0.iter() {
             if !(p[0].is_finite() && p[1].is_finite()) {
                 prev = None;
                 travelled = 0.0;
@@ -229,6 +235,7 @@ impl Canvas {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn image(&mut self, x: f64, y: f64, w: f64, h: f64, iw: u32, ih: u32, rgba: &[u8]) {
         let s = self.scale;
         if iw == 0 || ih == 0 || rgba.len() < (iw * ih * 4) as usize {
@@ -406,7 +413,7 @@ impl Canvas {
                 Prim::Marks {
                     pts, r, fill, shape, ..
                 } => {
-                    for q in pts.chunks_exact(2) {
+                    for q in pts.as_chunks::<2>().0.iter() {
                         self.mark(q[0], q[1], *r, *shape == Some("diamond"), hex(fill));
                     }
                 }
@@ -457,7 +464,7 @@ mod tests {
     use super::*;
 
     fn ink(c: &Canvas) -> usize {
-        c.px.chunks_exact(4).filter(|p| p[0] < 128).count()
+        c.px.as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count()
     }
     fn text(s: &str, anchor: &'static str, rot: Option<f64>) -> Prim {
         Prim::Text {
@@ -482,14 +489,18 @@ mod tests {
         assert!(n > 40, "only {n} dark pixels");
         // Start-anchored: nothing left of x = 49.
         assert!(
-            c.px.chunks_exact(4)
+            c.px.as_chunks::<4>()
+                .0
+                .iter()
                 .enumerate()
                 .all(|(k, p)| p[0] > 128 || (k % 100) >= 49)
         );
         let mut e = Canvas::new(100, 100, 1.0, [1.0; 3]);
         e.draw(&[text("1234", "end", None)]);
         assert!(
-            e.px.chunks_exact(4)
+            e.px.as_chunks::<4>()
+                .0
+                .iter()
                 .enumerate()
                 .all(|(k, p)| p[0] > 128 || (k % 100) <= 51)
         );
@@ -500,7 +511,9 @@ mod tests {
         let mut c = Canvas::new(100, 100, 1.0, [1.0; 3]);
         c.draw(&[text("height", "middle", Some(-90.0))]);
         let dark: Vec<(usize, usize)> =
-            c.px.chunks_exact(4)
+            c.px.as_chunks::<4>()
+                .0
+                .iter()
                 .enumerate()
                 .filter(|(_, p)| p[0] < 128)
                 .map(|(k, _)| (k % 100, k / 100))

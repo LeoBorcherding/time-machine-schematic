@@ -413,6 +413,9 @@ pub fn grid_ticks_3d(m: &Meta, axis: usize) -> Vec<f64> {
         .collect()
 }
 
+/// A point along a box edge, by world coordinate along its axis.
+type EdgeFn = Box<dyn Fn(f64) -> [f64; 3]>;
+
 /// Tick labels and axis titles of the 3D box, placed along the edges nearest the camera.
 pub fn labels_3d(m: &Meta, nav: &Nav, w: f64, h: f64) -> Vec<Prim> {
     let vp = nav.view_proj(w / h.max(1.0));
@@ -438,7 +441,7 @@ pub fn labels_3d(m: &Meta, nav: &Nav, w: f64, h: f64) -> Vec<Prim> {
     }
     for ax in 0..3usize {
         // Point on this axis' labelled edge, and the outward direction in world space.
-        let (edge, outv): (Box<dyn Fn(f64) -> [f64; 3]>, [f64; 3]) = match ax {
+        let (edge, outv): (EdgeFn, [f64; 3]) = match ax {
             0 => (Box::new(move |t| [t, front[1] * hy, -hz]), [0.0, front[1], 0.0]),
             1 => (Box::new(move |t| [front[0] * hx, t, -hz]), [front[0], 0.0, 0.0]),
             _ => (

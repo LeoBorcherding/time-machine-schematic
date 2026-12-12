@@ -46,5 +46,15 @@ if (have.error) fail(`wasm-bindgen not found. Install the matching CLI:\n  ${ins
 if (want && !have.stdout.includes(want))
   fail(`wasm-bindgen CLI is ${have.stdout.trim()}, the crate needs ${want}:\n  ${install}`);
 
-run("wasm-bindgen", ["--target", "web", "--out-dir", out, "--out-name", "tm_plot_engine", wasm]);
+run("wasm-bindgen", [
+  "--target",
+  "web",
+  "--remove-name-section",
+  "--remove-producers-section",
+  "--out-dir",
+  out,
+  "--out-name",
+  "tm_plot_engine",
+  wasm,
+]);
 console.log(`plot engine: ${(statSync(built).size / 1e6).toFixed(2)} MB wasm -> src/plot/engine/pkg`);

@@ -548,6 +548,9 @@ pub fn pack_vectors(
     (shafts, heads)
 }
 
+/// An edge while welding: its endpoints, first face normal, face count, crease seen.
+type EdgeAcc = ([f64; 3], [f64; 3], [f64; 3], u32, bool);
+
 /// Triangles (expanded, one normal per corner) and the edges worth drawing: every edge in 2D,
 /// creases over 25° and open borders in 3D.
 pub fn pack_mesh(sp: &Space, positions: &[f32], indices: &[u32], smooth: bool) -> (Vec<MeshVert>, Vec<LineInst>) {
@@ -580,7 +583,7 @@ pub fn pack_mesh(sp: &Space, positions: &[f32], indices: &[u32], smooth: bool) -
     };
     let mut vnorm = vec![[0.0f64; 3]; if smooth { nv } else { 0 }];
     if smooth {
-        for t in idx.chunks_exact(3).filter(|t| tri_ok(t)) {
+        for t in idx.as_chunks::<3>().0.iter().filter(|t| tri_ok(&t[..])) {
             let n = face_n(t);
             for &i in t {
                 let v = &mut vnorm[i as usize];
@@ -597,8 +600,8 @@ pub fn pack_mesh(sp: &Space, positions: &[f32], indices: &[u32], smooth: bool) -
             (p[2] as f32).to_bits(),
         ]
     };
-    let mut edges: HashMap<([u32; 3], [u32; 3]), ([f64; 3], [f64; 3], [f64; 3], u32, bool)> = HashMap::new();
-    for t in idx.chunks_exact(3).filter(|t| tri_ok(t)) {
+    let mut edges: HashMap<([u32; 3], [u32; 3]), EdgeAcc> = HashMap::new();
+    for t in idx.as_chunks::<3>().0.iter().filter(|t| tri_ok(&t[..])) {
         let fnorm = norm(face_n(t));
         for (c, &i) in t.iter().enumerate() {
             let n = if smooth { norm(vnorm[i as usize]) } else { fnorm };

@@ -25,6 +25,8 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "process", "syn
 reqwest = { version = "0.13", default-features = false }
 getrandom = "0.4"
 log = "0.4"
+# The plot engine, for headless renders (plot_render).
+tm-plot-engine = { path = "../engine" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
