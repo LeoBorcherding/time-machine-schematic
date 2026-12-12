@@ -56,11 +56,6 @@ export function SectionView({ refs }: { refs: SectionRef }) {
     <article className="tm-src" data-section={`${refs.page}#${refs.id}`}>
       <div className="mb-1 flex items-center gap-2 text-[0.7rem] uppercase tracking-wider text-ink-muted">
         <span>{PAGE_LABEL[refs.page]}</span>
-        {section.tag && (
-          <span className={`tag normal-case ${/^exact/.test(section.tag) ? "exact" : "assumed"}`}>
-            {section.tag}
-          </span>
-        )}
         <a
           href={sectionHref(refs)}
           target="_blank"

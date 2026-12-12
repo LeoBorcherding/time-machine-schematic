@@ -23,14 +23,21 @@ function thin(n: number) {
 export interface Table {
   columns: string[];
   rows: number[][];
+  /** Per row, the values of its text columns joined ("case", "configuration · level"), if any. */
+  groups?: string[];
 }
 
 export function parseCsv(text: string): Table | null {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
   if (lines.length < 3) return null;
   const columns = (lines[0] ?? "").split(",").map((c) => c.trim());
-  const rows = lines.slice(1).map((l) => l.split(",").map(Number));
-  return { columns, rows };
+  const raw = lines.slice(1).map((l) => l.split(","));
+  const rows = raw.map((r) => r.map(Number));
+  const textCols = columns
+    .map((_, i) => i)
+    .filter((i) => raw.some((r) => r[i] !== undefined && r[i] !== "" && Number.isNaN(Number(r[i]))));
+  const groups = textCols.length ? raw.map((r) => textCols.map((i) => r[i]).join(" · ")) : undefined;
+  return { columns, rows, ...(groups ? { groups } : {}) };
 }
 
 function numericCols(t: Table) {
@@ -43,7 +50,20 @@ function isMonotone(v: number[]) {
   return up;
 }
 
+const MAX_GROUPS = 12;
+
 export function tableToPlots(id: string, title: string, t: Table): PlotSpec[] {
+  // Stacked cases (a text column such as "case") get one plot each, in file order.
+  if (t.groups) {
+    const keys = [...new Set(t.groups)];
+    if (keys.length > 1 && keys.length <= MAX_GROUPS)
+      return keys.flatMap((k) =>
+        tableToPlots(`${id}:${k}`, `${title} · ${k}`, {
+          columns: t.columns,
+          rows: t.rows.filter((_, i) => t.groups?.[i] === k),
+        }),
+      );
+  }
   const cols = numericCols(t);
   if (cols.length < 2 || t.rows.length < 3) return [];
   const xCol =

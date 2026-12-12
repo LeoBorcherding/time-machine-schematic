@@ -22,8 +22,10 @@ describe("archive data plots", () => {
       if (s?.kind !== "line") throw new Error("expected line");
       // first and last drawn points are his first and last rows, exactly
       const yi = t.columns.indexOf(s.label);
-      expect(s.y[0]).toBe(t.rows[0]?.[yi]);
-      expect(s.y[s.y.length - 1]).toBe(t.rows[t.rows.length - 1]?.[yi]);
+      const first = t.groups?.[0];
+      const rows = t.groups && new Set(t.groups).size > 1 ? t.rows.filter((_, i) => t.groups?.[i] === first) : t.rows;
+      expect(s.y[0]).toBe(rows[0]?.[yi]);
+      expect(s.y[s.y.length - 1]).toBe(rows[rows.length - 1]?.[yi]);
     }
     expect(plotted).toBeGreaterThan(5);
   });

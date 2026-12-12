@@ -33,12 +33,6 @@ export function ResearchPlot({ def, height = 380 }: { def: PlotDef; height?: num
 
   return (
     <Card className="overflow-hidden p-0" data-plot={def.id}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-3">
-        <h3 className="text-sm font-semibold">{def.title}</h3>
-        <span className="text-[0.7rem] uppercase tracking-wider text-ink-muted">
-          computed from Austin's model
-        </span>
-      </div>
       <div className="px-2 py-2">
         {error || failed ? (
           <p className="px-2 text-sm text-bad">{error ?? failed}</p>
@@ -46,7 +40,8 @@ export function ResearchPlot({ def, height = 380 }: { def: PlotDef; height?: num
           <PlotView spec={spec} colors={symbolColors} height={height} outliner={spec.series.length > 1} />
         ) : !go ? (
           <div className="flex h-40 flex-col items-center justify-center gap-2 text-sm text-ink-muted">
-            <p>This one runs his full multiple-scattering solve (a few seconds).</p>
+            <p className="font-semibold text-ink">{def.title}</p>
+            <p>This one runs his full solver several times (a few seconds).</p>
             <Button variant="secondary" onClick={() => setGo(true)}>
               Compute
             </Button>
