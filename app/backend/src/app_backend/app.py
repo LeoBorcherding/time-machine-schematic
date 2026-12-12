@@ -8,6 +8,9 @@ from fastapi.responses import StreamingResponse
 from . import __version__
 from .auth import require_token
 from .jobs import Job, JobManager, JobRequest
+from .latex.api import latex_router
+from .latex.compile import CompileJobs
+from .latex.library import PaperLibrary
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
@@ -16,12 +19,14 @@ from .system import SystemInfo, system_info
 def create_app(settings: Settings) -> FastAPI:
     jobs = JobManager()
     prototypes = PrototypeRunner()
+    latex_jobs = CompileJobs()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await jobs.shutdown()
         await prototypes.shutdown()
+        await latex_jobs.shutdown()
 
     app = FastAPI(title="app-backend", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -102,5 +107,6 @@ def create_app(settings: Settings) -> FastAPI:
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    api.include_router(latex_router(PaperLibrary(), latex_jobs))
     app.include_router(api)
     return app
