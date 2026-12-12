@@ -1,6 +1,6 @@
 // The bridge between a PlotModel and the Rust engine: resolved metadata goes over as JSON, series
 // data as typed arrays, and only what changed since the last frame is sent again.
-import type { Series } from "../contract";
+import { DEFAULT_LOOK, type Look, type PlotSpec, type Series } from "../contract";
 import type { Prim } from "../draw";
 import type { Theme } from "../layout2d";
 import type { PlotModel } from "../model";
@@ -68,8 +68,18 @@ function seriesMeta(s: Series, color: string) {
   }
 }
 
+/** The look to draw with: the user's settings, else the plot's own over the defaults. */
+export function resolveLook(spec: { look?: PlotSpec["look"] }, user?: Look): Look {
+  if (user) return user;
+  return {
+    light: { ...DEFAULT_LOOK.light, ...spec.look?.light },
+    material: { ...DEFAULT_LOOK.material, ...spec.look?.material },
+  };
+}
+
 export class PlotEngine {
   private lastMeta = "";
+  private lastLook = "";
   private sent: { shape: string; bufs: (ArrayLike<number> | undefined)[] }[] = [];
 
   private constructor(
@@ -154,6 +164,15 @@ export class PlotEngine {
   }
   setNav(n: Nav) {
     this.wasm.set_nav(navToArray(n));
+  }
+  /** Lighting and material: uniforms only, nothing is re-uploaded. */
+  setLook(l: Look) {
+    const { light: a, material: m } = l;
+    const v = [a.intensity, a.softness, a.ambient, a.azimuth, a.elevation, m.shine, m.metal, m.glow, m.glass];
+    const key = v.join();
+    if (key === this.lastLook) return;
+    this.lastLook = key;
+    this.wasm.set_look(new Float64Array(v));
   }
   snap(v: ViewName, now: number) {
     this.wasm.snap(v, now);

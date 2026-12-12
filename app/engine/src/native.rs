@@ -83,7 +83,7 @@ pub struct Image {
 /// Loads a scene into a fresh core on this thread's device.
 pub fn load(s: Scene) -> Result<Core, String> {
     let mut core = Core::new(gpu()?);
-    let (wire, contours) = (s.wireframe, s.contours);
+    let (wire, contours, look) = (s.wireframe, s.contours, s.look);
     core.set_meta(s.meta);
     for (i, d) in s.data.into_iter().enumerate() {
         core.set_xyz(i, d.x, d.y, d.z);
@@ -99,7 +99,7 @@ pub fn load(s: Scene) -> Result<Core, String> {
     if let Some(w) = s.window {
         core.set_window(w, true);
     }
-    (core.wire, core.contours) = (wire, contours);
+    (core.wire, core.contours, core.look) = (wire, contours, look);
     Ok(core)
 }
 

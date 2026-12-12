@@ -18,6 +18,62 @@ pub const LOD_POINTS: u64 = 160_000;
 /// Marks a non-finite grid value on the GPU, where NaN tests are not dependable.
 pub const BAD_SENTINEL: f32 = -3.0e38;
 
+/// Lighting and material for lit 3D marks (surfaces, meshes, sphere points, arrow heads).
+/// View state only; mirrors `Look` and `DEFAULT_LOOK` in contract.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Light {
+    pub intensity: f64,
+    pub softness: f64,
+    pub ambient: f64,
+    pub azimuth: f64,
+    pub elevation: f64,
+}
+impl Default for Light {
+    fn default() -> Self {
+        Light {
+            intensity: 1.0,
+            softness: 0.7,
+            ambient: 0.45,
+            azimuth: 35.0,
+            elevation: 50.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Material {
+    pub shine: f64,
+    pub metal: f64,
+    pub glow: f64,
+    pub glass: f64,
+}
+impl Default for Material {
+    fn default() -> Self {
+        Material {
+            shine: 0.35,
+            metal: 0.0,
+            glow: 0.0,
+            glass: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub light: Light,
+    pub material: Material,
+}
+
+impl Look {
+    /// True when lit marks draw as glass: after the opaque scene, without depth writes.
+    pub fn is_glass(&self) -> bool {
+        self.material.glass > 0.001
+    }
+}
+
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Theme {

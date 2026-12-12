@@ -12,7 +12,7 @@ import { plotDefById } from "@/research/plots";
 import { colorsFor } from "@/symbols/colors";
 import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
-import type { PlotSpec } from "./contract";
+import type { Look, PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
@@ -73,6 +73,7 @@ export function PlotView({
   handle,
   onNav: onNavProp,
   onWindow,
+  look,
   headerExtra,
 }: {
   spec: PlotSpec;
@@ -104,6 +105,8 @@ export function PlotView({
   handle?: React.Ref<PlotViewHandle>;
   onNav?: (n: Nav) => void;
   onWindow?: (w: Window2D) => void;
+  /** Lighting and material for 3D (the workspace's sliders); defaults to the plot's own look. */
+  look?: Look;
   /** Extra header buttons, before the export menu. */
   headerExtra?: React.ReactNode;
 }) {
@@ -230,6 +233,7 @@ export function PlotView({
       nav: navRef.current ?? undefined,
       window: windowRef.current ?? undefined,
       forceWebGL,
+      look,
     });
   };
   const doExport = async (format: "png" | "svg" | "pdf") => {
@@ -433,6 +437,7 @@ export function PlotView({
               onNav={onNav}
               onBackend={setBackend}
               forceWebGL={forceWebGL}
+              look={look}
             />
           ) : (
             <View2D

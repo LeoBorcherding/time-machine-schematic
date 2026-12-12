@@ -10,6 +10,12 @@ struct Globals {
   viewport: vec4<f32>,
   // x = colormap rows in the LUT, y = wireframe, z = contour count, w = 1 when drawing ids.
   misc: vec4<f32>,
+  // Look: key intensity, softness (wrap), ambient, 0.
+  light: vec4<f32>,
+  // Toward the key light, world space.
+  key: vec4<f32>,
+  // Look: shine, metal, glow, glass.
+  mat: vec4<f32>,
 };
 
 struct Draw {
@@ -60,20 +66,90 @@ fn view_dir(pos: vec3<f32>) -> vec3<f32> {
   return normalize(G.eye.xyz - pos);
 }
 
-// Two-sided studio lighting: a sky/ground hemisphere, a key from the front left, a rim.
-fn shade(n_in: vec3<f32>, base: vec3<f32>, pos: vec3<f32>, rough: f32) -> vec3<f32> {
+fn hash3(p: vec3<f32>) -> f32 {
+  let q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+  let r = q + dot(q, q.yzx + 33.33);
+  return fract((r.x + r.y) * r.z);
+}
+
+fn noise3(p: vec3<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  let n000 = hash3(i);
+  let n100 = hash3(i + vec3<f32>(1.0, 0.0, 0.0));
+  let n010 = hash3(i + vec3<f32>(0.0, 1.0, 0.0));
+  let n110 = hash3(i + vec3<f32>(1.0, 1.0, 0.0));
+  let n001 = hash3(i + vec3<f32>(0.0, 0.0, 1.0));
+  let n101 = hash3(i + vec3<f32>(1.0, 0.0, 1.0));
+  let n011 = hash3(i + vec3<f32>(0.0, 1.0, 1.0));
+  let n111 = hash3(i + vec3<f32>(1.0, 1.0, 1.0));
+  return mix(
+    mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+    mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+    u.z,
+  );
+}
+
+const SKY: vec3<f32> = vec3<f32>(0.92, 0.95, 1.0);
+const GROUND: vec3<f32> = vec3<f32>(0.30, 0.28, 0.27);
+
+// The look: soft wrapped key, hemisphere fill, GGX specular, metal, glow and glass.
+// `base` is linear; `grain` scales the grit micro-normal (0 for impostors). Returns linear rgb
+// and an alpha multiplier (below 1 only for glass).
+fn look(n_in: vec3<f32>, base: vec3<f32>, pos: vec3<f32>, grain: f32) -> vec4<f32> {
+  let shine = G.mat.x;
+  let metal = G.mat.y;
+  let glow = G.mat.z;
+  let glass = G.mat.w;
   let v = view_dir(pos);
   var n = normalize(n_in);
   if (dot(n, v) < 0.0) {
     n = -n;
   }
-  let key = normalize(vec3<f32>(2.5, -3.0, 4.0));
-  let rim = normalize(vec3<f32>(-3.0, 2.5, 1.5));
-  let hemi = mix(vec3<f32>(0.20, 0.20, 0.23), vec3<f32>(0.62), n.z * 0.5 + 0.5);
-  let diffuse = hemi + vec3<f32>(0.62) * max(dot(n, key), 0.0) + vec3<f32>(0.2) * max(dot(n, rim), 0.0);
-  let h = normalize(key + v);
-  let spec = pow(max(dot(n, h), 0.0), mix(64.0, 12.0, rough)) * mix(0.25, 0.05, rough);
-  return base * diffuse + vec3<f32>(spec);
+  // Grit: a fine procedural bump that fades out where it would alias.
+  let grit = smoothstep(0.3, 0.0, shine) * grain;
+  if (grit > 0.01) {
+    let q = pos * 90.0;
+    let fade = clamp(1.6 - length(fwidth(q)), 0.0, 1.0);
+    let g = vec3<f32>(noise3(q), noise3(q + 17.3), noise3(q + 41.7)) - 0.5;
+    n = normalize(n + g * (grit * 0.5 * fade));
+  }
+  let l = G.key.xyz;
+  let w = G.light.y;
+  let ndl_raw = dot(n, l);
+  let wrap = max((ndl_raw + w) / (1.0 + w), 0.0);
+  let key = G.light.x * wrap * (1.0 - 0.3 * w);
+  let fill = mix(GROUND, SKY, n.z * 0.5 + 0.5) * G.light.z;
+  // GGX with Schlick Fresnel and Smith visibility.
+  let rough = mix(0.85, 0.05, shine);
+  let a = rough * rough;
+  let a2 = a * a;
+  let h = normalize(l + v);
+  let ndl = max(ndl_raw, 0.0);
+  let ndv = max(dot(n, v), 1.0e-3);
+  let ndh = max(dot(n, h), 0.0);
+  let vdh = max(dot(v, h), 0.0);
+  let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  let ggx = a2 / (3.14159265 * dd * dd);
+  let k = a * 0.5;
+  let vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
+  let f0 = mix(vec3<f32>(0.04), base, metal);
+  let fres = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdh, 5.0);
+  let spec = fres * (ggx * vis * ndl * G.light.x);
+  // A cheap environment: the same hemisphere seen in the mirror direction, blurrier when rough.
+  let r = reflect(-v, n);
+  let env = mix(GROUND, SKY, smoothstep(-0.4, 0.6, r.z)) * mix(0.35, 1.0, shine);
+  let f_env = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndv, 5.0) * shine;
+  var col = base * (1.0 - metal) * (fill + vec3<f32>(key)) + spec + env * f_env * (0.25 + 0.75 * metal) * G.light.z * 2.0;
+  // Glow: self-lit in the series color, with the shading flattened toward it.
+  col = mix(col, base, glow * 0.4) + base * glow * 1.2;
+  // Glass: see-through body, bright Fresnel rim, sharp highlight.
+  let rim = pow(1.0 - ndv, 3.0);
+  col += SKY * (rim * glass * 0.6);
+  let lum = dot(spec, vec3<f32>(0.333));
+  let alpha = clamp(mix(1.0, 0.1 + rim * 0.85, glass) + lum * glass, 0.0, 1.0);
+  return vec4<f32>(col, alpha);
 }
 
 // Data value to world along one axis; a = (extent lo, 1 / extent span, log flag, box half size).

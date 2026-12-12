@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::camera::{Nav, Window2D};
 use crate::math::Scale;
-use crate::scene::{Extent, Kind, Meta, PerAxis, SeriesData, SeriesMeta, Theme};
+use crate::scene::{Extent, Kind, Look, Meta, PerAxis, SeriesData, SeriesMeta, Theme};
 
 pub const PALETTE: [&str; 8] = [
     "#1D9E75", "#D85A30", "#378ADD", "#D4537E", "#BA7517", "#639922", "#7F77DD", "#A945C2",
@@ -118,6 +118,8 @@ pub struct RenderJson {
     pub legend: Option<bool>,
     pub wireframe: bool,
     pub contours: u32,
+    /// The user's look; overrides the plot's own `look`.
+    pub look: Option<Look>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct WindowJson {
@@ -136,6 +138,8 @@ pub struct PlotJson {
     pub params: Vec<ParamJson>,
     pub symbols: Vec<SymbolJson>,
     pub formulas: Vec<FormulaJson>,
+    /// The plot's default look (any field may be left out).
+    pub look: Option<Look>,
     pub render: RenderJson,
 }
 
@@ -147,6 +151,7 @@ pub struct Scene {
     pub window: Option<Window2D>,
     pub wireframe: bool,
     pub contours: u32,
+    pub look: Look,
 }
 
 /// Ids of the `\sym{id}{tex}` occurrences in a formula, nested ones included.
@@ -481,6 +486,7 @@ impl PlotJson {
             window: r.window.as_ref().map(|w| Window2D { x: w.x, y: w.y }),
             wireframe: r.wireframe,
             contours: r.contours,
+            look: r.look.or(self.look).unwrap_or_default(),
         }
     }
 }
@@ -499,6 +505,19 @@ mod tests {
       ],
       "symbols": [{ "id": "r" }, { "id": "lag" }]
     }"##;
+
+    #[test]
+    fn the_user_look_beats_the_plot_look_and_gaps_take_defaults() {
+        let plot = r#"{"dims": 3, "series": [], "look": {"material": {"metal": 1}}}"#;
+        let s = PlotJson::parse(plot).unwrap().into_scene();
+        assert_eq!(s.look.material.metal, 1.0);
+        assert_eq!(s.look.material.shine, 0.35);
+        assert_eq!(s.look.light.elevation, 50.0);
+        let user = r#"{"dims": 3, "series": [], "look": {"material": {"metal": 1}},
+                       "render": {"look": {"material": {"glass": 0.75}}}}"#;
+        let s = PlotJson::parse(user).unwrap().into_scene();
+        assert_eq!((s.look.material.metal, s.look.material.glass), (0.0, 0.75));
+    }
 
     #[test]
     fn parses_typed_arrays_with_nan_gaps() {

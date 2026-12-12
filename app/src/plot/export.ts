@@ -1,8 +1,8 @@
 import { inDesktop, invoke } from "@/lib/platform";
-import type { PlotSpec } from "./contract";
+import type { Look, PlotSpec } from "./contract";
 import { type Scales, serializePlot, toPlotJSON } from "./data";
 import { drawCanvas, type Prim, toSVG } from "./draw";
-import { defaultNav, type Nav, navToArray, PlotEngine, unitBoxRadius } from "./engine";
+import { defaultNav, type Nav, navToArray, PlotEngine, resolveLook, unitBoxRadius } from "./engine";
 import { LIGHT, layout2D, type Theme } from "./layout2d";
 import { type PlotModel, plotModel } from "./model";
 import { toPDF } from "./pdf";
@@ -26,6 +26,8 @@ export interface ExportOptions {
   /** Pixel ratio for PNG and for the 3D raster (default 2). */
   scale?: number;
   forceWebGL?: boolean;
+  /** 3D lighting and material; defaults to the plot's own look. */
+  look?: Look;
 }
 
 const MIME = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" } as const;
@@ -66,8 +68,10 @@ async function engineFigure(
   return withEngine(!!o.forceWebGL, async (eng) => {
     eng.setModel(m, { hidden, hovered: null, theme, title: showTitle && !d3, legend: true });
     eng.resize(w, h, s);
-    if (d3) eng.setNav(o.nav ?? defaultNav(unitBoxRadius, w / h));
-    else {
+    if (d3) {
+      eng.setNav(o.nav ?? defaultNav(unitBoxRadius, w / h));
+      eng.setLook(resolveLook(m.spec, o.look));
+    } else {
       const win = o.window ?? homeWindow(m);
       eng.wasm.set_window(win.x[0], win.x[1], win.y[0], win.y[1], !!o.window);
     }
@@ -169,6 +173,7 @@ export function engineJSON(
       nav: o.nav ? Array.from(navToArray(o.nav)) : undefined,
       window: o.window,
       title: o.title !== false,
+      look: spec.dims === 3 ? resolveLook(spec, o.look) : undefined,
     },
   } as typeof json);
 }

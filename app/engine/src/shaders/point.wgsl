@@ -51,16 +51,19 @@ fn fs(v: V) -> @location(0) vec4<f32> {
     discard;
   }
   var rgb = D.color.rgb;
+  var alpha = a;
   if (D.p0.w > 0.5) {
     let q = v.corner / v.radius;
     let h = sqrt(max(1.0 - dot(q, q), 0.0));
     let n = G.cam_right.xyz * q.x + G.cam_up.xyz * q.y + G.cam_back.xyz * h;
-    rgb = to_srgb(shade(n, to_linear(rgb), v.world, 0.35));
+    let lit = look(n, to_linear(rgb), v.world, 0.0);
+    rgb = to_srgb(lit.rgb);
+    alpha = a * lit.a;
   }
   if (D.p1.w > 0.0) {
     rgb = mix(rgb, D.p1.rgb, clamp(d + D.p1.w * G.viewport.z + 0.5, 0.0, 1.0));
   }
-  return vec4<f32>(rgb, a);
+  return vec4<f32>(rgb, alpha);
 }
 
 @fragment

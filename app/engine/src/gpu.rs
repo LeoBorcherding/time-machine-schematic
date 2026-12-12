@@ -23,6 +23,12 @@ pub struct Globals {
     pub eye: [f32; 4],
     pub viewport: [f32; 4],
     pub misc: [f32; 4],
+    /// Look: key intensity, softness (wrap), ambient, 0.
+    pub light: [f32; 4],
+    /// Key light direction toward the light, world space.
+    pub key: [f32; 4],
+    /// Look: shine, metal, glow, glass.
+    pub mat: [f32; 4],
 }
 
 #[repr(C)]
@@ -45,9 +51,14 @@ const PIPES: [Pipe; 5] = [Pipe::Surface, Pipe::Heatmap, Pipe::Line, Pipe::Point,
 
 pub struct Pipelines {
     map: HashMap<Pipe, wgpu::RenderPipeline>,
+    /// Lit pipelines with depth writes off, for glass drawn after the opaque scene.
+    glass: HashMap<Pipe, wgpu::RenderPipeline>,
 }
 impl Pipelines {
-    pub fn get(&self, p: Pipe) -> &wgpu::RenderPipeline {
+    pub fn get(&self, p: Pipe, glass: bool) -> &wgpu::RenderPipeline {
+        if glass && let Some(g) = self.glass.get(&p) {
+            return g;
+        }
         &self.map[&p]
     }
 }
@@ -246,14 +257,29 @@ impl Gpu {
         }
         let map = PIPES
             .iter()
-            .map(|p| (*p, self.pipeline(*p, format, samples, id)))
+            .map(|p| (*p, self.pipeline(*p, format, samples, id, true)))
             .collect();
-        let p = Rc::new(Pipelines { map });
+        let glass = if id {
+            HashMap::new()
+        } else {
+            [Pipe::Surface, Pipe::Point, Pipe::Mesh]
+                .iter()
+                .map(|p| (*p, self.pipeline(*p, format, samples, id, false)))
+                .collect()
+        };
+        let p = Rc::new(Pipelines { map, glass });
         self.cache.borrow_mut().insert((format, samples, id), p.clone());
         p
     }
 
-    fn pipeline(&self, p: Pipe, format: wgpu::TextureFormat, samples: u32, id: bool) -> wgpu::RenderPipeline {
+    fn pipeline(
+        &self,
+        p: Pipe,
+        format: wgpu::TextureFormat,
+        samples: u32,
+        id: bool,
+        depth_write: bool,
+    ) -> wgpu::RenderPipeline {
         const LINE: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32];
         const POINT: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32];
         const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
@@ -309,7 +335,7 @@ impl Gpu {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
+                depth_write_enabled: Some(depth_write),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -483,11 +509,11 @@ impl Batch {
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipes: &Pipelines) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipes: &Pipelines, glass: bool) {
         if self.count == 0 {
             return;
         }
-        pass.set_pipeline(pipes.get(self.pipe));
+        pass.set_pipeline(pipes.get(self.pipe, glass));
         pass.set_bind_group(1, &self.bind, &[]);
         match self.pipe {
             Pipe::Surface => {
@@ -644,8 +670,8 @@ mod tests {
 
     #[test]
     fn uniform_blocks_match_the_wgsl_structs() {
-        // Globals: mat4 + 6 vec4. Draw: 8 vec4 + vec4<u32>.
-        assert_eq!(std::mem::size_of::<Globals>(), 64 + 6 * 16);
+        // Globals: mat4 + 9 vec4. Draw: 8 vec4 + vec4<u32>.
+        assert_eq!(std::mem::size_of::<Globals>(), 64 + 9 * 16);
         assert_eq!(std::mem::size_of::<DrawUniform>(), 9 * 16);
     }
 

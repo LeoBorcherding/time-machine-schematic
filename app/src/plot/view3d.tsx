@@ -1,6 +1,15 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Look } from "./contract";
 import { drawCanvas } from "./draw";
-import { type Backend, type Nav, type Pick, type PlotEngine, sameNav, type ViewName } from "./engine";
+import {
+  type Backend,
+  type Nav,
+  type Pick,
+  type PlotEngine,
+  resolveLook,
+  sameNav,
+  type ViewName,
+} from "./engine";
 import { Gizmo } from "./gizmo";
 import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
@@ -28,6 +37,7 @@ export function View3D({
   onNav,
   onBackend,
   forceWebGL,
+  look,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -38,6 +48,8 @@ export function View3D({
   onNav?: (n: Nav) => void;
   onBackend?: (b: Backend | "failed") => void;
   forceWebGL?: boolean;
+  /** Lighting and material; defaults to the plot's own look. Changing it only updates uniforms. */
+  look?: Look;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -113,6 +125,11 @@ export function View3D({
       e.wasm.set_contours(contours ? 12 : 0);
     });
   }, [wire, contours, view.ready]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-applies the look to a new engine
+  useEffect(() => {
+    act((e) => e.setLook(resolveLook(model.spec, look)));
+  }, [look, model.spec, view.ready]);
 
   // Pointer navigation: drag orbits, shift-drag pans, ctrl-drag zooms, wheel zooms to the cursor.
   const drag = useRef<{ x: number; y: number; mode: "orbit" | "pan" | "zoom"; id: number } | null>(null);

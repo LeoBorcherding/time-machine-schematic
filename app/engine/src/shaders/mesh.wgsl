@@ -1,6 +1,6 @@
 // Triangles with a normal per corner: meshes, arrow heads, hline planes.
 //
-// p0 = lit, roughness, emissive, 0
+// p0 = lit, 0, hover emissive, 0
 
 struct V {
   @builtin(position) clip: vec4<f32>,
@@ -20,11 +20,14 @@ fn vs(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> V {
 @fragment
 fn fs(v: V) -> @location(0) vec4<f32> {
   var rgb = D.color.rgb;
+  var alpha = D.color.a;
   if (D.p0.x > 0.5) {
     let lin = to_linear(rgb);
-    rgb = to_srgb(shade(v.normal, lin, v.world, D.p0.y) + lin * D.p0.z);
+    let lit = look(v.normal, lin, v.world, 1.0);
+    rgb = to_srgb(lit.rgb + lin * D.p0.z);
+    alpha *= lit.a;
   }
-  return vec4<f32>(rgb, D.color.a);
+  return vec4<f32>(rgb, alpha);
 }
 
 @fragment

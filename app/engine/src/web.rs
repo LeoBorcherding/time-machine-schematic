@@ -352,6 +352,28 @@ impl Engine {
     pub fn set_contours(&self, levels: u32) {
         self.inner.borrow_mut().core.contours = levels;
     }
+    /// The look as [intensity, softness, ambient, azimuth, elevation, shine, metal, glow, glass].
+    /// Only uniforms change; no geometry is re-sent.
+    pub fn set_look(&self, v: &[f64]) {
+        let g = |i: usize, d: f64| v.get(i).copied().filter(|x| x.is_finite()).unwrap_or(d);
+        let d = crate::scene::Look::default();
+        let look = crate::scene::Look {
+            light: crate::scene::Light {
+                intensity: g(0, d.light.intensity),
+                softness: g(1, d.light.softness),
+                ambient: g(2, d.light.ambient),
+                azimuth: g(3, d.light.azimuth),
+                elevation: g(4, d.light.elevation),
+            },
+            material: crate::scene::Material {
+                shine: g(5, d.material.shine),
+                metal: g(6, d.material.metal),
+                glow: g(7, d.material.glow),
+                glass: g(8, d.material.glass),
+            },
+        };
+        self.inner.borrow_mut().core.look = look;
+    }
 
     /// What is under a CSS-pixel position: resolves to Int32Array [series, element] or null.
     pub fn pick(&self, x: f64, y: f64) -> js_sys::Promise {

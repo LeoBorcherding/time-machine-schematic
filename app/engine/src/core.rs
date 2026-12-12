@@ -70,6 +70,7 @@ pub struct Core {
     coarse: bool,
     pub wire: bool,
     pub contours: u32,
+    pub look: scene::Look,
     layout: Option<Layout2D>,
     px: Option<PxScale>,
     packed_view: Option<[f64; 4]>,
@@ -238,6 +239,7 @@ impl Core {
             coarse: false,
             wire: false,
             contours: 0,
+            look: scene::Look::default(),
             layout: None,
             px: None,
             packed_view: None,
@@ -883,6 +885,11 @@ impl Core {
             )
         };
         let f = |d: glam::DVec3, w: f32| [d.x as f32, d.y as f32, d.z as f32, w];
+        let lk = &self.look;
+        let (az, el) = (lk.light.azimuth.to_radians(), lk.light.elevation.to_radians());
+        // A studio key that follows the camera: azimuth from the view axis toward the right.
+        let key = (back * (el.cos() * az.cos()) + right * (el.cos() * az.sin()) + up * el.sin()).normalize();
+        let c = |x: f64| x.clamp(0.0, 1.0) as f32;
         let mut g = Globals {
             view_proj: vp.to_cols_array_2d(),
             cam_right: f(right, 0.0),
@@ -895,6 +902,19 @@ impl Core {
                 self.wire as u8 as f32,
                 self.contours as f32,
                 0.0,
+            ],
+            light: [
+                lk.light.intensity.clamp(0.0, 4.0) as f32,
+                c(lk.light.softness),
+                lk.light.ambient.clamp(0.0, 2.0) as f32,
+                0.0,
+            ],
+            key: f(key, 0.0),
+            mat: [
+                c(lk.material.shine),
+                c(lk.material.metal),
+                lk.material.glow.clamp(0.0, 2.0) as f32,
+                c(lk.material.glass),
             ],
         };
         self.gpu
@@ -916,17 +936,24 @@ impl Core {
     }
 
     /// Batches in draw order; `frame` adds the grid and box.
-    fn draw_list(&self, frame: bool) -> Vec<&Batch> {
-        let mut out: Vec<&Batch> = Vec::new();
+    /// True for marks the look shades: surfaces, solid meshes and arrow heads, 3D sphere points.
+    fn lit(&self, role: Option<Role>) -> bool {
+        self.meta.dims == 3 && matches!(role, None | Some(Role::Solid) | Some(Role::Points { .. }))
+    }
+
+    /// Draw order, with whether each batch draws as glass.
+    fn draw_list(&self, frame: bool) -> Vec<(&Batch, bool)> {
+        let glass = frame && self.meta.dims == 3 && self.look.is_glass();
+        let mut out: Vec<(&Batch, bool)> = Vec::new();
         if frame {
-            out.extend(self.frame.iter().map(|(_, b)| b));
+            out.extend(self.frame.iter().map(|(_, b)| (b, false)));
         }
         let visible: Vec<usize> = (0..self.entries.len()).filter(|&i| !self.meta.is_hidden(i)).collect();
         if self.meta.dims == 2 {
             out.extend(
                 visible
                     .iter()
-                    .filter_map(|&i| self.entries[i].grid.as_ref().map(|g| &g.batch)),
+                    .filter_map(|&i| self.entries[i].grid.as_ref().map(|g| (&g.batch, false))),
             );
             for &i in &visible {
                 let mut b: Vec<&(Role, Batch)> = self.entries[i].batches.iter().collect();
@@ -938,26 +965,59 @@ impl Core {
                         layer(*r) + 1
                     }
                 });
-                out.extend(b.into_iter().map(|(_, b)| b));
+                out.extend(b.into_iter().map(|(_, b)| (b, false)));
             }
             return out;
         }
+        // Glass: everything opaque first, then the lit marks far to near, depth writes off.
+        let skip = |r: Option<Role>| glass && self.lit(r);
         // 3D: solid things first, see-through ones after, so blending has something behind it.
         for dim in [false, true] {
             let group: Vec<usize> = visible.iter().copied().filter(|&i| self.dimmed(i) == dim).collect();
-            out.extend(
-                group
-                    .iter()
-                    .filter_map(|&i| self.entries[i].grid.as_ref().map(|g| &g.batch)),
-            );
+            for &i in &group {
+                if let Some(g) = &self.entries[i].grid
+                    && !skip(None)
+                {
+                    out.push((&g.batch, false));
+                }
+            }
             for l in 0..3u8 {
                 for &i in &group {
                     out.extend(
                         self.entries[i]
                             .batches
                             .iter()
-                            .filter(|(r, _)| layer(*r) == l)
-                            .map(|(_, b)| b),
+                            .filter(|(r, _)| layer(*r) == l && !skip(Some(*r)))
+                            .map(|(_, b)| (b, false)),
+                    );
+                }
+            }
+        }
+        if glass {
+            let eye = self.nav.eye();
+            let mut order: Vec<(f64, usize)> = visible
+                .iter()
+                .map(|&i| {
+                    let c = self.entries[i]
+                        .bounds
+                        .or_else(|| self.grid_bounds(i))
+                        .map(|(c, _)| glam::DVec3::from(c))
+                        .unwrap_or(glam::DVec3::ZERO);
+                    (-(c - eye).length_squared(), i)
+                })
+                .collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, i) in order {
+                let e = &self.entries[i];
+                if let Some(g) = &e.grid {
+                    out.push((&g.batch, true));
+                }
+                for l in 0..3u8 {
+                    out.extend(
+                        e.batches
+                            .iter()
+                            .filter(|(r, _)| layer(*r) == l && self.lit(Some(*r)))
+                            .map(|(_, b)| (b, true)),
                     );
                 }
             }
@@ -968,7 +1028,7 @@ impl Core {
                     .batches
                     .iter()
                     .filter(|(r, _)| layer(*r) == 3)
-                    .map(|(_, b)| b),
+                    .map(|(_, b)| (b, false)),
             );
         }
         out
@@ -1020,8 +1080,8 @@ impl Core {
         pass.set_viewport(v[0], v[1], v[2], v[3], 0.0, 1.0);
         pass.set_scissor_rect(v[0] as u32, v[1] as u32, v[2] as u32, v[3] as u32);
         pass.set_bind_group(0, if id { &self.globals_id.bind } else { &self.globals.bind }, &[]);
-        for b in self.draw_list(!id) {
-            b.draw(&mut pass, pipes);
+        for (b, glass) in self.draw_list(!id) {
+            b.draw(&mut pass, pipes, glass);
         }
     }
 

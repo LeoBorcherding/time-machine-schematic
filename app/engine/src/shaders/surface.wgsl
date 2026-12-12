@@ -81,7 +81,8 @@ fn fs(v: V) -> @location(0) vec4<f32> {
   let span = max(D.p5.y - D.p5.x, 1.0e-30);
   let t = (v.data.x - D.p5.x) / span;
   var base = to_linear(colormap(t, D.p4.w));
-  var lit = shade(v.normal, base, v.world, 0.55);
+  let shaded = look(v.normal, base, v.world, 1.0);
+  var lit = shaded.rgb;
   if (G.misc.y > 0.5) {
     let every = max(1.0, ceil(max(D.p4.x, D.p4.y) / 48.0));
     let m = max(line_mask(v.data.z, every, 1.0), line_mask(v.data.w, every, 1.0));
@@ -91,7 +92,7 @@ fn fs(v: V) -> @location(0) vec4<f32> {
     lit = mix(lit, lit * 0.25, line_mask(t, 1.0 / G.misc.z, 1.2) * 0.85);
   }
   lit += vec3<f32>(0.05) * D.p5.z;
-  return vec4<f32>(to_srgb(lit), D.color.a);
+  return vec4<f32>(to_srgb(lit), D.color.a * shaded.a);
 }
 
 @fragment
