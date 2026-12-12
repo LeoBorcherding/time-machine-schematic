@@ -1,4 +1,4 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { appConfig } from "@/app.config";
 import { AppIcon } from "@/components/app-icon";
@@ -13,6 +13,7 @@ import {
   FileSearch,
   FileText,
   Gauge,
+  ImageIcon,
   LayoutDashboard,
   type LucideIcon,
   MessageSquare,
@@ -22,6 +23,7 @@ import {
   Settings,
   Shapes,
   Sparkles,
+  Wrench,
 } from "@/components/icons";
 import { GlobalShortcuts } from "@/components/shortcuts";
 import { IconButton } from "@/components/ui/icon-button";
@@ -41,29 +43,59 @@ import { shortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
 
-const NAV: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/research", label: "Temporal research", icon: Brain },
-  { to: "/research/originals", label: "Original pages", icon: FileText },
-  { to: "/research/archive", label: "Research archive", icon: Archive },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
-  { to: "/papers", label: "Paper library", icon: FileSearch },
-  { to: "/agent", label: "Agent entities", icon: Bot },
-  { to: "/notes", label: "Notes", icon: NotebookPen },
-  { to: "/plot-lab", label: "Plot lab", icon: Gauge },
-  { to: "/latex", label: "LaTeX papers", icon: FileCode },
-  { to: "/jobs", label: "Jobs", icon: Activity },
-  { to: "/settings", label: "Settings", icon: Settings },
-  // Dev tools, left out of release builds (see routes/ui.tsx and routes/prototype.tsx).
-  ...(import.meta.env.DEV
-    ? [
-        { to: "/ui", label: "Components", icon: Shapes },
-        { to: "/prototype", label: "Prototype", icon: Sparkles },
-      ]
-    : []),
+type NavItem = { to: string; label: string; icon: LucideIcon };
+
+// The Plot workspace comes first: it is where every plot in the app lives.
+const NAV: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Workspace",
+    items: [
+      { to: "/plot", label: "Plot workspace", icon: Gauge },
+      { to: "/gallery", label: "Gallery", icon: ImageIcon },
+      { to: "/", label: "Home", icon: LayoutDashboard },
+    ],
+  },
+  {
+    label: "Research",
+    items: [
+      { to: "/research", label: "Temporal research", icon: Brain },
+      { to: "/research/originals", label: "Original pages", icon: FileText },
+      { to: "/research/archive", label: "Research archive", icon: Archive },
+    ],
+  },
+  {
+    label: "Agent & chat",
+    items: [
+      { to: "/chat", label: "Chat", icon: MessageSquare },
+      { to: "/agent", label: "Agent entities", icon: Bot },
+    ],
+  },
+  {
+    label: "Papers & writing",
+    items: [
+      { to: "/papers", label: "Paper library", icon: FileSearch },
+      { to: "/latex", label: "LaTeX papers", icon: FileCode },
+      { to: "/notes", label: "Notes", icon: NotebookPen },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { to: "/jobs", label: "Jobs", icon: Activity },
+      { to: "/settings", label: "Settings", icon: Settings },
+      // Dev tools, left out of release builds (see routes/ui.tsx, prototype.tsx and plot-lab.tsx).
+      ...(import.meta.env.DEV
+        ? [
+            { to: "/ui", label: "Components", icon: Shapes },
+            { to: "/prototype", label: "Prototype", icon: Sparkles },
+            { to: "/plot-lab", label: "Engine demo", icon: Wrench },
+          ]
+        : []),
+    ],
+  },
 ];
 
-const ROUTES = NAV.map((n) => n.to);
+const ROUTES = NAV.flatMap((g) => g.items.map((n) => n.to));
 
 const chrome = typeof document !== "undefined" ? document.documentElement.dataset.titlebar : undefined;
 
@@ -73,6 +105,8 @@ export function AppShell() {
   const inspectorOpen = useSettings((s) => s.inspectorOpen);
   const toggleInspector = useSettings((s) => s.toggleInspector);
   const hasInspector = useInspector((s) => s.count > 0);
+  // The Plot workspace's inspector holds formulas and a symbol key, so it gets more room.
+  const plotPage = useRouterState({ select: (s) => s.location.pathname === "/plot" });
 
   return (
     <div className="relative flex h-full">
@@ -100,16 +134,18 @@ export function AppShell() {
           <SidebarLabel className="text-sm font-semibold">{appConfig.name}</SidebarLabel>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            {NAV.map(({ to, label, icon: Icon }) => (
-              <SidebarItem
-                key={to}
-                render={<Link to={to} activeOptions={{ exact: to === "/" }} />}
-                icon={<Icon />}
-                label={label}
-              />
-            ))}
-          </SidebarGroup>
+          {NAV.map((g) => (
+            <SidebarGroup key={g.label} label={g.label}>
+              {g.items.map(({ to, label, icon: Icon }) => (
+                <SidebarItem
+                  key={to}
+                  render={<Link to={to} activeOptions={{ exact: to === "/" }} />}
+                  icon={<Icon />}
+                  label={label}
+                />
+              ))}
+            </SidebarGroup>
+          ))}
         </SidebarContent>
         <SidebarFooter>
           <BackendBadge compact={collapsed} />
@@ -128,7 +164,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
-      <InspectorHost />
+      <InspectorHost className={plotPage ? "w-[22rem]" : undefined} />
     </div>
   );
 }

@@ -1,0 +1,262 @@
+// Feeds the workspace: the library index from the research registry, the agent's plot store and the
+// local saved plots, the PlotSpec behind an entry, and row thumbnails.
+import { useEffect, useMemo, useState } from "react";
+import { listPlots as listAgentPlots, type PlotRecord } from "@/agent/api";
+import { useBackend } from "@/lib/backend";
+import { groups, makeSpec, plotDefById, plotDefs, topics } from "@/research/registry";
+import { loadAll } from "@/research/ui/use-research";
+import { research } from "@/tm/runtime";
+import type { PlotSpec } from "../contract";
+import { defaultParams, revivePlotJSON } from "../data";
+import { exportPlot } from "../export";
+import { getPlot, getThumb, putThumb, useSavedPlots } from "../store";
+import { stashedSpec } from "./adhoc";
+import { buildLibrary, type LibraryEntry, parseKey } from "./library";
+
+let agentCache: PlotRecord[] = [];
+
+/** Plots the agent saved in the backend store; empty while the backend is down. */
+export function useAgentPlots(): PlotRecord[] {
+  const state = useBackend((s) => s.status.state);
+  const [records, setRecords] = useState(agentCache);
+  useEffect(() => {
+    if (state !== "ready") return;
+    let live = true;
+    const load = () =>
+      listAgentPlots().then(
+        (r) => {
+          agentCache = r;
+          if (live) setRecords(r);
+        },
+        () => undefined,
+      );
+    void load();
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+    };
+  }, [state]);
+  return records;
+}
+
+export function useLibrary(): { entries: LibraryEntry[]; agent: PlotRecord[] } {
+  const agent = useAgentPlots();
+  const saved = useSavedPlots();
+  const entries = useMemo(
+    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [] }),
+    [agent, saved],
+  );
+  return { entries, agent };
+}
+
+export type SpecState =
+  | { status: "loading" }
+  | { status: "needs-compute" }
+  | { status: "ready"; spec: PlotSpec; computedAt?: Record<string, number> }
+  | { status: "error"; message: string };
+
+// Promises, so two panes asking for the same solve share one run.
+const specCache = new Map<string, Promise<PlotSpec>>();
+
+/** Runs after the browser has painted, so a spinner shows before his heavier solves block the thread. */
+const afterPaint = () => new Promise<void>((r) => setTimeout(r, 16));
+
+export const isHeavy = (key: string) => {
+  const { kind, id } = parseKey(key);
+  return kind === "research" && !!plotDefById.get(id)?.heavy;
+};
+
+async function makeResolved(key: string, agent: PlotRecord[], heavyParams?: Record<string, number>) {
+  const { kind, id } = parseKey(key);
+  if (kind === "research") {
+    const def = plotDefById.get(id);
+    if (!def) throw new Error(`No research plot called "${id}".`);
+    await loadAll();
+    await afterPaint();
+    return makeSpec(def, research, def.heavy ? heavyParams : undefined);
+  }
+  if (kind === "adhoc") {
+    const s = stashedSpec(key);
+    if (!s)
+      throw new Error(
+        "That plot was opened from another page and is gone after a reload. Open it there again.",
+      );
+    return s;
+  }
+  if (kind === "agent") {
+    const rec = agent.find((r) => r.id === id) ?? agentCache.find((r) => r.id === id);
+    if (!rec) throw new Error("That agent plot is not in the backend store (is the backend running?).");
+    return revivePlotJSON({ ...rec.plot, provenance: rec.plot.provenance ?? "agent-generated" });
+  }
+  const row = await getPlot(Number(id));
+  if (!row) throw new Error("That saved plot no longer exists.");
+  return row.json as PlotSpec;
+}
+
+function resolveSpec(
+  key: string,
+  agent: PlotRecord[],
+  heavyParams?: Record<string, number>,
+): Promise<PlotSpec> {
+  const ck = isHeavy(key) ? `${key}|${JSON.stringify(heavyParams ?? {})}` : key;
+  let p = specCache.get(ck);
+  if (!p) {
+    p = makeResolved(key, agent, heavyParams);
+    specCache.set(ck, p);
+    p.catch(() => specCache.delete(ck));
+  }
+  return p;
+}
+
+type Tracked = SpecState & { sig: string };
+
+/**
+ * The specs behind some library keys. Heavy research plots (the registry marks his full solver
+ * runs) wait until `compute[key]` holds the slider values to run at; the rest resolve by themselves.
+ */
+export function useSpecs(
+  keys: string[],
+  agent: PlotRecord[],
+  compute: Record<string, Record<string, number> | undefined>,
+): Record<string, SpecState> {
+  const [states, setStates] = useState<Record<string, Tracked>>({});
+  const sigs = keys.map((k) => `${k}|${isHeavy(k) ? JSON.stringify(compute[k] ?? null) : ""}`);
+  const dep = `${sigs.join("\n")}|${agent.length}`;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the content of keys and compute
+  useEffect(() => {
+    let live = true;
+    const put = (key: string, next: Tracked) =>
+      live &&
+      setStates((s) => {
+        const cur = s[key];
+        if (
+          cur &&
+          cur.sig === next.sig &&
+          cur.status === next.status &&
+          (cur.status !== "ready" || (next.status === "ready" && cur.spec === next.spec))
+        )
+          return s;
+        // A redraw of the same plot keeps the old picture up until the new one is ready.
+        if (next.status === "loading" && cur?.status === "ready" && cur.sig === next.sig) return s;
+        return { ...s, [key]: next };
+      });
+    keys.forEach((key, i) => {
+      const sig = sigs[i]!;
+      const heavy = isHeavy(key);
+      if (heavy && !compute[key]) {
+        put(key, { status: "needs-compute", sig });
+        return;
+      }
+      put(key, { status: "loading", sig });
+      const def = plotDefById.get(parseKey(key).id);
+      const p = heavy ? { ...defaultParams(def?.params), ...compute[key] } : undefined;
+      resolveSpec(key, agent, p).then(
+        (spec) => put(key, { status: "ready", spec, computedAt: p, sig }),
+        (e: Error) => put(key, { status: "error", message: e.message, sig }),
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [dep]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the content of keys and compute
+  return useMemo(() => {
+    const out: Record<string, SpecState> = {};
+    keys.forEach((k, i) => {
+      const s = states[k];
+      out[k] =
+        s && s.sig === sigs[i] ? s : { status: isHeavy(k) && !compute[k] ? "needs-compute" : "loading" };
+    });
+    return out;
+  }, [states, dep]);
+}
+
+// Thumbnails: rendered off screen one at a time, kept as object URLs for the session.
+const thumbs = new Map<string, string>();
+const waiting = new Map<string, Set<(url: string) => void>>();
+const queue: (() => Promise<void>)[] = [];
+let running = false;
+
+async function pump() {
+  if (running) return;
+  running = true;
+  while (queue.length) {
+    await queue.shift()!().catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 8));
+  }
+  running = false;
+}
+
+/** Changes when the registry's definition of a plot does, so a kept thumbnail is redrawn. */
+function thumbSig(key: string): string {
+  const { kind, id } = parseKey(key);
+  if (kind !== "research") return "1";
+  const d = plotDefById.get(id);
+  const text = d ? `${d.series.toString()}${JSON.stringify([d.axes, d.params, d.title])}` : "";
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return String(h);
+}
+
+function requestThumb(entry: LibraryEntry, agent: PlotRecord[], done: (url: string) => void) {
+  const set = waiting.get(entry.key);
+  if (set) {
+    set.add(done);
+    return;
+  }
+  waiting.set(entry.key, new Set([done]));
+  queue.push(async () => {
+    try {
+      const sig = thumbSig(entry.key);
+      let blob = await getThumb(entry.key, sig);
+      if (!blob) {
+        const spec = await resolveSpec(entry.key, agent);
+        blob = await exportPlot(spec, {
+          width: 240,
+          height: 150,
+          format: "png",
+          scale: 1,
+          title: false,
+          forceWebGL: true,
+        });
+        void putThumb(entry.key, sig, blob);
+      }
+      const url = URL.createObjectURL(blob);
+      thumbs.set(entry.key, url);
+      for (const f of waiting.get(entry.key) ?? []) f(url);
+    } finally {
+      waiting.delete(entry.key);
+    }
+  });
+  void pump();
+}
+
+/**
+ * A small picture of the plot for its library row. Saved plots carry their own; research and agent
+ * plots are drawn off screen when `visible`. Heavy plots never are (that would run his solver).
+ */
+export function useThumb(entry: LibraryEntry, agent: PlotRecord[], visible: boolean): string | undefined {
+  const [url, setUrl] = useState(() => thumbs.get(entry.key));
+  useEffect(() => {
+    if (thumbs.has(entry.key)) {
+      setUrl(thumbs.get(entry.key));
+      return;
+    }
+    if (entry.thumbnail) {
+      const u = URL.createObjectURL(entry.thumbnail);
+      thumbs.set(entry.key, u);
+      setUrl(u);
+      return;
+    }
+    if (!visible || entry.heavy) return;
+    let live = true;
+    requestThumb(entry, agent, (u) => live && setUrl(u));
+    return () => {
+      live = false;
+    };
+  }, [entry, agent, visible]);
+  return url;
+}

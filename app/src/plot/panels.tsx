@@ -324,7 +324,7 @@ export function ProvenanceBadge({ p }: { p: NonNullable<PlotSpec["provenance"]> 
   const [label, c] = PROV[p];
   return (
     <span
-      className="inline-flex w-fit items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium"
+      className="inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium whitespace-nowrap"
       style={{ color: c, background: `${c}1a` }}
     >
       <span className="size-1.5 rounded-full" style={{ background: c }} />
