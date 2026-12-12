@@ -11,7 +11,14 @@ const here = import.meta.url.startsWith("file:")
   : join(process.cwd(), "scripts");
 const repo = join(here, "..", "..");
 const manifest = join(here, "..", "math-integrity.json");
-const roots = ["lab", "assets", "index.html", "temporal-mechanics.html", "time_machine.html"];
+const roots = [
+  "lab",
+  "assets",
+  "research-archive",
+  "index.html",
+  "temporal-mechanics.html",
+  "time_machine.html",
+];
 
 function walk(p) {
   const st = statSync(p);

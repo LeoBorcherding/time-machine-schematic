@@ -9,7 +9,14 @@ import { defineConfig } from "vitest/config";
 // Austin's research (lab/, assets/, the three pages) is served from the repo root at /tm/ and
 // copied verbatim into the build. Never copied into src/: scripts/math-integrity.mjs guards it.
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const tmEntries = ["lab", "assets", "index.html", "temporal-mechanics.html", "time_machine.html"];
+const tmEntries = [
+  "lab",
+  "assets",
+  "research-archive",
+  "index.html",
+  "temporal-mechanics.html",
+  "time_machine.html",
+];
 const types: Record<string, string> = {
   js: "text/javascript",
   html: "text/html",
