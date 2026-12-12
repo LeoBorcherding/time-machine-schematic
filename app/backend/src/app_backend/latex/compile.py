@@ -92,6 +92,13 @@ _BANG = re.compile(r"^! (.+)$")
 _LNUM = re.compile(r"^l\.(\d+) ")
 _WARN = re.compile(r"^(?:warning: )?(?:(?:\./)?([\w./-]+\.tex):(\d+): )?(LaTeX|Package \w+) Warning: (.+)$")
 _TECTONIC_ERR = re.compile(r"^error: (.+)$")
+# tectonic's summary lines around a real error; they carry no location or cause.
+_TECTONIC_NOISE = (
+    "halted on potentially-recoverable error",
+    "See the LaTeX manual",
+    "something bad happened inside",
+    "engine had an unrecoverable error",
+)
 
 
 def parse_log(text: str) -> tuple[list[TexError], list[TexError]]:
@@ -102,6 +109,7 @@ def parse_log(text: str) -> tuple[list[TexError], list[TexError]]:
     seen: set[tuple] = set()
 
     def add(bucket: list[TexError], err: TexError) -> None:
+        err.message = err.message.rstrip(".")
         key = (err.file, err.line, err.message, err.severity)
         if key not in seen:
             seen.add(key)
@@ -126,7 +134,7 @@ def parse_log(text: str) -> tuple[list[TexError], list[TexError]]:
             add(errors, TexError(line=ln, message=m.group(1)))
         elif (m := _TECTONIC_ERR.match(line)) and not _FILE_LINE.match(line):
             msg = m.group(1)
-            if msg.startswith("halted on potentially-recoverable error") or "See the LaTeX manual" in msg:
+            if any(n in msg for n in _TECTONIC_NOISE):
                 continue
             add(errors, TexError(message=msg))
     # A bare "! msg" usually duplicates a file:line error with the same text; keep the located one.

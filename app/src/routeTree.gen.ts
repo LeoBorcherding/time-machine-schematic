@@ -15,6 +15,8 @@ import { Route as NotesRouteImport } from './routes/notes'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as LatexIndexRouteImport } from './routes/latex.index'
+import { Route as LatexPaperIdRouteImport } from './routes/latex.$paperId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +48,16 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LatexIndexRoute = LatexIndexRouteImport.update({
+  id: '/latex/',
+  path: '/latex/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LatexPaperIdRoute = LatexPaperIdRouteImport.update({
+  id: '/latex/$paperId',
+  path: '/latex/$paperId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +66,8 @@ export interface FileRoutesByFullPath {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
+  '/latex/': typeof LatexIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +76,8 @@ export interface FileRoutesByTo {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
+  '/latex': typeof LatexIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,13 +87,40 @@ export interface FileRoutesById {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
+  '/latex/': typeof LatexIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  fullPaths:
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/latex/$paperId'
+    | '/latex/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
-  id: '__root__' | '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  to:
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/latex/$paperId'
+    | '/latex'
+  id:
+    | '__root__'
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/latex/$paperId'
+    | '/latex/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -87,6 +130,8 @@ export interface RootRouteChildren {
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
+  LatexPaperIdRoute: typeof LatexPaperIdRoute
+  LatexIndexRoute: typeof LatexIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -133,6 +178,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/latex/': {
+      id: '/latex/'
+      path: '/latex'
+      fullPath: '/latex/'
+      preLoaderRoute: typeof LatexIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/latex/$paperId': {
+      id: '/latex/$paperId'
+      path: '/latex/$paperId'
+      fullPath: '/latex/$paperId'
+      preLoaderRoute: typeof LatexPaperIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -143,6 +202,8 @@ const rootRouteChildren: RootRouteChildren = {
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
+  LatexPaperIdRoute: LatexPaperIdRoute,
+  LatexIndexRoute: LatexIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

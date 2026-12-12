@@ -145,13 +145,16 @@ def test_parse_log_formats():
         "error: main.tex:14: Undefined control sequence\n"
         "warning: main.tex:20: LaTeX Warning: Reference `fig:x' on page 1 undefined on input line 20.\n"
         "error: halted on potentially-recoverable error as specified\n"
+        "error: something bad happened inside XeTeX; its output follows:\n"
+        "! Undefined control sequence.\nl.14 \\nosuchmacro\n"
+        "error: the XeTeX engine had an unrecoverable error\n"
     )
     errs, warns = parse_log(tectonic)
     assert [(e.line, e.message) for e in errs] == [(14, "Undefined control sequence")]
     assert warns[0].line == 20
     pdflatex = "! Missing $ inserted.\n<inserted text>\n                $\nl.33 a_b\n          \n"
     errs, _ = parse_log(pdflatex)
-    assert [(e.line, e.message) for e in errs] == [(33, "Missing $ inserted.")]
+    assert [(e.line, e.message) for e in errs] == [(33, "Missing $ inserted")]
 
 
 def test_api_flow(lib):

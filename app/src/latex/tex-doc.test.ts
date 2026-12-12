@@ -93,3 +93,13 @@ describe("colorSymbols", () => {
     );
   });
 });
+
+describe("source lines", () => {
+  it("records where each top-level block starts in the original source", () => {
+    const src =
+      "\\begin{document}\n\nPara one\ncontinues.\n\\bibliographystyle{plain}\n  \\undefined\n\\bibliography{refs}\n\\end{document}\n";
+    const d = parseTex(src);
+    expect(d.doc.content?.map((n) => n.type)).toEqual(["paragraph", "rawBlock", "paragraph", "rawBlock"]);
+    expect(d.starts).toEqual([3, 5, 6, 7]);
+  });
+});

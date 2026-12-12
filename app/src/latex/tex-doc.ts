@@ -14,6 +14,8 @@ export interface PMNode {
   text?: string;
 }
 export interface TexDoc {
+  /** 1-based source line where each top-level block starts (parse only). */
+  starts?: number[];
   /** Everything up to and including the \begin{document} line. Empty for a fragment. */
   preamble: string;
   doc: PMNode;
@@ -153,22 +155,39 @@ const para = (content: PMNode[]): PMNode =>
 
 export function parseTex(src: string): TexDoc {
   const begin = /^[ \t]*\\begin\{document\}[^\n]*\n?/m.exec(src);
-  if (!begin) return { preamble: "", doc: { type: "doc", content: parseBlocks(src) }, postamble: "" };
+  if (!begin) {
+    const starts: number[] = [];
+    return { preamble: "", doc: { type: "doc", content: parseBlocks(src, starts) }, postamble: "", starts };
+  }
   const bodyStart = begin.index + begin[0].length;
   const endRe = /^[ \t]*\\end\{document\}/m;
   const rest = src.slice(bodyStart);
   const end = endRe.exec(rest);
   const body = end ? rest.slice(0, end.index) : rest;
+  const offset = src.slice(0, bodyStart).split("\n").length - 1;
+  const starts: number[] = [];
+  const content = parseBlocks(body, starts);
   return {
     preamble: src.slice(0, bodyStart),
-    doc: { type: "doc", content: parseBlocks(body) },
+    doc: { type: "doc", content },
     postamble: end ? rest.slice(end.index) : "",
+    starts: starts.map((l) => l + offset),
   };
 }
 
-export function parseBlocks(src: string): PMNode[] {
-  const blocks: PMNode[] = [];
+export function parseBlocks(src: string, starts?: number[]): PMNode[] {
+  const out: PMNode[] = [];
   let pos = 0;
+  // Records the source line of every top-level block as it is pushed.
+  const blocks = {
+    push: (...nodes: PMNode[]) => {
+      if (starts) {
+        const line = src.slice(0, pos).split("\n").length;
+        for (const _ of nodes) starts.push(line);
+      }
+      return out.push(...nodes);
+    },
+  };
   const n = src.length;
   while (pos < n) {
     if (src.slice(pos, lineEnd(src, pos)).trim() === "") {
@@ -258,7 +277,7 @@ export function parseBlocks(src: string): PMNode[] {
     blocks.push(para(parseInline(text.trim())));
     pos = end + 1;
   }
-  return blocks;
+  return out;
 }
 
 function startsBlock(line: string): boolean {
@@ -457,7 +476,7 @@ export function parseInline(s: string, marks: PMMark[] = []): PMNode[] {
     const ch = s[i] as string;
     if (ch === "\\") {
       const nx = s[i + 1] ?? "";
-      if ("%&#_${}".includes(nx) && nx) {
+      if (nx && "%&#_$}{".includes(nx)) {
         buf += nx;
         i += 2;
       } else if (nx === "\\") {
