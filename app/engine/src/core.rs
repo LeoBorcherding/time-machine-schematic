@@ -35,6 +35,19 @@ struct Entry {
     batches: Vec<(Role, Batch)>,
     grid: Option<GridGpu>,
     bounds: Option<([f64; 3], f64)>,
+    /// Per-point colormap values, `w` texels wide, read by lines and points.
+    ctex: Option<CTex>,
+    /// `c` changed since it was last uploaded.
+    c_stale: bool,
+}
+
+struct CTex {
+    _tex: wgpu::Texture,
+    view: wgpu::TextureView,
+    w: u32,
+    h: u32,
+    lo: f32,
+    hi: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -98,6 +111,7 @@ fn style(role: Role, dims: u8, color: [f32; 3], th: &Theme, hot: bool, dim: bool
     let mut u = DrawUniform {
         color: v4(color, fade),
         p: [[0.0; 4]; 7],
+        lv: [[0.0; 4]; 4],
         ids: [0; 4],
     };
     let dash3 = [0.06, 0.04];
@@ -278,6 +292,8 @@ impl Core {
                     batches: Vec::new(),
                     grid: None,
                     bounds: None,
+                    ctex: None,
+                    c_stale: true,
                 });
                 self.data.push(SeriesData::default());
                 self.dirty.push(true);
@@ -287,6 +303,8 @@ impl Core {
                     batches: Vec::new(),
                     grid: None,
                     bounds: None,
+                    ctex: None,
+                    c_stale: true,
                 };
                 self.data[i] = SeriesData::default();
                 self.dirty[i] = true;
@@ -323,21 +341,25 @@ impl Core {
         self.dirty[i] = true;
     }
 
-    /// Vector origins/dirs (slot 0/1) or mesh positions/normals.
+    /// Vector origins/dirs (slot 0/1) or mesh positions/normals; slot 2 is per-point colormap values.
     pub fn set_f32(&mut self, i: usize, slot: u8, v: Vec<f32>) {
         if !self.series_ok(i) {
             return;
         }
-        let dst = if slot == 0 {
-            &mut self.data[i].f0
-        } else {
-            &mut self.data[i].f1
+        let dst = match slot {
+            0 => &mut self.data[i].f0,
+            1 => &mut self.data[i].f1,
+            _ => &mut self.data[i].c,
         };
+        let is_c = slot >= 2;
         if bytemuck::cast_slice::<f32, u8>(dst) == bytemuck::cast_slice::<f32, u8>(&v) {
             return;
         }
         *dst = v;
         self.dirty[i] = true;
+        if is_c {
+            self.entries[i].c_stale = true;
+        }
     }
 
     pub fn set_indices(&mut self, i: usize, v: Vec<u32>) {
@@ -570,15 +592,21 @@ impl Core {
 
     pub fn pan2d(&mut self, dx: f64, dy: f64) {
         let r = self.rect();
-        let w = self.win.pan(dx, dy, r.w, r.h);
+        let rv = self.meta.reverse;
+        let w = self
+            .win
+            .pan(if rv.x { -dx } else { dx }, if rv.y { -dy } else { dy }, r.w, r.h);
         self.set_window(w, true);
     }
 
     /// Zoom about a CSS-pixel position.
     pub fn zoom2d(&mut self, px: f64, py: f64, k: f64, zoom_x: bool, zoom_y: bool) {
         let r = self.rect();
-        let cx = self.win.x[0] + (px - r.x) / r.w * (self.win.x[1] - self.win.x[0]);
-        let cy = self.win.y[0] + (r.y + r.h - py) / r.h * (self.win.y[1] - self.win.y[0]);
+        let rv = self.meta.reverse;
+        let fx = (px - r.x) / r.w;
+        let fy = (r.y + r.h - py) / r.h;
+        let cx = self.win.x[0] + if rv.x { 1.0 - fx } else { fx } * (self.win.x[1] - self.win.x[0]);
+        let cy = self.win.y[0] + if rv.y { 1.0 - fy } else { fy } * (self.win.y[1] - self.win.y[0]);
         let w = self.win.zoom(cx, cy, k, zoom_x, zoom_y);
         self.set_window(w, true);
     }
@@ -684,17 +712,61 @@ impl Core {
             }
             let packed = scene::pack_series(s, &self.data[i], &sp, px, view, false);
             self.stats.packed += 1;
+            let c = &self.data[i].c;
+            let wants_c = matches!(s.kind, Kind::Line | Kind::Points) && !c.is_empty();
             let e = &mut self.entries[i];
+            let mut fresh_tex = false;
+            if wants_c {
+                let n = c.len() as u32;
+                let w = n.clamp(1, 2048);
+                let h = n.div_ceil(w);
+                let resized = !matches!(&e.ctex, Some(t) if t.w == w && t.h == h);
+                if resized || e.c_stale {
+                    let mut v = c.clone();
+                    v.resize((w * h) as usize, f32::NAN);
+                    let (lo, hi) = sanitize_grid(&mut v);
+                    if resized {
+                        let tex = self.gpu.grid_texture(w, h);
+                        let view = tex.create_view(&Default::default());
+                        e.ctex = Some(CTex {
+                            _tex: tex,
+                            view,
+                            w,
+                            h,
+                            lo,
+                            hi,
+                        });
+                        fresh_tex = true;
+                    }
+                    let t = e.ctex.as_mut().expect("set above");
+                    self.gpu.write_grid(&t._tex, w, h, &v);
+                    (t.lo, t.hi) = (lo, hi);
+                    self.stats.uploaded += v.len() as u64 * 4;
+                }
+                e.c_stale = false;
+            } else if e.ctex.take().is_some() {
+                fresh_tex = true;
+            }
             e.bounds = scene::bounds(&packed);
-            let same = e.batches.len() == packed.len()
+            let same = !fresh_tex
+                && e.batches.len() == packed.len()
                 && e.batches
                     .iter()
                     .zip(&packed)
                     .all(|(a, b)| role_pipe(a.0) == role_pipe(b.role));
             if !same {
+                let cview = e.ctex.as_ref().map(|t| &t.view);
                 e.batches = packed
                     .iter()
-                    .map(|b| (b.role, self.gpu.batch(role_pipe(b.role), None)))
+                    .map(|b| {
+                        let pipe = role_pipe(b.role);
+                        let tex = if matches!(pipe, Pipe::Line | Pipe::Point) {
+                            cview
+                        } else {
+                            None
+                        };
+                        (b.role, self.gpu.batch(pipe, tex))
+                    })
                     .collect();
             }
             for ((role, batch), p) in e.batches.iter_mut().zip(&packed) {
@@ -770,9 +842,17 @@ impl Core {
             let dim = self.dimmed(i);
             let color = scene::rgb(&s.color);
             let e = &mut self.entries[i];
+            let tint = e.ctex.as_ref().map(|c| {
+                let row = colormap::row(s.colormap.as_deref());
+                let (lo, hi) = fixed_or(s.c_range, c.lo, c.hi, colormap::diverging(row));
+                ([c.w as f32, 0.0, 0.0, 0.0], [lo, hi, row as f32, 1.0])
+            });
             for (role, b) in &mut e.batches {
-                let (_, mut u) = style(*role, m.dims, color, &m.theme, hot, dim);
+                let (pipe, mut u) = style(*role, m.dims, color, &m.theme, hot, dim);
                 u.ids[0] = i as u32 + 1;
+                if let (Some((a, b6)), Pipe::Line | Pipe::Point) = (tint, pipe) {
+                    (u.p[5], u.p[6]) = (a, b6);
+                }
                 b.style(&self.gpu, &u);
             }
             let Some(g) = &mut e.grid else { continue };
@@ -786,8 +866,20 @@ impl Core {
             let mut u = DrawUniform {
                 color: [1.0, 1.0, 1.0, fade],
                 p: [[0.0; 4]; 7],
+                lv: [[0.0; 4]; 4],
                 ids: [i as u32 + 1, 0, 0, 0],
             };
+            let levels: Vec<f32> = s
+                .contours
+                .iter()
+                .filter(|v| v.is_finite())
+                .take(16)
+                .map(|&v| v as f32)
+                .collect();
+            for (k, v) in levels.iter().enumerate() {
+                u.lv[k / 4][k % 4] = *v;
+            }
+            u.ids[1] = levels.len() as u32;
             let axis = |k: usize| {
                 let a = sp.ax[k];
                 let span = a.e1 - a.e0;
@@ -848,7 +940,13 @@ impl Core {
         if self.meta.dims == 3 {
             return self.nav.view_proj(self.aspect());
         }
-        let v = self.meta.space().window_world(&self.win);
+        let mut v = self.meta.space().window_world(&self.win);
+        if self.meta.reverse.x {
+            v.swap(0, 1);
+        }
+        if self.meta.reverse.y {
+            v.swap(2, 3);
+        }
         let (sx, sy) = (v[1] - v[0], v[3] - v[2]);
         DMat4::from_cols(
             DVec4::new(2.0 / sx, 0.0, 0.0, 0.0),
@@ -1163,8 +1261,18 @@ impl Core {
 }
 
 fn color_range(s: Option<&SeriesMeta>, lo: f32, hi: f32) -> (f32, f32) {
-    match s.and_then(|s| s.range) {
+    let div = s.is_some_and(|s| colormap::diverging(colormap::row(s.colormap.as_deref())));
+    fixed_or(s.and_then(|s| s.range), lo, hi, div)
+}
+
+/// A fixed range when it is usable, else the data's; diverging maps keep zero in the middle.
+fn fixed_or(fixed: Option<[f64; 2]>, lo: f32, hi: f32, diverging: bool) -> (f32, f32) {
+    match fixed {
         Some([a, b]) if a.is_finite() && b.is_finite() && a != b => (a.min(b) as f32, a.max(b) as f32),
+        _ if diverging => {
+            let m = lo.abs().max(hi.abs()).max(1e-30);
+            (-m, m)
+        }
         _ => (lo, hi),
     }
 }
@@ -1208,6 +1316,16 @@ mod tests {
         assert_eq!(color_range(Some(&s), -1.0, 3.0), (-2.0, 2.0));
         s.range = Some([1.0, 1.0]);
         assert_eq!(color_range(Some(&s), -1.0, 3.0), (-1.0, 3.0));
+    }
+
+    #[test]
+    fn a_diverging_map_without_a_fixed_range_keeps_zero_in_the_middle() {
+        let s = SeriesMeta {
+            colormap: Some("magenta-green".into()),
+            ..SeriesMeta::default()
+        };
+        assert_eq!(color_range(Some(&s), -0.5, 2.0), (-2.0, 2.0));
+        assert_eq!(fixed_or(None, -0.5, 2.0, false), (-0.5, 2.0));
     }
 
     #[test]

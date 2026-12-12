@@ -11,6 +11,7 @@ struct V {
   @location(1) radius: f32,
   @location(2) world: vec3<f32>,
   @location(3) @interpolate(flat) element: u32,
+  @location(4) @interpolate(flat) tint: vec3<f32>,
 };
 
 struct Inst {
@@ -33,6 +34,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   o.radius = r;
   o.world = s.pos;
   o.element = s.element;
+  o.tint = point_tint(s.element, D.color.rgb);
   return o;
 }
 
@@ -50,7 +52,7 @@ fn fs(v: V) -> @location(0) vec4<f32> {
   if (a < 0.004) {
     discard;
   }
-  var rgb = D.color.rgb;
+  var rgb = v.tint;
   var alpha = a;
   if (D.p0.w > 0.5) {
     let q = v.corner / v.radius;

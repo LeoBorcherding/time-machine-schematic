@@ -82,12 +82,16 @@ export function layout2D(inp: Layout2DInput): Layout2D {
   const right = hasBar ? 78 : 18;
   const bottom = 44;
   const rect = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
-  const xm: Lin = { d0: inp.view.x[0], d1: inp.view.x[1], r0: rect.x, r1: rect.x + rect.w, scale: sx };
-  const ym: Lin = { d0: inp.view.y[0], d1: inp.view.y[1], r0: rect.y + rect.h, r1: rect.y, scale: sy };
+  // A reversed axis runs high to low: swap the pixel ends.
+  const [rx, ry] = [!!inp.spec.axes.x.reverse, !!inp.spec.axes.y.reverse];
+  const [x0, x1] = rx ? [rect.x + rect.w, rect.x] : [rect.x, rect.x + rect.w];
+  const [y0, y1] = ry ? [rect.y, rect.y + rect.h] : [rect.y + rect.h, rect.y];
+  const xm: Lin = { d0: inp.view.x[0], d1: inp.view.x[1], r0: x0, r1: x1, scale: sx };
+  const ym: Lin = { d0: inp.view.y[0], d1: inp.view.y[1], r0: y0, r1: y1, scale: sy };
   const toPx = (v: number) => mapTo(xm, v);
   const toPy = (v: number) => mapTo(ym, v);
-  const toPxW = (w: number) => rect.x + ((w - xm.d0) / (xm.d1 - xm.d0)) * rect.w;
-  const toPyW = (w: number) => rect.y + rect.h - ((w - ym.d0) / (ym.d1 - ym.d0)) * rect.h;
+  const toPxW = (w: number) => x0 + ((w - xm.d0) / (xm.d1 - xm.d0)) * (x1 - x0);
+  const toPyW = (w: number) => y0 + ((w - ym.d0) / (ym.d1 - ym.d0)) * (y1 - y0);
   const P: Prim[] = [];
   if (inp.background) P.push({ t: "rect", x: 0, y: 0, w: W, h: H, fill: th.bg });
 
@@ -120,11 +124,31 @@ export function layout2D(inp: Layout2DInput): Layout2D {
           pts[k * 2 + 1] = toPy(s.y[k]!);
         }
         if (hot) P.push({ t: "path", pts, stroke: col, width: 7, alpha: 0.18 });
+        const width = hot ? 2.75 : 2;
+        if (s.c) {
+          // Colour per point: each segment takes its start point's colour, grouped into few paths.
+          for (const [stroke, ks] of tintGroups(s.c, s.cRange, s.colormap)) {
+            const seg: number[] = [];
+            for (const k of ks) {
+              if (k + 1 >= s.x.length) continue;
+              seg.push(
+                pts[k * 2]!,
+                pts[k * 2 + 1]!,
+                pts[k * 2 + 2]!,
+                pts[k * 2 + 3]!,
+                Number.NaN,
+                Number.NaN,
+              );
+            }
+            P.push({ t: "path", pts: Float32Array.from(seg), stroke, width, alpha: dim(i) });
+          }
+          break;
+        }
         P.push({
           t: "path",
           pts,
           stroke: col,
-          width: hot ? 2.75 : 2,
+          width,
           dash: s.dashed ? [6, 4] : undefined,
           alpha: dim(i),
         });
@@ -137,32 +161,43 @@ export function layout2D(inp: Layout2DInput): Layout2D {
           pts[k * 2 + 1] = toPy(s.y[k]!);
         }
         const r = (s.size ?? 3.5) * (hot ? 1.35 : 1);
-        P.push({
-          t: "marks",
-          pts,
-          r,
-          fill: col,
-          stroke: s.measured ? th.bg : undefined,
-          shape: s.measured ? "diamond" : "circle",
-          alpha: dim(i),
-        });
+        const groups: [string, ArrayLike<number>][] = s.c
+          ? tintGroups(s.c, s.cRange, s.colormap).map(([fill, ks]) => [
+              fill,
+              Float32Array.from(ks.flatMap((k) => [pts[k * 2]!, pts[k * 2 + 1]!])),
+            ])
+          : [[col, pts]];
+        for (const [fill, g] of groups)
+          P.push({
+            t: "marks",
+            pts: g,
+            r,
+            fill,
+            stroke: s.measured ? th.bg : undefined,
+            shape: s.measured ? "diamond" : "circle",
+            alpha: dim(i),
+          });
         break;
       }
       case "surface":
       case "heatmap": {
         const v = s.kind === "surface" ? s.z : s.v;
-        const [lo, hi] =
-          s.range && s.range[0] !== s.range[1] ? [Math.min(...s.range), Math.max(...s.range)] : gridRange(v);
+        const [lo, hi] = colorRange(s.range, gridRange(v), s.colormap);
         const rgba = colormapRGBA(v, lo, hi, s.colormap);
-        // Row 0 is the lowest y; images draw top row first.
-        const flipped = new Uint8ClampedArray(rgba.length);
-        const row = s.nx * 4;
-        for (let j = 0; j < s.ny; j++)
-          flipped.set(rgba.subarray(j * row, (j + 1) * row), (s.ny - 1 - j) * row);
         const x0 = toPx(s.x[0]);
         const x1 = toPx(s.x[1]);
         const y0 = toPy(s.y[0]);
         const y1 = toPy(s.y[1]);
+        // Images draw their first row at the top and first column at the left; grid row 0 is
+        // the lowest y, and either axis may run reversed.
+        const flipped = new Uint8ClampedArray(rgba.length);
+        const [fx, fy] = [x1 < x0, y0 > y1];
+        for (let j = 0; j < s.ny; j++)
+          for (let c = 0; c < s.nx; c++) {
+            const src = (j * s.nx + c) * 4;
+            const dst = ((fy ? s.ny - 1 - j : j) * s.nx + (fx ? s.nx - 1 - c : c)) * 4;
+            flipped.set(rgba.subarray(src, src + 4), dst);
+          }
         P.push({
           t: "image",
           x: Math.min(x0, x1),
@@ -183,6 +218,13 @@ export function layout2D(inp: Layout2DInput): Layout2D {
             stroke: col,
             width: 2,
           });
+        if (s.contours?.length) {
+          const cx = (c: number) => toPx(s.x[0] + ((s.x[1] - s.x[0]) * c) / Math.max(1, s.nx - 1));
+          const cy = (j: number) => toPy(s.y[0] + ((s.y[1] - s.y[0]) * j) / Math.max(1, s.ny - 1));
+          const pts = contourSegments(v, s.nx, s.ny, s.contours, cx, cy);
+          if (pts.length)
+            P.push({ t: "path", pts: Float32Array.from(pts), stroke: th.ink, width: 1.1, alpha: 0.85 });
+        }
         bars.push({ s, lo, hi, cmap: s.colormap });
         break;
       }
@@ -403,4 +445,85 @@ export function pick2D(
     }
   });
   return best;
+}
+
+/** The colormap range: the fixed one when usable, else the data's; diverging maps centre on zero. */
+function colorRange(
+  fixed: [number, number] | undefined,
+  data: [number, number],
+  cmap?: string,
+): [number, number] {
+  if (fixed && Number.isFinite(fixed[0]) && Number.isFinite(fixed[1]) && fixed[0] !== fixed[1])
+    return [Math.min(...fixed), Math.max(...fixed)];
+  if (cmap === "magenta-green") {
+    const m = Math.max(Math.abs(data[0]), Math.abs(data[1]), 1e-30);
+    return [-m, m];
+  }
+  return data;
+}
+
+/** Points grouped by their colormap colour (64 steps), so a vector figure stays small. */
+function tintGroups(
+  c: ArrayLike<number>,
+  fixed: [number, number] | undefined,
+  cmap?: string,
+): [string, number[]][] {
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = Number.NEGATIVE_INFINITY;
+  for (let k = 0; k < c.length; k++)
+    if (Number.isFinite(c[k]!)) {
+      lo = Math.min(lo, c[k]!);
+      hi = Math.max(hi, c[k]!);
+    }
+  [lo, hi] = colorRange(fixed, lo <= hi ? [lo, hi] : [0, 1], cmap);
+  const out = new Map<string, number[]>();
+  for (let k = 0; k < c.length; k++) {
+    const v = c[k]!;
+    const key = Number.isFinite(v)
+      ? cssColor(sampleColormap(cmap, Math.round(((v - lo) / (hi - lo || 1)) * 63) / 63))
+      : "#e24b4a";
+    const g = out.get(key);
+    if (g) g.push(k);
+    else out.set(key, [k]);
+  }
+  return [...out];
+}
+
+/** Marching squares: contour segments of a row-major grid, as a NaN-separated pixel path. */
+function contourSegments(
+  v: ArrayLike<number>,
+  nx: number,
+  ny: number,
+  levels: number[],
+  px: (c: number) => number,
+  py: (j: number) => number,
+): number[] {
+  const out: number[] = [];
+  const at = (c: number, j: number) => v[j * nx + c]!;
+  for (const L of levels) {
+    for (let j = 0; j + 1 < ny; j++)
+      for (let c = 0; c + 1 < nx; c++) {
+        const q = [at(c, j), at(c + 1, j), at(c + 1, j + 1), at(c, j + 1)];
+        if (!q.every(Number.isFinite)) continue;
+        const corners: [number, number][] = [
+          [c, j],
+          [c + 1, j],
+          [c + 1, j + 1],
+          [c, j + 1],
+        ];
+        const hits: number[] = [];
+        for (let e = 0; e < 4; e++) {
+          const a = q[e]!;
+          const b = q[(e + 1) % 4]!;
+          if (a < L === b < L) continue;
+          const t = (L - a) / (b - a);
+          const [ca, ja] = corners[e]!;
+          const [cb, jb] = corners[(e + 1) % 4]!;
+          hits.push(px(ca + (cb - ca) * t), py(ja + (jb - ja) * t));
+        }
+        for (let h = 0; h + 3 < hits.length; h += 4)
+          out.push(hits[h]!, hits[h + 1]!, hits[h + 2]!, hits[h + 3]!, Number.NaN, Number.NaN);
+      }
+  }
+  return out;
 }

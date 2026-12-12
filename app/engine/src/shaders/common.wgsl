@@ -30,7 +30,9 @@ struct Draw {
   p4: vec4<f32>,
   p5: vec4<f32>,
   p6: vec4<f32>,
-  // x = series index + 1.
+  // Contour levels on grids.
+  lv: array<vec4<f32>, 4>,
+  // x = series index + 1, y = contour level count.
   ids: vec4<u32>,
 };
 
@@ -170,6 +172,46 @@ fn axis_world(v: f32, a: vec4<f32>) -> f32 {
     w = log(max(v, 1.0e-38)) * 0.4342944819;
   }
   return ((w - a.x) * a.y * 2.0 - 1.0) * a.w;
+}
+
+// Per-point colormap value k of a line or point series (p5.x = texture width, p6 = lo, hi, row, on),
+// sRGB; non-finite values are the BAD red.
+fn point_tint(k: u32, fallback: vec3<f32>) -> vec3<f32> {
+  if (D.p6.w < 0.5) {
+    return fallback;
+  }
+  let w = u32(D.p5.x);
+  let c = textureLoad(grid, vec2<i32>(i32(k % w), i32(k / w)), 0).r;
+  if (c < BAD_BELOW) {
+    return BAD_COLOR;
+  }
+  return colormap((c - D.p6.x) / max(D.p6.y - D.p6.x, 1.0e-30), D.p6.z);
+}
+
+// Coverage of the explicit contour levels at grid value `v`, about `width` px wide.
+fn level_lines(v: f32, width: f32) -> f32 {
+  let n = D.ids.y;
+  if (n == 0u) {
+    return 0.0;
+  }
+  let fw = max(fwidth(v), 1.0e-30);
+  // Next to a missing value the field jumps to the sentinel: no level crosses there.
+  if (fw > 1.0e30) {
+    return 0.0;
+  }
+  var m = 0.0;
+  for (var k = 0u; k < n; k++) {
+    let d = abs(v - D.lv[k / 4u][k % 4u]) / fw;
+    m = max(m, 1.0 - clamp(d - width * 0.5 + 0.5, 0.0, 1.0));
+  }
+  return m;
+}
+
+// A contour line that reads on any colour: dark over light, light over dark (sRGB or linear in,
+// same space out).
+fn contour_ink(c: vec3<f32>) -> vec3<f32> {
+  let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return mix(c * 0.15, mix(c, vec3<f32>(1.0), 0.85), smoothstep(0.45, 0.2, l));
 }
 
 fn colormap(t: f32, row: f32) -> vec3<f32> {

@@ -38,6 +38,8 @@ pub struct Globals {
 pub struct DrawUniform {
     pub color: [f32; 4],
     pub p: [[f32; 4]; 7],
+    /// Contour levels on grids (ids[1] of them).
+    pub lv: [[f32; 4]; 4],
     pub ids: [u32; 4],
 }
 
@@ -129,7 +131,7 @@ impl Gpu {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -139,7 +141,7 @@ impl Gpu {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -672,9 +674,9 @@ mod tests {
 
     #[test]
     fn uniform_blocks_match_the_wgsl_structs() {
-        // Globals: mat4 + 10 vec4. Draw: 8 vec4 + vec4<u32>.
+        // Globals: mat4 + 10 vec4. Draw: 12 vec4 + vec4<u32>.
         assert_eq!(std::mem::size_of::<Globals>(), 64 + 10 * 16);
-        assert_eq!(std::mem::size_of::<DrawUniform>(), 9 * 16);
+        assert_eq!(std::mem::size_of::<DrawUniform>(), 13 * 16);
     }
 
     #[test]

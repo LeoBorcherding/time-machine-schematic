@@ -42,6 +42,22 @@ fn texel(p: vec2<i32>) -> f32 {
   return textureLoad(grid, clamp(p, vec2<i32>(0), n - vec2<i32>(1)), 0).r;
 }
 
+// Bilinear between cell centers; far out of range where a neighbor is missing, so no level crosses it.
+fn smooth_value(uv: vec2<f32>, n: vec2<f32>) -> f32 {
+  let q = clamp(uv * n - vec2<f32>(0.5), vec2<f32>(0.0), n - vec2<f32>(1.0));
+  let b = vec2<i32>(floor(q));
+  let hi = vec2<i32>(n) - vec2<i32>(1);
+  let f = q - floor(q);
+  let a00 = texel(b);
+  let a10 = texel(min(b + vec2<i32>(1, 0), hi));
+  let a01 = texel(min(b + vec2<i32>(0, 1), hi));
+  let a11 = texel(min(b + vec2<i32>(1, 1), hi));
+  if (min(min(a00, a10), min(a01, a11)) <= BAD_BELOW) {
+    return 3.0e38;
+  }
+  return mix(mix(a00, a10, f.x), mix(a01, a11, f.x), f.y);
+}
+
 @fragment
 fn fs(v: V) -> @location(0) vec4<f32> {
   let uv = grid_uv(v);
@@ -68,6 +84,9 @@ fn fs(v: V) -> @location(0) vec4<f32> {
     rgb = colormap((val - D.p5.x) / max(D.p5.y - D.p5.x, 1.0e-30), D.p4.w);
   }
   rgb = mix(rgb, vec3<f32>(1.0), 0.08 * D.p5.z);
+  // Contour levels follow the smooth field even where cells are drawn flat.
+  let lines = level_lines(smooth_value(uv, n), 1.3);
+  rgb = mix(rgb, contour_ink(rgb), lines * 0.9);
   return vec4<f32>(rgb, D.color.a);
 }
 

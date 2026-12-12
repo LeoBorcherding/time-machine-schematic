@@ -89,6 +89,7 @@ pub fn load(s: Scene) -> Result<Core, String> {
         core.set_xyz(i, d.x, d.y, d.z);
         core.set_f32(i, 0, d.f0);
         core.set_f32(i, 1, d.f1);
+        core.set_f32(i, 2, d.c);
         core.set_indices(i, d.idx);
     }
     for (i, g) in s.grids.into_iter().enumerate() {
@@ -173,4 +174,47 @@ pub fn encode_png(img: &Image) -> Result<Vec<u8>, String> {
 /// PlotJSON text to PNG bytes.
 pub fn render_png(json: &str, o: Options) -> Result<Vec<u8>, String> {
     encode_png(&render(PlotJson::parse(json)?.into_scene(), o)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::PlotJson;
+
+    /// Mean x of the pixels close to `rgb`, or None when there are none.
+    fn mean_x(img: &Image, rgb: [u8; 3]) -> Option<f64> {
+        let (mut sum, mut n) = (0.0, 0.0);
+        for (k, p) in img.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let d: i32 = (0..3).map(|c| (p[c] as i32 - rgb[c] as i32).abs()).sum();
+            if d < 40 {
+                sum += (k as u32 % img.width) as f64;
+                n += 1.0;
+            }
+        }
+        (n > 0.0).then(|| sum / n)
+    }
+
+    #[test]
+    fn per_point_colors_follow_c_and_a_reversed_axis_runs_high_to_low() {
+        if gpu().is_err() {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        }
+        let spec = r#"{"dims": 2, "title": "t",
+          "axes": {"x": {"label": "x", "range": [-0.5, 1.5], "reverse": true}, "y": {"label": "y", "range": [-1, 1]}},
+          "series": [{"kind": "points", "label": "p", "x": [0, 1], "y": [0, 0], "c": [0, 1],
+                      "colormap": "viridis", "size": 9}],
+          "render": {"legend": false}}"#;
+        let scene = PlotJson::parse(spec).unwrap().into_scene();
+        let o = Options {
+            width: 320,
+            height: 200,
+            scale: 1.0,
+        };
+        let img = render(scene, o).unwrap();
+        // c = 0 is viridis' purple, c = 1 its yellow; x = 1 sits left of x = 0 on a reversed axis.
+        let purple = mean_x(&img, [0x44, 0x01, 0x54]).expect("c = 0 point drawn in the colormap");
+        let yellow = mean_x(&img, [0xfd, 0xe7, 0x25]).expect("c = 1 point drawn in the colormap");
+        assert!(yellow < purple, "yellow at {yellow}, purple at {purple}");
+    }
 }
