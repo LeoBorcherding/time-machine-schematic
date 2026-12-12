@@ -1,18 +1,18 @@
-import { Link, Outlet } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useMemo, useState } from "react";
 import { appConfig } from "@/app.config";
 import { AppIcon } from "@/components/app-icon";
 import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
-  Activity,
   Archive,
-  Bot,
   Brain,
-  FileCode,
+  Eye,
+  EyeOff,
   FileSearch,
   FileText,
   Gauge,
+  ImageIcon,
   LayoutDashboard,
   type LucideIcon,
   MessageSquare,
@@ -22,6 +22,7 @@ import {
   Settings,
   Shapes,
   Sparkles,
+  Wrench,
 } from "@/components/icons";
 import { GlobalShortcuts } from "@/components/shortcuts";
 import { IconButton } from "@/components/ui/icon-button";
@@ -41,29 +42,56 @@ import { shortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
 
-const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+export type NavItem = { to: string; label: string; icon: LucideIcon };
+
+// Leo's order: Overview, Temporal research, Chat, then the Plot workspace, then the rest.
+export const NAV: NavItem[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/research", label: "Temporal research", icon: Brain },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/plot", label: "Plot workspace", icon: Gauge },
+  { to: "/gallery", label: "Gallery", icon: ImageIcon },
   { to: "/research/originals", label: "Original pages", icon: FileText },
   { to: "/research/archive", label: "Research archive", icon: Archive },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
-  { to: "/papers", label: "Paper library", icon: FileSearch },
-  { to: "/agent", label: "Agent entities", icon: Bot },
+  { to: "/papers", label: "Papers", icon: FileSearch },
   { to: "/notes", label: "Notes", icon: NotebookPen },
-  { to: "/plot-lab", label: "Plot lab", icon: Gauge },
-  { to: "/latex", label: "LaTeX papers", icon: FileCode },
-  { to: "/jobs", label: "Jobs", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },
-  // Dev tools, left out of release builds (see routes/ui.tsx and routes/prototype.tsx).
+  // Dev tools, left out of release builds (see routes/ui.tsx, prototype.tsx and plot-lab.tsx).
   ...(import.meta.env.DEV
     ? [
         { to: "/ui", label: "Components", icon: Shapes },
         { to: "/prototype", label: "Prototype", icon: Sparkles },
+        { to: "/plot-lab", label: "Engine demo", icon: Wrench },
       ]
     : []),
 ];
 
-const ROUTES = NAV.map((n) => n.to);
+/** Whether a sidebar entry is the current page. Papers also covers the LaTeX editor. */
+export function navActive(to: string, pathname: string): boolean {
+  if (to === "/") return pathname === "/";
+  if (to === "/papers" && pathname.startsWith("/latex")) return true;
+  // "Temporal research" is the topic map and its topics, not the two pages that have their own entry.
+  if (to === "/research")
+    return (
+      (pathname === "/research" || pathname.startsWith("/research/")) &&
+      !pathname.startsWith("/research/originals") &&
+      !pathname.startsWith("/research/archive")
+    );
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
+/**
+ * The entries the sidebar lists: hidden ones only while "show hidden" is on, except the page you
+ * are on, which always stays listed.
+ */
+export function visibleNav(
+  nav: NavItem[],
+  hidden: string[],
+  showHidden: boolean,
+  pathname: string,
+): NavItem[] {
+  return nav.filter((n) => showHidden || !hidden.includes(n.to) || navActive(n.to, pathname));
+}
 
 const chrome = typeof document !== "undefined" ? document.documentElement.dataset.titlebar : undefined;
 
@@ -73,6 +101,15 @@ export function AppShell() {
   const inspectorOpen = useSettings((s) => s.inspectorOpen);
   const toggleInspector = useSettings((s) => s.toggleInspector);
   const hasInspector = useInspector((s) => s.count > 0);
+  // The Plot workspace's inspector holds formulas and a symbol key, so it gets more room.
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const plotPage = pathname === "/plot";
+  const hiddenNav = useSettings((s) => s.hiddenNav);
+  const toggleNavHidden = useSettings((s) => s.toggleNavHidden);
+  const [showHidden, setShowHidden] = useState(false);
+  const shown = visibleNav(NAV, hiddenNav, showHidden, pathname);
+  // ⌘1-5 go to the first five entries the sidebar shows.
+  const routes = useMemo(() => NAV.filter((n) => !hiddenNav.includes(n.to)).map((n) => n.to), [hiddenNav]);
 
   return (
     <div className="relative flex h-full">
@@ -93,7 +130,7 @@ export function AppShell() {
         )}
         {chrome === "custom" && <WindowControls />}
       </div>
-      <GlobalShortcuts routes={ROUTES} />
+      <GlobalShortcuts routes={routes} />
       <Sidebar collapsed={collapsed}>
         <SidebarHeader>
           <AppIcon className="size-7 shrink-0" />
@@ -101,19 +138,50 @@ export function AppShell() {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            {NAV.map(({ to, label, icon: Icon }) => (
-              <SidebarItem
-                key={to}
-                render={<Link to={to} activeOptions={{ exact: to === "/" }} />}
-                icon={<Icon />}
-                label={label}
-              />
-            ))}
+            {shown.map(({ to, label, icon: Icon }) => {
+              const off = hiddenNav.includes(to);
+              return (
+                <div key={to} className="group/nav relative">
+                  <SidebarItem
+                    render={<Link to={to} activeOptions={{ exact: true }} />}
+                    active={navActive(to, pathname)}
+                    icon={<Icon />}
+                    label={label}
+                    className={cn(off && "opacity-50", !collapsed && "pr-9")}
+                  />
+                  <button
+                    type="button"
+                    aria-label={off ? `Show ${label}` : `Hide ${label}`}
+                    title={off ? `Show ${label} in the sidebar` : `Hide ${label} from the sidebar`}
+                    aria-pressed={off}
+                    onClick={() => toggleNavHidden(to)}
+                    className={cn(
+                      "absolute grid place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5",
+                      collapsed
+                        ? "-top-0.5 right-0.5 size-4 bg-surface-raised shadow-sm [&_svg]:size-3"
+                        : "top-1/2 right-1.5 size-6 -translate-y-1/2",
+                      // Always there in "show hidden"; otherwise only under the pointer or focus.
+                      showHidden ? "opacity-100" : "opacity-0 group-hover/nav:opacity-100",
+                    )}
+                  >
+                    {off ? <EyeOff /> : <Eye />}
+                  </button>
+                </div>
+              );
+            })}
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
           <BackendBadge compact={collapsed} />
           <AppearanceButton className={collapsed ? "size-8" : "ml-auto size-8"} />
+          <IconButton
+            className="size-8"
+            label={showHidden ? "Done hiding pages" : "Show hidden pages"}
+            aria-pressed={showHidden}
+            data-active={showHidden || undefined}
+            icon={showHidden ? <Eye /> : <EyeOff />}
+            onClick={() => setShowHidden((v) => !v)}
+          />
           <IconButton
             className="size-8"
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -128,7 +196,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
-      <InspectorHost />
+      <InspectorHost className={plotPage ? "w-[22rem]" : undefined} />
     </div>
   );
 }

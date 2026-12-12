@@ -21,6 +21,10 @@ export interface ViewportApi {
   frameAll: () => void;
   toggleOrtho: () => void;
   snap?: (v: ViewName) => void;
+  /** Sets the 3D camera without reporting it through onNav (linked views). */
+  setNav?: (n: Nav) => void;
+  /** Sets the 2D window without reporting it through onWindow (linked views). */
+  setWindow?: (w: { x: [number, number]; y: [number, number] }) => void;
 }
 
 export function View3D({
@@ -73,6 +77,12 @@ export function View3D({
     frameAll: () => setNav(frame(getNav(), [0, 0, 0], unitBoxRadius, aspect())),
     toggleOrtho: () => setNav(toggleOrtho(getNav())),
     snap: (v) => setNav(snapView(getNav(), v)),
+    setNav: (n) => {
+      touched.current = true;
+      navRef.current = n;
+      dirty.current = true;
+      setNavState(n);
+    },
   }));
 
   // Renderer lifetime

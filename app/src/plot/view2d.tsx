@@ -31,6 +31,7 @@ export function View2D({
   windowRef,
   apiRef,
   onHoverSeries,
+  onWindow,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -39,6 +40,8 @@ export function View2D({
   windowRef: React.RefObject<Window2D | null>;
   apiRef?: React.Ref<ViewportApi>;
   onHoverSeries?: (i: number | null) => void;
+  /** Called when the user pans or zooms (not when the window follows the data). */
+  onWindow?: (w: Window2D) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -54,10 +57,16 @@ export function View2D({
     windowRef.current = w;
     moved.current = user;
     setWin(w);
+    if (user) onWindow?.(w);
   };
   useImperativeHandle(apiRef, () => ({
     frameAll: () => put(homeWindow(model), false),
     toggleOrtho: () => {},
+    setWindow: (w) => {
+      windowRef.current = w;
+      moved.current = true;
+      setWin(w);
+    },
   }));
 
   // Follow the data until the user pans or zooms.

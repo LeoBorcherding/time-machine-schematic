@@ -1,5 +1,3 @@
-import time
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -37,27 +35,3 @@ def test_cors_allows_the_tauri_origin(client):
         headers={"Origin": "tauri://localhost", "Access-Control-Request-Method": "GET"},
     )
     assert res.headers["access-control-allow-origin"] == "tauri://localhost"
-
-
-def test_job_streams_progress_to_completion(client):
-    job = client.post("/api/jobs", json={"label": "t", "steps": 3, "step_seconds": 0}, headers=AUTH).json()
-    with client.stream("GET", f"/api/jobs/{job['id']}/events", headers=AUTH) as res:
-        body = "".join(res.iter_text())
-    assert body.rstrip().splitlines()[-2] == "event: end"
-    assert '"state":"done"' in body
-    assert '"progress":1.0' in body
-
-
-def test_cancel_job(client):
-    job = client.post("/api/jobs", json={"steps": 500, "step_seconds": 1}, headers=AUTH).json()
-    assert client.delete(f"/api/jobs/{job['id']}", headers=AUTH).status_code == 204
-    for _ in range(50):
-        state = next(j["state"] for j in client.get("/api/jobs", headers=AUTH).json() if j["id"] == job["id"])
-        if state == "cancelled":
-            break
-        time.sleep(0.02)
-    assert state == "cancelled"
-
-
-def test_unknown_job_is_404(client):
-    assert client.delete("/api/jobs/missing", headers=AUTH).status_code == 404

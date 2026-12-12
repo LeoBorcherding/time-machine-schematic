@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Download, PanelLeft, PanelRight, Star } from "@/components/icons";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Download, Gauge, PanelLeft, PanelRight, Star } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,6 +8,7 @@ import {
   MenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { plotDefById } from "@/research/plots";
 import { colorsFor } from "@/symbols/colors";
 import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
@@ -16,12 +18,32 @@ import { downloadBlob, exportPlot } from "./export";
 import { LIGHT, type Theme } from "./layout2d";
 import { type PlotModel, plotModel } from "./model";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
-import { savePlot } from "./store";
+import { recordExport, savePlot } from "./store";
+import { isGrid } from "./style";
 import { appTheme } from "./theme";
-import { type Nav, viewLabel } from "./three/nav";
+import { type Nav, type ViewName, viewLabel } from "./three/nav";
 import type { Backend } from "./three/scene";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
+import { adhocKey, stashSpec } from "./workspace/adhoc";
+import { encodeParams } from "./workspace/url";
+
+/** What a page can ask of a mounted PlotView (the Plot workspace's inspector and compare mode). */
+export interface PlotViewHandle {
+  frameAll: () => void;
+  snap: (v: ViewName) => void;
+  toggleOrtho: () => void;
+  /** Renders the plot as it is on screen (camera, window, params, hidden series). */
+  render: (format: "png" | "svg" | "pdf") => Promise<Blob>;
+  /** Renders, downloads and remembers the file for the gallery. */
+  exportAs: (format: "png" | "svg" | "pdf") => Promise<void>;
+  /** Saves to the plot library; resolves to the new id. */
+  save: () => Promise<number>;
+  nav: () => Nav | null;
+  setNav: (n: Nav) => void;
+  window: () => Window2D | null;
+  setWindow: (w: Window2D) => void;
+}
 
 const union = (a: Extent, b: Extent): Extent => ({
   x: [Math.min(a.x[0], b.x[0]), Math.max(a.x[1], b.x[1])],
@@ -41,6 +63,18 @@ export function PlotView({
   outliner: outlinerDefault,
   properties: propertiesDefault,
   forceWebGL,
+  params: paramsProp,
+  onParamsChange,
+  scales: scalesProp,
+  onScalesChange,
+  colormap,
+  fill,
+  noProperties,
+  workspaceLink = true,
+  handle,
+  onNav: onNavProp,
+  onWindow,
+  headerExtra,
 }: {
   spec: PlotSpec;
   height?: number | string;
@@ -50,18 +84,54 @@ export function PlotView({
   outliner?: boolean;
   properties?: boolean;
   forceWebGL?: boolean;
+  /** Controlled slider values; without them the plot keeps its own. */
+  params?: Record<string, number>;
+  onParamsChange?: (p: Record<string, number>) => void;
+  /** Controlled axis scales. */
+  scales?: Scales;
+  onScalesChange?: (s: Scales) => void;
+  /** Draws every surface and heatmap with this colormap instead of its own. */
+  colormap?: string;
+  /** Fill the parent (height 100%, no resize grip). */
+  fill?: boolean;
+  /** No properties panel at all: the page shows the controls itself. */
+  noProperties?: boolean;
+  /**
+   * The "Open in Plot workspace" header button. On by default; it points at `/plot?id=<spec.id>`
+   * with the current slider values (plots outside the research registry are handed over for the
+   * session). Pass a library key to point somewhere else, or false to hide it.
+   */
+  workspaceLink?: boolean | string;
+  handle?: React.Ref<PlotViewHandle>;
+  onNav?: (n: Nav) => void;
+  onWindow?: (w: Window2D) => void;
+  /** Extra header buttons, before the export menu. */
+  headerExtra?: React.ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [params, setParams] = useState(() => defaultParams(spec.params));
+  const [paramsLocal, setParamsLocal] = useState(() => defaultParams(spec.params));
+  const params = paramsProp ?? paramsLocal;
+  const setParams = (p: Record<string, number>) => {
+    onParamsChange?.(p);
+    if (!paramsProp) setParamsLocal(p);
+  };
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(!!spec.animate);
   const [speed, setSpeed] = useState(1);
   const [hiddenSet, setHidden] = useState<Set<number>>(() => new Set());
   const [solo, setSolo] = useState<number | null>(null);
-  const [scales, setScales] = useState<Scales>({});
+  const [scalesLocal, setScalesLocal] = useState<Scales>({});
+  const scales = scalesProp ?? scalesLocal;
+  const setScales = (s: Scales) => {
+    onScalesChange?.(s);
+    if (!scalesProp) setScalesLocal(s);
+  };
   const [hoverLocal, setHoverLocal] = useState<number | null>(null);
   const [showOutliner, setShowOutliner] = useState(outlinerDefault ?? true);
-  const [showProps, setShowProps] = useState(propertiesDefault ?? !!(spec.params?.length || spec.animate));
+  const [showPropsState, setShowProps] = useState(
+    propertiesDefault ?? !!(spec.params?.length || spec.animate),
+  );
+  const showProps = showPropsState && !noProperties;
   const [theme, setTheme] = useState<Theme>(LIGHT);
   const [backend, setBackend] = useState<Backend | "failed" | null>(null);
   const [navText, setNavText] = useState("");
@@ -124,11 +194,12 @@ export function PlotView({
   const ext = useRef<{ key: string; extent: Extent } | null>(null);
   const model: PlotModel = useMemo(() => {
     const m = plotModel(spec, { params, t, scales, hidden, symbolColors });
+    if (colormap) m.series = m.series.map((s) => (isGrid(s) ? { ...s, colormap } : s));
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
     if (spec.animate && ext.current?.key === key) m.extent = union(ext.current.extent, m.extent);
     ext.current = { key, extent: m.extent };
     return m;
-  }, [spec, params, t, scales, hidden, symbolColors]);
+  }, [spec, params, t, scales, hidden, symbolColors, colormap]);
 
   const symHovered = useMemo(() => {
     if (!symHover) return null;
@@ -137,25 +208,37 @@ export function PlotView({
   }, [symHover, model.series]);
   const hovered = hoverLocal ?? symHovered;
 
+  // What is on screen, with the colormap override baked in for the exporter and the store.
+  const shown = (): PlotSpec =>
+    colormap
+      ? {
+          ...spec,
+          series: spec.series.map((s) => (isGrid(s) ? { ...s, colormap } : s)),
+          build:
+            spec.build && ((p, tt) => spec.build!(p, tt).map((s) => (isGrid(s) ? { ...s, colormap } : s))),
+        }
+      : spec;
+  const renderBlob = (format: "png" | "svg" | "pdf") => {
+    const r = root.current?.querySelector("[role=application]")?.getBoundingClientRect();
+    return exportPlot(shown(), {
+      width: Math.round(Math.max(480, r?.width ?? 800)),
+      height: Math.round(Math.max(320, r?.height ?? 500)),
+      format,
+      params,
+      t,
+      scales,
+      hidden,
+      nav: navRef.current ?? undefined,
+      window: windowRef.current ?? undefined,
+      forceWebGL,
+    });
+  };
   const doExport = async (format: "png" | "svg" | "pdf") => {
     setBusy(format);
     try {
-      const r = root.current?.querySelector("[role=application]")?.getBoundingClientRect();
-      const w = Math.round(Math.max(480, r?.width ?? 800));
-      const h = Math.round(Math.max(320, r?.height ?? 500));
-      const blob = await exportPlot(spec, {
-        width: w,
-        height: h,
-        format,
-        params,
-        t,
-        scales,
-        hidden,
-        nav: navRef.current ?? undefined,
-        window: windowRef.current ?? undefined,
-        forceWebGL,
-      });
+      const blob = await renderBlob(format);
       await downloadBlob(blob, `${spec.id}.${format}`);
+      await recordExport(spec, format, blob).catch(() => undefined);
     } catch (e) {
       console.error("export failed", e);
     } finally {
@@ -165,11 +248,37 @@ export function PlotView({
   const doSave = async () => {
     setBusy("save");
     try {
-      await savePlot(spec, { params, t });
+      return await savePlot(shown(), { params, t });
     } finally {
       setBusy(null);
     }
   };
+
+  useImperativeHandle(handle, () => ({
+    frameAll: () => api.current?.frameAll(),
+    snap: (v) => api.current?.snap?.(v),
+    toggleOrtho: () => api.current?.toggleOrtho(),
+    render: renderBlob,
+    exportAs: doExport,
+    save: doSave,
+    nav: () => navRef.current,
+    setNav: (n) => {
+      api.current?.setNav?.(n);
+      setNavText(viewLabel(n));
+    },
+    window: () => windowRef.current,
+    setWindow: (w) => api.current?.setWindow?.(w),
+  }));
+
+  // Research plots link by id; anything else is handed to the workspace for this session.
+  const link =
+    workspaceLink === false
+      ? null
+      : typeof workspaceLink === "string"
+        ? workspaceLink
+        : plotDefById.has(spec.id) && spec.provenance === "computed-from-austins-model"
+          ? spec.id
+          : adhocKey(spec.id);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest("input,select,textarea")) return;
@@ -184,7 +293,7 @@ export function PlotView({
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "n" || e.key === "N") {
+    if ((e.key === "n" || e.key === "N") && !noProperties) {
       e.preventDefault();
       setShowProps((v) => !v);
     } else if (e.key === "t" || e.key === "T") {
@@ -199,6 +308,7 @@ export function PlotView({
   const onNav = (n: Nav) => {
     const s = viewLabel(n);
     setNavText((p) => (p === s ? p : s));
+    onNavProp?.(n);
   };
 
   return (
@@ -211,14 +321,18 @@ export function PlotView({
         maximized && "fixed inset-0 z-50 rounded-none border-0",
         className,
       )}
-      style={{ height: maximized ? "100vh" : h }}
+      style={{ height: maximized ? "100vh" : fill ? "100%" : h }}
     >
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-1.5 text-xs">
         <HeaderButton active={showOutliner} title="Outliner (T)" onClick={() => setShowOutliner((v) => !v)}>
           <PanelLeft />
         </HeaderButton>
         <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
-        {spec.provenance && <ProvenanceBadge p={spec.provenance} />}
+        {spec.provenance && (
+          <span className="hidden shrink-0 @lg:inline-flex">
+            <ProvenanceBadge p={spec.provenance} />
+          </span>
+        )}
         <span className="ml-auto" />
         {spec.dims === 3 && (
           <>
@@ -241,6 +355,19 @@ export function PlotView({
         <HeaderButton title="Frame all (. or Home)" onClick={() => api.current?.frameAll()}>
           <FrameIcon />
         </HeaderButton>
+        {headerExtra}
+        {link && (
+          <Link
+            to="/plot"
+            search={{ id: link, p: encodeParams(params, spec.params) }}
+            onClick={() => link.startsWith("adhoc:") && stashSpec(spec)}
+            title="Open in Plot workspace"
+            aria-label="Open in Plot workspace"
+            className={HB}
+          >
+            <Gauge />
+          </Link>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -270,9 +397,11 @@ export function PlotView({
         >
           {maximized ? <RestoreIcon /> : <MaximizeIcon />}
         </HeaderButton>
-        <HeaderButton active={showProps} title="Properties (N)" onClick={() => setShowProps((v) => !v)}>
-          <PanelRight />
-        </HeaderButton>
+        {!noProperties && (
+          <HeaderButton active={showProps} title="Properties (N)" onClick={() => setShowProps((v) => !v)}>
+            <PanelRight />
+          </HeaderButton>
+        )}
       </div>
       <div className="relative flex min-h-0 flex-1">
         {showOutliner && (
@@ -314,6 +443,7 @@ export function PlotView({
               theme={theme}
               windowRef={windowRef}
               apiRef={api}
+              onWindow={onWindow}
               onHoverSeries={(i) => {
                 setHoverLocal(i);
                 const s = i == null ? undefined : model.series[i];
@@ -332,7 +462,7 @@ export function PlotView({
             spec={spec}
             model={model}
             params={params}
-            onParam={(id, v) => setParams((p) => ({ ...p, [id]: v }))}
+            onParam={(id, v) => setParams({ ...params, [id]: v })}
             onResetParams={() => setParams(defaultParams(spec.params))}
             t={t}
             playing={playing}
@@ -341,11 +471,11 @@ export function PlotView({
             speed={speed}
             onSpeed={setSpeed}
             scales={scales}
-            onScale={(k: AxisKey, s) => setScales((c) => ({ ...c, [k]: s }))}
+            onScale={(k: AxisKey, s) => setScales({ ...scales, [k]: s })}
           />
         )}
       </div>
-      {!maximized && (
+      {!maximized && !fill && (
         <ResizeHandle
           onResize={(px) => setH(px)}
           onDone={(px) => localStorage.setItem(`tm-plot-h:${spec.id}`, String(px))}
