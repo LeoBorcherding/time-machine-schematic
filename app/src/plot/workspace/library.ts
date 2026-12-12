@@ -4,7 +4,7 @@
 import type { SourceRef } from "@/symbols/contract";
 import type { Param, PlotJSON, PlotSpec, Series } from "../contract";
 
-export type LibraryKind = "research" | "agent" | "saved" | "adhoc";
+export type LibraryKind = "research" | "formula" | "agent" | "saved" | "adhoc";
 
 export interface LibraryEntry {
   /** URL key: a research plot id, `agent:<record id>` or `saved:<n>`. */
@@ -139,6 +139,17 @@ export interface SavedLike {
   thumbnail?: Blob;
 }
 
+/** A formula the user typed (the formula bar's "Your formulas"). */
+export interface FormulaLike {
+  id: string;
+  title: string;
+  expr: string;
+  axes: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const formulaKey = (id: string) => `formula:${id}`;
 export const agentKey = (id: string) => `agent:${id}`;
 export const savedKey = (id: number) => `saved:${id}`;
 
@@ -146,6 +157,7 @@ export function parseKey(key: string): { kind: LibraryKind; id: string } {
   if (key.startsWith("agent:")) return { kind: "agent", id: key.slice(6) };
   if (key.startsWith("saved:")) return { kind: "saved", id: key.slice(6) };
   if (key.startsWith("adhoc:")) return { kind: "adhoc", id: key.slice(6) };
+  if (key.startsWith("formula:")) return { kind: "formula", id: key.slice(8) };
   return { kind: "research", id: key };
 }
 
@@ -177,6 +189,7 @@ export function buildLibrary(input: {
   groups: GroupLike[];
   agent?: AgentLike[];
   saved?: SavedLike[];
+  formulas?: FormulaLike[];
   visuals?: VisualLike[];
 }): LibraryEntry[] {
   const demosOf = demoIndex(input.visuals ?? []);
@@ -278,7 +291,22 @@ export function buildLibrary(input: {
       ),
     }));
 
-  return [...research, ...agent, ...saved];
+  const formulas: LibraryEntry[] = [...(input.formulas ?? [])]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((f) => ({
+      key: formulaKey(f.id),
+      kind: "formula",
+      title: f.title || f.expr,
+      group: "formula",
+      topics: [],
+      dims: f.axes.length > 1 ? 3 : 2,
+      params: [],
+      demos: [],
+      createdAt: f.createdAt,
+      text: hay(f.title, f.expr, ...f.axes, "your formula typed"),
+    }));
+
+  return [...research, ...formulas, ...agent, ...saved];
 }
 
 export interface LibraryFilter {
@@ -355,6 +383,11 @@ export function pageSections(entries: LibraryEntry[]): LibrarySection[] {
     entries.filter((e) => e.kind === "research" && e.demos.length === 0),
   );
   rest(
+    "formula",
+    "Your formulas",
+    entries.filter((e) => e.kind === "formula"),
+  );
+  rest(
     "agent",
     "Agent plots",
     entries.filter((e) => e.kind === "agent"),
@@ -377,6 +410,7 @@ export function pageChips(entries: LibraryEntry[]): { id: string; label: string;
       count: n((e) => e.demos.some((d) => d.page === p.id)),
     })),
     { id: "page:models", label: "Models", count: n((e) => e.kind === "research" && e.demos.length === 0) },
+    { id: "formula", label: "Yours", count: n((e) => e.kind === "formula") },
     { id: "agent", label: "Agent", count: n((e) => e.kind === "agent") },
     { id: "saved", label: "Saved", count: n((e) => e.kind === "saved") },
   ].filter((c) => c.count > 0);
@@ -386,6 +420,7 @@ export function pageChips(entries: LibraryEntry[]): { id: string; label: string;
 export function librarySections(entries: LibraryEntry[], groups: GroupLike[]): LibrarySection[] {
   const titles = new Map([
     ...groups.map((g) => [g.id, g.title] as const),
+    ["formula", "Your formulas"] as const,
     ["agent", "Agent plots"] as const,
     ["saved", "Saved plots"] as const,
     ["other", "Other models"] as const,
@@ -435,6 +470,7 @@ export function libraryChips(
   const short = (g: GroupLike) => g.id.charAt(0).toUpperCase() + g.id.slice(1);
   return [
     ...groups.map((g) => ({ id: g.id, label: short(g), count: count.get(g.id) ?? 0 })),
+    { id: "formula", label: "Yours", count: count.get("formula") ?? 0 },
     { id: "agent", label: "Agent", count: count.get("agent") ?? 0 },
     { id: "saved", label: "Saved", count: count.get("saved") ?? 0 },
   ].filter((c) => c.count > 0);

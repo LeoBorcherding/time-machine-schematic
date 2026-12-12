@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { Page } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import type { PlotSpec, Series } from "@/plot";
-import { PlotView } from "@/plot";
+import { PlotDeck, PlotView } from "@/plot";
 import { CodeView, type Formula, type SymbolDef, SymbolKey, Tex, useSymbolColors } from "@/symbols";
 
 export const Route = createFileRoute("/plot-lab")({
@@ -323,7 +323,7 @@ function PlotLab() {
     code: WAVE_CODE,
     plots: [wave],
   });
-  const demos = useMemo(() => [lines2d(), logPlot(), heat2d(), scene3d(), floor3d()], []);
+  const demos = useMemo(() => [lines2d(), logPlot(), heat2d(), scene3d(), floor3d(), big], []);
   return (
     <Page
       wide
@@ -343,12 +343,7 @@ function PlotLab() {
           <SymbolKey symbols={WAVE_SYMBOLS} colors={colors} />
         </div>
       </Card>
-      <div className="grid gap-4 xl:grid-cols-2">
-        {demos.map((s) => (
-          <PlotView key={s.id} spec={s} height={400} />
-        ))}
-      </div>
-      <PlotView spec={big} height={440} outliner={false} />
+      <PlotDeck id="plot-lab" plots={demos} height={440} />
     </Page>
   );
 }

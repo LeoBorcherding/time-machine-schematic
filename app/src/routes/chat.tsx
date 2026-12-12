@@ -19,8 +19,11 @@ import { cn } from "@/lib/utils";
 const PANELS: AgentTab[] = ["plots", "entities", "runs"];
 
 export const Route = createFileRoute("/chat")({
-  validateSearch: (s: Record<string, unknown>): { panel?: AgentTab } =>
-    PANELS.includes(s.panel as AgentTab) ? { panel: s.panel as AgentTab } : {},
+  // `q` prefills the message box (the Plot workspace's "Ask Claude to plot this").
+  validateSearch: (s: Record<string, unknown>): { panel?: AgentTab; q?: string } => ({
+    ...(PANELS.includes(s.panel as AgentTab) ? { panel: s.panel as AgentTab } : {}),
+    ...(typeof s.q === "string" && s.q ? { q: s.q.slice(0, 4000) } : {}),
+  }),
   component: Chat,
 });
 
@@ -145,8 +148,8 @@ function Turn({ m, openPanel }: { m: ChatMessage; openPanel: (t: AgentTab) => vo
 function Chat() {
   const ready = useBackend((s) => s.status.state === "ready");
   const { messages, papers, files, send, stop, reset, removePaper, removeFile } = useAgentChat();
-  const [draft, setDraft] = useState("");
-  const { panel } = Route.useSearch();
+  const { panel, q } = Route.useSearch();
+  const [draft, setDraft] = useState(q ?? "");
   const navigate = useNavigate();
   const setPanel = (t: AgentTab | undefined) => void navigate({ to: "/chat", search: t ? { panel: t } : {} });
   const busy = messages.some((m) => m.state === "streaming");

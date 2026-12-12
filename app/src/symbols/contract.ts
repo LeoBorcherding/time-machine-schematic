@@ -43,8 +43,11 @@ export interface Formula {
   tex: string;
   symbols: SymbolId[];
   source: SourceRef;
-  /** "austin" = transcribed verbatim from his files; "agent" = created by the math agent, never mixed. */
-  origin: "austin" | "agent";
+  /**
+   * "austin" = transcribed verbatim from his files; "agent" = created by the math agent; "user" =
+   * typed into the Plot workspace's formula bar. Never mixed.
+   */
+  origin: "austin" | "agent" | "user";
   note?: string;
 }
 
