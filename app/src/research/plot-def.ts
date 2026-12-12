@@ -60,7 +60,10 @@ export function line(
 const memos = new WeakMap<LabGetter, Map<string, unknown>>();
 export function memo<T>(get: LabGetter, key: string, make: () => T): T {
   let m = memos.get(get);
-  if (!m) memos.set(get, (m = new Map()));
+  if (!m) {
+    m = new Map();
+    memos.set(get, m);
+  }
   if (!m.has(key)) m.set(key, make());
   return m.get(key) as T;
 }
