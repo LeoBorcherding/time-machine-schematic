@@ -10,15 +10,29 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgentRouteImport } from './routes/agent'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as PapersIndexRouteImport } from './routes/papers.index'
+import { Route as PapersPaperIdRouteImport } from './routes/papers.$paperId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentRoute = AgentRouteImport.update({
+  id: '/agent',
+  path: '/agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JobsRoute = JobsRouteImport.update({
@@ -46,47 +60,104 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PapersIndexRoute = PapersIndexRouteImport.update({
+  id: '/papers/',
+  path: '/papers/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PapersPaperIdRoute = PapersPaperIdRouteImport.update({
+  id: '/papers/$paperId',
+  path: '/papers/$paperId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/agent': typeof AgentRoute
+  '/chat': typeof ChatRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/papers/': typeof PapersIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/agent': typeof AgentRoute
+  '/chat': typeof ChatRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/papers': typeof PapersIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/agent': typeof AgentRoute
+  '/chat': typeof ChatRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/papers/': typeof PapersIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  fullPaths:
+    | '/'
+    | '/agent'
+    | '/chat'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/papers/$paperId'
+    | '/papers/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
-  id: '__root__' | '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  to:
+    | '/'
+    | '/agent'
+    | '/chat'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/papers/$paperId'
+    | '/papers'
+  id:
+    | '__root__'
+    | '/'
+    | '/agent'
+    | '/chat'
+    | '/jobs'
+    | '/notes'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+    | '/papers/$paperId'
+    | '/papers/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AgentRoute: typeof AgentRoute
+  ChatRoute: typeof ChatRoute
   JobsRoute: typeof JobsRoute
   NotesRoute: typeof NotesRoute
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
+  PapersPaperIdRoute: typeof PapersPaperIdRoute
+  PapersIndexRoute: typeof PapersIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -96,6 +167,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agent': {
+      id: '/agent'
+      path: '/agent'
+      fullPath: '/agent'
+      preLoaderRoute: typeof AgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/jobs': {
@@ -133,16 +218,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/papers/': {
+      id: '/papers/'
+      path: '/papers'
+      fullPath: '/papers/'
+      preLoaderRoute: typeof PapersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/papers/$paperId': {
+      id: '/papers/$paperId'
+      path: '/papers/$paperId'
+      fullPath: '/papers/$paperId'
+      preLoaderRoute: typeof PapersPaperIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AgentRoute: AgentRoute,
+  ChatRoute: ChatRoute,
   JobsRoute: JobsRoute,
   NotesRoute: NotesRoute,
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
+  PapersPaperIdRoute: PapersPaperIdRoute,
+  PapersIndexRoute: PapersIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

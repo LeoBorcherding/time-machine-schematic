@@ -40,7 +40,8 @@ def handle(msg: dict[str, Any], ctx: ToolContext) -> dict[str, Any] | None:
         try:
             out = call(params.get("name", ""), params.get("arguments") or {}, ctx)
             text = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)
-            return {"content": [{"type": "text", "text": text}], "isError": False}
+            failed = isinstance(out, dict) and set(out) == {"error"}
+            return {"content": [{"type": "text", "text": text}], "isError": failed}
         except Exception as exc:  # noqa: BLE001 - every failure goes back to the model as a tool error
             return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
     raise KeyError(method)

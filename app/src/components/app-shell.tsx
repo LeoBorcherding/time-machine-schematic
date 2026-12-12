@@ -6,8 +6,11 @@ import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
+  Bot,
+  FileText,
   LayoutDashboard,
   type LucideIcon,
+  MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelRight,
@@ -34,6 +37,9 @@ import { useSettings } from "@/stores/settings";
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/papers", label: "Papers", icon: FileText },
+  { to: "/agent", label: "Agent entities", icon: Bot },
   { to: "/notes", label: "Notes", icon: NotebookPen },
   { to: "/jobs", label: "Jobs", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },

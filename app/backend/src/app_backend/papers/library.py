@@ -50,7 +50,7 @@ AUSTIN_PAGES = ["index.html", "temporal-mechanics.html", "time_machine.html"]
 
 
 def lib_dir() -> Path:
-    d = data_dir() / "papers"
+    d = data_dir() / "library"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

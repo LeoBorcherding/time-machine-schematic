@@ -5,7 +5,7 @@ Contract (stable; other sessions add tools by dropping a module in this folder):
     # app_backend/agent/tools/<anything>.py
     from . import ToolContext
 
-    def _handler(args: dict, ctx: ToolContext) -> dict | list | str:
+    def _handler(args: dict, ctx: ToolContext) -> dict | list | str:   # or just (args: dict)
         ...
 
     TOOLS = [
@@ -18,13 +18,15 @@ Contract (stable; other sessions add tools by dropping a module in this folder):
     ]
 
 Every module here that defines a module-level `TOOLS: list[dict]` is registered automatically; there is
-no list to edit. A handler gets the parsed arguments and a ToolContext, returns anything JSON-serializable,
-and raises `ToolError` (or any exception) for a failure Claude should see. Handlers run in the MCP server
-subprocess, synchronously, one call at a time. A module that fails to import is skipped and reported by
-`load_errors()` rather than taking the other tools down.
+no list to edit. A handler gets the parsed arguments (and a ToolContext if it takes a second parameter),
+returns anything JSON-serializable, and either raises (`ToolError` or anything else) or returns
+`{"error": "..."}` for a failure Claude should see; both reach Claude as a tool error. Handlers run in
+the MCP server subprocess, synchronously, one call at a time. A module that fails to import is skipped
+and reported by `load_errors()` rather than taking the other tools down.
 """
 
 import importlib
+import inspect
 import pkgutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -90,4 +92,14 @@ def call(name: str, args: dict[str, Any], ctx: ToolContext | None = None) -> Any
     tool = registry().get(name)
     if tool is None:
         raise ToolError(f"unknown tool {name!r}")
-    return tool["handler"](args or {}, ctx or ToolContext())
+    handler = tool["handler"]
+    return handler(args or {}, ctx or ToolContext()) if _takes_ctx(handler) else handler(args or {})
+
+
+def _takes_ctx(fn: Callable[..., Any]) -> bool:
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return True
+    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 2 or any(p.kind == p.VAR_POSITIONAL for p in params)

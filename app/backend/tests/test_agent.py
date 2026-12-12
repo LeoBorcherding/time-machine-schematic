@@ -143,6 +143,25 @@ def test_entities_are_agent_origin_and_need_sources(data):
     assert not list(repo_root().glob("**/agent-*.json"))
 
 
+def test_one_argument_handlers_and_error_dicts(monkeypatch):
+    from app_backend.agent import tools as reg
+
+    tools = dict(reg.registry())
+    tools["echo"] = {
+        "name": "echo",
+        "description": "d",
+        "input_schema": {"type": "object"},
+        "handler": lambda args: {"error": "nope"} if args.get("fail") else args,
+        "module": "x",
+    }
+    monkeypatch.setattr(reg, "_registry", tools)
+    assert call("echo", {"a": 1}) == {"a": 1}
+    res = handle(
+        {"id": 1, "method": "tools/call", "params": {"name": "echo", "arguments": {"fail": True}}}, ctx()
+    )
+    assert res["isError"]
+
+
 def test_mcp_server_speaks_tools_protocol():
     init = handle({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, ctx())
     assert init["serverInfo"]["name"] == "tm" and "tools" in init["capabilities"]
