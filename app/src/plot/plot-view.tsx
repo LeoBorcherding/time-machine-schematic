@@ -18,6 +18,7 @@ import { downloadBlob, exportPlot } from "./export";
 import { LIGHT, type Theme } from "./layout2d";
 import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
+import { optionSummary } from "./options";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { recordExport, savePlot } from "./store";
 import { isGrid } from "./style";
@@ -330,6 +331,11 @@ export function PlotView({
           <PanelLeft />
         </HeaderButton>
         <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
+        {optionSummary(spec.params, params) && (
+          <span className="min-w-0 shrink truncate text-ink-muted" data-option-summary>
+            {optionSummary(spec.params, params)}
+          </span>
+        )}
         {(spec.provenance || spec.byUser) && (
           <span className="hidden shrink-0 @lg:inline-flex">
             <ProvenanceBadge p={spec.provenance ?? "user"} />

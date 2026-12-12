@@ -3,6 +3,7 @@
 // research topic tree. Pure functions; the hooks that feed it live in use-library.ts.
 import type { SourceRef } from "@/symbols/contract";
 import type { Param, PlotJSON, PlotSpec, Series } from "../contract";
+import { paramOptions } from "../options";
 
 export type LibraryKind = "research" | "formula" | "agent" | "saved" | "adhoc";
 
@@ -222,7 +223,7 @@ export function buildLibrary(input: {
         d.source.file,
         d.note,
         axisText(d.axes),
-        ...(d.params ?? []).map((p) => p.label),
+        ...(d.params ?? []).flatMap((p) => [p.label, ...(paramOptions(p) ?? []).map((o) => o.label)]),
         ...(d.formulas ?? []),
         ...known.map((t) => topicById.get(t)?.title),
         groupById.get(group)?.title,

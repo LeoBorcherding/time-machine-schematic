@@ -79,6 +79,8 @@ export interface Param {
   max: number;
   step?: number;
   value: number;
+  /** A choice, not a quantity: the value is one of these, shown by label (never as a slider). */
+  options?: { value: number; label: string }[];
 }
 
 export interface PlotSpec {
