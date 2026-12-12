@@ -9,6 +9,7 @@ export {
   serializePlot,
   toPlotJSON,
 } from "./data";
+export { type DeckItem, deckStep, PlotDeck, type PlotDeckProps } from "./deck";
 export { toSVG } from "./draw";
 export type { Backend, Nav, ViewName } from "./engine";
 export {

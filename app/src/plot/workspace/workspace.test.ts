@@ -363,11 +363,10 @@ describe("library by original page", () => {
   it("filters and searches by page and by demo name", () => {
     expect(searchLibrary(lib, { group: "page:paper" }).map((e) => e.key)).toEqual([ids[2]]);
     expect(searchLibrary(lib, { group: "page:models" }).every((e) => e.demos.length === 0)).toBe(true);
-    expect(
-      searchLibrary(lib, { q: "early sim" })
-        .map((e) => e.key)
-        .sort(),
-    ).toEqual([ids[0], ids[1]].sort());
+    // Real plots may also match these words in their own text; the demo name must find its plots.
+    expect(searchLibrary(lib, { q: "early sim" }).map((e) => e.key)).toEqual(
+      expect.arrayContaining([ids[0], ids[1]]),
+    );
     const chips = pageChips(lib);
     expect(chips.map((c) => c.id)).toEqual([
       "page:explainer",

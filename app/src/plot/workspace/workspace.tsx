@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import type { PlotRecord } from "@/agent/api";
-import { PanelLeft, Pin, X } from "@/components/icons";
+import { PanelLeft, Pencil, Pin, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Inspector } from "@/components/ui/inspector";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -13,11 +13,22 @@ import { groups, plotDefById, symbolColors } from "@/research/registry";
 import type { PlotSpec } from "../contract";
 import { defaultParams, resolveSeries, type Scales } from "../data";
 import type { Nav } from "../engine";
+import type { UserFormula } from "../formula/spec";
+import { blankFormula, useUserFormulas } from "../formula/store";
 import { PlotView, type PlotViewHandle } from "../plot-view";
 import type { Window2D } from "../view2d";
 import { stashedSpec } from "./adhoc";
+import { FormulaBar, useFormulaDraft } from "./formula-bar";
 import { InspectorPane } from "./inspector-pane";
-import { adhocEntry, allAxesMatch, type LibraryEntry, neighbour, overlaySpec, parseKey } from "./library";
+import {
+  adhocEntry,
+  allAxesMatch,
+  formulaKey,
+  type LibraryEntry,
+  neighbour,
+  overlaySpec,
+  parseKey,
+} from "./library";
 import { KindBadge, LibraryPane } from "./library-pane";
 import { pushRecent, recentPlots } from "./recent";
 import {
@@ -31,6 +42,8 @@ import {
   togglePinned,
 } from "./url";
 import { type SpecState, useLibrary, useSpecs } from "./use-library";
+
+const IDLE_FORMULA = blankFormula();
 
 /** Per-plot view state for the session, so switching plots (or pages) and coming back keeps it. */
 const useWorkspace = create<{
@@ -148,6 +161,7 @@ const SHORTCUTS: [string, string][] = [
   ["Enter", "Open the highlighted plot"],
   ["[  ]", "Previous / next plot"],
   ["P", "Pin or unpin the plot for compare"],
+  ["F", "Formula bar: type a formula and plot it"],
   ["?", "This list"],
   ["Ctrl+Space", "Maximize the plot (Esc restores)"],
   ["T", "Outliner: show, hide and solo series"],
@@ -399,6 +413,34 @@ export function PlotWorkspace({
     return () => clearTimeout(id);
   }, [q, setSearch]);
 
+  // Formula bar: while open, the stage shows what's being typed.
+  const [formula, setFormula] = useState<UserFormula | null>(null);
+  const draft = useFormulaDraft(formula ?? IDLE_FORMULA);
+  const lastHis = useRef<PlotSpec | null>(null);
+  if (focusedSpec && focused?.kind === "research") lastHis.current = focusedSpec;
+  const openFormula = (f?: UserFormula) => {
+    if (f) return setFormula(f);
+    const own =
+      focused?.kind === "formula"
+        ? useUserFormulas.getState().formulas.find((x) => x.id === parseKey(focused.key).id)
+        : undefined;
+    setFormula((cur) => cur ?? own ?? blankFormula());
+  };
+
+  const drafting = !!formula && !comparing && !!draft.spec;
+  const draftKey = formula ? `draft:${formula.id}` : "";
+  const draftEntry: LibraryEntry | undefined = useMemo(
+    () =>
+      formula && draft.spec
+        ? { ...adhocEntry(draftKey, draft.spec), kind: "formula", group: "formula" }
+        : undefined,
+    [formula, draft.spec, draftKey],
+  );
+  const draftParams = useMemo(
+    () => ({ ...defaultParams(draft.spec?.params), ...ws.params[draftKey] }),
+    [draft.spec, ws.params, draftKey],
+  );
+
   // Keyboard
   const searchRef = useRef<HTMLInputElement>(null);
   const orderRef = useRef<LibraryEntry[]>([]);
@@ -407,8 +449,8 @@ export function PlotWorkspace({
   const onOrder = useCallback((o: LibraryEntry[]) => {
     orderRef.current = o;
   }, []);
-  const live = useRef({ focusedKey, cursor, open, pin });
-  live.current = { focusedKey, cursor, open, pin };
+  const live = useRef({ focusedKey, cursor, open, pin, openFormula: () => {} });
+  live.current = { focusedKey, cursor, open, pin, openFormula: () => openFormula() };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -461,6 +503,9 @@ export function PlotWorkspace({
         e.preventDefault();
         setCursor(undefined);
         go(next.key);
+      } else if ((e.key === "f" || e.key === "F") && !t?.closest?.("[role=application]")) {
+        e.preventDefault();
+        live.current.openFormula();
       } else if ((e.key === "p" || e.key === "P") && cur) {
         e.preventDefault();
         togglePin(cur);
@@ -526,9 +571,13 @@ export function PlotWorkspace({
           {focused && (
             <div className="flex min-w-0 items-baseline gap-2">
               <h1 className="truncate text-sm font-semibold">
-                {comparing ? `Comparing ${pinned.length} plots` : focused.title}
+                {comparing
+                  ? `Comparing ${pinned.length} plots`
+                  : drafting
+                    ? formula?.title.trim() || "New formula"
+                    : focused.title}
               </h1>
-              {!comparing && <KindBadge kind={focused.kind} />}
+              {!comparing && <KindBadge kind={drafting ? "formula" : focused.kind} />}
               {!comparing && (group || focused.topicTitle) && (
                 <span className="hidden truncate text-xs text-ink-muted lg:inline">
                   {[group?.title, focused.topicTitle].filter(Boolean).join(" / ")}
@@ -581,8 +630,38 @@ export function PlotWorkspace({
               <Pin /> {pinnedAll.includes(focused.key) ? "Pinned: pick another to compare" : "Compare"}
             </Button>
           )}
+          {!comparing && (
+            <Button
+              size="sm"
+              variant={formula ? "secondary" : "ghost"}
+              title="Type a formula and plot it (F)"
+              aria-pressed={!!formula}
+              onClick={() => (formula ? setFormula(null) : openFormula())}
+            >
+              {focused?.kind === "formula" && !formula ? (
+                <>
+                  <Pencil /> Edit formula
+                </>
+              ) : (
+                <>
+                  <span className="font-serif italic">ƒ</span> Formula
+                </>
+              )}
+            </Button>
+          )}
           <ShortcutsHelp open={help} onOpenChange={setHelp} />
         </div>
+        {formula && !comparing && (
+          <FormulaBar
+            draft={formula}
+            onDraft={setFormula}
+            parsed={draft.parsed}
+            error={draft.error}
+            matchSpec={lastHis.current ?? undefined}
+            onSaved={(id) => open(formulaKey(id))}
+            onClose={() => setFormula(null)}
+          />
+        )}
 
         <div className="min-h-0 flex-1 p-2">
           {unknown && !comparing ? (
@@ -594,6 +673,24 @@ export function PlotWorkspace({
             <StageMessage>
               <Spinner />
             </StageMessage>
+          ) : formula && !comparing ? (
+            draftEntry && draft.spec ? (
+              <PlotPane
+                entry={draftEntry}
+                state={{ status: "ready", spec: draft.spec }}
+                onCompute={() => {}}
+                handle={(h) => {
+                  main.current = h;
+                }}
+              />
+            ) : (
+              <StageMessage>
+                <p className="font-semibold text-ink">
+                  {draft.error ? "Nothing to plot yet." : "Type a formula above to plot it here."}
+                </p>
+                <p>One axis variable draws a line, two draw a surface; the rest become sliders.</p>
+              </StageMessage>
+            )
           ) : overlay && overlaid ? (
             <PlotView
               key={overlaid.id}
@@ -674,25 +771,43 @@ export function PlotWorkspace({
         )}
       </div>
 
-      {focused && (
+      {drafting && draftEntry ? (
         <Inspector>
           <InspectorPane
-            entry={focused}
-            spec={overlay && overlaid ? overlaid : focusedSpec}
-            record={record}
-            params={params}
-            onParam={(id, v) => ws.setParams(focused.key, { ...params, [id]: v })}
-            onResetParams={() => ws.setParams(focused.key, defaultParams(paramDefs))}
-            heavy={heavy}
+            entry={draftEntry}
+            spec={draft.spec ?? null}
+            params={draftParams}
+            onParam={(id, v) => ws.setParams(draftKey, { ...draftParams, [id]: v })}
+            onResetParams={() => ws.setParams(draftKey, defaultParams(draft.spec?.params))}
             nav={nav}
             handle={main}
-            scales={ws.scales[focused.key] ?? NO_SCALES}
-            onScale={(k, s) => ws.setScales(focused.key, { ...ws.scales[focused.key], [k]: s })}
-            colormap={ws.colormap[focused.key]}
-            onColormap={(c) => ws.setColormap(focused.key, c)}
-            overlay={overlay}
+            scales={ws.scales[draftKey] ?? NO_SCALES}
+            onScale={(k, s) => ws.setScales(draftKey, { ...ws.scales[draftKey], [k]: s })}
+            colormap={ws.colormap[draftKey]}
+            onColormap={(c) => ws.setColormap(draftKey, c)}
           />
         </Inspector>
+      ) : (
+        focused && (
+          <Inspector>
+            <InspectorPane
+              entry={focused}
+              spec={overlay && overlaid ? overlaid : focusedSpec}
+              record={record}
+              params={params}
+              onParam={(id, v) => ws.setParams(focused.key, { ...params, [id]: v })}
+              onResetParams={() => ws.setParams(focused.key, defaultParams(paramDefs))}
+              heavy={heavy}
+              nav={nav}
+              handle={main}
+              scales={ws.scales[focused.key] ?? NO_SCALES}
+              onScale={(k, s) => ws.setScales(focused.key, { ...ws.scales[focused.key], [k]: s })}
+              colormap={ws.colormap[focused.key]}
+              onColormap={(c) => ws.setColormap(focused.key, c)}
+              overlay={overlay}
+            />
+          </Inspector>
+        )
       )}
     </div>
   );

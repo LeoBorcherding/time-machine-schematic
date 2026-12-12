@@ -327,9 +327,9 @@ export function PlotView({
           <PanelLeft />
         </HeaderButton>
         <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
-        {spec.provenance && (
+        {(spec.provenance || spec.byUser) && (
           <span className="hidden shrink-0 @lg:inline-flex">
-            <ProvenanceBadge p={spec.provenance} />
+            <ProvenanceBadge p={spec.provenance ?? "user"} />
           </span>
         )}
         <span className="ml-auto" />

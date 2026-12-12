@@ -5,10 +5,13 @@ import { listPlots as listAgentPlots, type PlotRecord } from "@/agent/api";
 import { useBackend } from "@/lib/backend";
 import { groups, makeSpec, plotDefById, plotDefs, topics } from "@/research/registry";
 import * as loader from "@/research/ui/use-research";
-import { research } from "@/tm/runtime";
+import { loadResearch, research } from "@/tm/runtime";
 import type { PlotSpec } from "../contract";
 import { defaultParams, revivePlotJSON } from "../data";
 import { exportPlot } from "../export";
+import { modelLookup } from "../formula/model";
+import { formulaSpec } from "../formula/spec";
+import { useUserFormulas } from "../formula/store";
 import { getPlot, getThumb, putThumb, useSavedPlots } from "../store";
 import { appTheme } from "../theme";
 import { stashedSpec } from "./adhoc";
@@ -59,9 +62,10 @@ export function useAgentPlots(): PlotRecord[] {
 export function useLibrary(): { entries: LibraryEntry[]; agent: PlotRecord[] } {
   const agent = useAgentPlots();
   const saved = useSavedPlots();
+  const formulas = useUserFormulas((s) => s.formulas);
   const entries = useMemo(
-    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [], visuals }),
-    [agent, saved],
+    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [], formulas, visuals }),
+    [agent, saved, formulas],
   );
   return { entries, agent };
 }
@@ -102,6 +106,12 @@ async function makeResolved(key: string, agent: PlotRecord[], heavyParams?: Reco
       );
     return s;
   }
+  if (kind === "formula") {
+    const f = useUserFormulas.getState().formulas.find((x) => x.id === id);
+    if (!f) throw new Error("That formula is no longer in Your formulas.");
+    if (/\b[A-Za-z_$][\w$]*\s*\.\s*[A-Za-z_$]/.test(f.expr)) await loadResearch();
+    return formulaSpec(f, modelLookup());
+  }
   if (kind === "agent") {
     const rec = agent.find((r) => r.id === id) ?? agentCache.find((r) => r.id === id);
     if (!rec) throw new Error("That agent plot is not in the backend store (is the backend running?).");
@@ -117,7 +127,8 @@ function resolveSpec(
   agent: PlotRecord[],
   heavyParams?: Record<string, number>,
 ): Promise<PlotSpec> {
-  const ck = isHeavy(key) ? `${key}|${JSON.stringify(heavyParams ?? {})}` : key;
+  // A formula is edited in place, so its version is part of the key.
+  const ck = isHeavy(key) ? `${key}|${JSON.stringify(heavyParams ?? {})}` : `${key}|${formulaVersion(key)}`;
   let p = specCache.get(ck);
   if (!p) {
     p = makeResolved(key, agent, heavyParams);
@@ -126,6 +137,16 @@ function resolveSpec(
   }
   return p;
 }
+
+/** A research plot (or any library key) at its default settings; PlotDeck uses it for bare ids. */
+export const specFor = (key: string) => resolveSpec(key, agentCache);
+
+const formulaVersion = (key: string) => {
+  const { kind, id } = parseKey(key);
+  return kind === "formula"
+    ? (useUserFormulas.getState().formulas.find((f) => f.id === id)?.updatedAt ?? 0)
+    : "";
+};
 
 type Tracked = SpecState & { sig: string };
 
@@ -139,7 +160,8 @@ export function useSpecs(
   compute: Record<string, Record<string, number> | undefined>,
 ): Record<string, SpecState> {
   const [states, setStates] = useState<Record<string, Tracked>>({});
-  const sigs = keys.map((k) => `${k}|${isHeavy(k) ? JSON.stringify(compute[k] ?? null) : ""}`);
+  useUserFormulas((s) => s.formulas);
+  const sigs = keys.map((k) => `${k}|${isHeavy(k) ? JSON.stringify(compute[k] ?? null) : formulaVersion(k)}`);
   const dep = `${sigs.join("\n")}|${agent.length}`;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the content of keys and compute
@@ -216,6 +238,7 @@ async function pump() {
 /** Changes when the registry's definition of a plot does, so a kept thumbnail is redrawn. */
 function thumbSig(key: string): string {
   const { kind, id } = parseKey(key);
+  if (kind === "formula") return String(formulaVersion(key));
   if (kind !== "research") return "1";
   const d = plotDefById.get(id);
   const text = d ? `${d.series.toString()}${JSON.stringify([d.axes, d.params, d.title])}` : "";
