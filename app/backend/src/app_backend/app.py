@@ -6,8 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from . import __version__
+from .agent.api import router as agent_router
+from .agent.runner import AgentRunner
 from .auth import require_token
 from .jobs import Job, JobManager, JobRequest
+from .papers.api import Fetcher
+from .papers.api import router as papers_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
@@ -16,12 +20,14 @@ from .system import SystemInfo, system_info
 def create_app(settings: Settings) -> FastAPI:
     jobs = JobManager()
     prototypes = PrototypeRunner()
+    agent = AgentRunner()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await jobs.shutdown()
         await prototypes.shutdown()
+        await agent.shutdown()
 
     app = FastAPI(title="app-backend", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -102,5 +108,7 @@ def create_app(settings: Settings) -> FastAPI:
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    api.include_router(agent_router(agent))
+    api.include_router(papers_router(Fetcher()))
     app.include_router(api)
     return app
