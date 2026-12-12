@@ -12,8 +12,9 @@ import { getPlot, listPlots, savePlot } from "./store";
 import { seriesColors } from "./style";
 import { basis, defaultNav, eye, frame, navKey, orbit, pan, snapView, viewLabel, zoomAt } from "./three/nav";
 
-const close = (a: number[], b: number[], eps = 1e-9) =>
-  a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, -Math.log10(eps)));
+const close = (a: number[], b: number[], eps = 1e-9) => {
+  for (const [i, v] of a.entries()) expect(v).toBeCloseTo(b[i]!, -Math.log10(eps));
+};
 
 describe("navigation", () => {
   it("numpad 1/3/7 look from -Y, +X, +Z and go ortho (auto perspective)", () => {

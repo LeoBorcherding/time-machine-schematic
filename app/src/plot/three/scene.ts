@@ -172,7 +172,10 @@ export class PlotScene {
       side: THREE.DoubleSide,
       ...opts,
     });
-    m.userData.hotColor = new THREE.Color(color).multiplyScalar(0.6);
+    // Vertex-colored surfaces only lift a little on hover, so the colormap still reads.
+    m.userData.hotColor = opts.vertexColors
+      ? new THREE.Color(0x4a4a4a)
+      : new THREE.Color(color).multiplyScalar(0.6);
     return m;
   }
 
