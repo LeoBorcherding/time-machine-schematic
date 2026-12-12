@@ -2,15 +2,16 @@
 //   topics          the topic tree (sections of his pages, GIFs, files, formulas, plots, archive)
 //   symbols         SymbolDef[]: one meaning and one color per symbol across the app
 //   formulas        Formula[] (origin "austin"): the paper's equations and his code's formulas
-//   plotFactories   id -> (params) => PlotSpec, computed by his own functions (call loadResearch() first)
+//   plotFactories   id -> (params) => PlotSpec, computed by his own functions (first await
+//                   loadFor([plotDefById.get(id)]) from research/ui/use-research, or loadAll())
 //   symbolColors    the app-wide color of every symbol
 import { assignColors, type Formula, type SourceRef, type SymbolId } from "@/symbols/contract";
-import { research } from "@/tm/runtime";
 import { codeFormulas } from "./formulas-code";
 import { paperFormulas } from "./formulas-paper";
 import { makePlotFactories, plotDefs } from "./plots";
 import { symbols } from "./symbols";
 import { topics as baseTopics, groups, type Topic } from "./topics";
+import { labGet } from "./ui/use-research";
 
 export type { LabGetter, PlotDef } from "./plots";
 export { makePlotFactories, makeSpec, plotDefById, plotDefs } from "./plots";
@@ -118,7 +119,7 @@ export const topics: Topic[] = baseTopics.map((t) => {
 export const topicById = new Map(topics.map((t) => [t.id, t]));
 
 /** Browser factories: read his globals after loadResearch() has injected the lab scripts. */
-export const plotFactories = makePlotFactories(research);
+export const plotFactories = makePlotFactories(labGet);
 
 /**
  * App-wide symbol colors. Importance order is the registry order; symbols that meet in a formula or

@@ -36,6 +36,12 @@ export type Series =
       y: [number, number];
       z: Float32Array;
       colormap?: string;
+      /**
+       * Fixed value range of the colormap (requested by the research plots; additive, optional).
+       * Without it the renderer scales colors to each frame's own min/max, so an animated field
+       * flickers and neighbouring maps cannot share one scale. Renderers may ignore it for now.
+       */
+      range?: [number, number];
     }
   | {
       kind: "heatmap";
@@ -47,6 +53,12 @@ export type Series =
       y: [number, number];
       v: Float32Array;
       colormap?: string;
+      /**
+       * Fixed value range of the colormap (requested by the research plots; additive, optional).
+       * Without it the renderer scales colors to each frame's own min/max, so an animated field
+       * flickers and neighbouring maps cannot share one scale. Renderers may ignore it for now.
+       */
+      range?: [number, number];
     }
   | { kind: "vectors"; sym?: SymbolId; label: string; origins: Float32Array; dirs: Float32Array }
   | {
