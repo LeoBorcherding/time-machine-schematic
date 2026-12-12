@@ -32,7 +32,7 @@ describe("plot look", () => {
     expect(useLookStore.getState().global?.light.intensity).toBe(1.6);
     act(() => result.current.useForPlot());
     expect(result.current.saved).toBe(true);
-    act(() => result.current.set({ ...result.current.look, material: MATERIAL_PRESETS.Metal }));
+    act(() => result.current.set({ ...result.current.look, material: MATERIAL_PRESETS.Metal! }));
     expect(useLookStore.getState().perPlot.s3?.material.metal).toBe(1);
     expect(useLookStore.getState().global?.material.metal).toBe(0);
     act(() => result.current.reset("material"));
