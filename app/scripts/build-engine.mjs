@@ -33,7 +33,10 @@ if (existsSync(built) && statSync(built).mtimeMs >= newest(crate) && !process.ar
 }
 
 const cargo = run("cargo", ["build", "--lib", "--profile", "wasm", "--target", "wasm32-unknown-unknown"]);
-if (!cargo) fail("cargo not found. Install Rust from https://rustup.rs, then: rustup target add wasm32-unknown-unknown");
+if (!cargo)
+  fail(
+    "cargo not found. Install Rust from https://rustup.rs, then: rustup target add wasm32-unknown-unknown",
+  );
 
 const lock = readFileSync(join(crate, "Cargo.lock"), "utf8");
 const want = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock)?.[1];

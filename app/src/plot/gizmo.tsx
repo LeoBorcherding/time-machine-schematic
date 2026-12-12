@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { AxisKey } from "./data";
-import { basis, type Nav, type V3, type ViewName } from "./three/nav";
+import { basis, type Nav, type V3, type ViewName } from "./engine";
 
 const DEFAULT: Record<AxisKey, string> = { x: "#e06c75", y: "#8fbf3f", z: "#4a90d9" };
 const AXES: { k: AxisKey; v: V3; pos: ViewName; neg: ViewName }[] = [
@@ -22,6 +22,10 @@ export function Gizmo({
   onToggleOrtho,
   onFrame,
   onDragState,
+  wireframe,
+  onWireframe,
+  contours,
+  onContours,
 }: {
   nav: Nav;
   axisColor: Partial<Record<AxisKey, string>>;
@@ -32,6 +36,10 @@ export function Gizmo({
   onToggleOrtho: () => void;
   onFrame: () => void;
   onDragState: (on: boolean) => void;
+  wireframe?: boolean;
+  onWireframe?: () => void;
+  contours?: boolean;
+  onContours?: () => void;
 }) {
   const { right, up, back } = basis(nav);
   const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -145,6 +153,28 @@ export function Gizmo({
         <button type="button" className={BTN} title="Frame all (. or Home)" onClick={onFrame}>
           <FrameGlyph />
         </button>
+        {onWireframe && (
+          <button
+            type="button"
+            className={cn(BTN, wireframe && ON)}
+            title="Wireframe on surfaces (Shift Z)"
+            aria-pressed={!!wireframe}
+            onClick={onWireframe}
+          >
+            <WireGlyph />
+          </button>
+        )}
+        {onContours && (
+          <button
+            type="button"
+            className={cn(BTN, contours && ON)}
+            title="Contour lines on surfaces (Shift C)"
+            aria-pressed={!!contours}
+            onClick={onContours}
+          >
+            <ContourGlyph />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -152,6 +182,8 @@ export function Gizmo({
 
 const BTN =
   "grid size-7 place-items-center rounded-full bg-surface-raised/70 text-ink-muted shadow-sm backdrop-blur hover:bg-surface-raised hover:text-ink cursor-pointer";
+
+const ON = "bg-accent/20 text-ink";
 
 function DragSurface({
   onDrag,
@@ -228,5 +260,16 @@ const FrameGlyph = () => (
   <svg {...G} aria-hidden="true">
     <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
     <circle cx="8" cy="8" r="2" />
+  </svg>
+);
+const WireGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M2 5.5 8 3l6 2.5v5L8 13l-6-2.5zM2 5.5 8 8l6-2.5M8 8v5" />
+  </svg>
+);
+const ContourGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <ellipse cx="8" cy="8" rx="6" ry="4.5" />
+    <ellipse cx="8" cy="8" rx="3" ry="2" />
   </svg>
 );

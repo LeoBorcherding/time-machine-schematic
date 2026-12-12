@@ -12,14 +12,13 @@ import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
 import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
+import { type Backend, type Nav, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
 import { LIGHT, type Theme } from "./layout2d";
 import { type PlotModel, plotModel } from "./model";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { savePlot } from "./store";
 import { appTheme } from "./theme";
-import { type Nav, viewLabel } from "./three/nav";
-import type { Backend } from "./three/scene";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
 
