@@ -16,6 +16,7 @@ import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { downloadBlob, exportPlot } from "./export";
 import { LIGHT, type Theme } from "./layout2d";
+import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { recordExport, savePlot } from "./store";
@@ -108,6 +109,7 @@ export function PlotView({
   /** Extra header buttons, before the export menu. */
   headerExtra?: React.ReactNode;
 }) {
+  const { look } = usePlotLook(spec);
   const root = useRef<HTMLDivElement>(null);
   const [paramsLocal, setParamsLocal] = useState(() => defaultParams(spec.params));
   const params = paramsProp ?? paramsLocal;
@@ -248,7 +250,7 @@ export function PlotView({
   const doSave = async () => {
     setBusy("save");
     try {
-      return await savePlot(shown(), { params, t });
+      return await savePlot(shown(), { params, t, look });
     } finally {
       setBusy(null);
     }
@@ -434,6 +436,7 @@ export function PlotView({
               onNav={onNav}
               onBackend={setBackend}
               forceWebGL={forceWebGL}
+              look={look}
             />
           ) : (
             <View2D

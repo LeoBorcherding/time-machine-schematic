@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Look } from "./contract";
 import { drawCanvas } from "./draw";
 import { Gizmo } from "./gizmo";
 import type { Theme } from "./layout2d";
@@ -47,6 +48,8 @@ export function View3D({
   onNav?: (n: Nav) => void;
   onBackend?: (b: Backend | "failed") => void;
   forceWebGL?: boolean;
+  /** Lighting and material; the Rust engine reads it (this three.js view ignores it for now). */
+  look?: Look;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);

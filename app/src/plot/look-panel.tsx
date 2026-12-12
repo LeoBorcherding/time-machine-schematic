@@ -1,0 +1,218 @@
+// "Lighting" and "Material" sections for a 3D plot's side panel (PlotView's and the workspace's).
+import { RotateCcw } from "@/components/icons";
+import { cn } from "@/lib/utils";
+import { type Look, MATERIAL_PRESETS, type PlotSpec } from "./contract";
+import { usePlotLook } from "./look";
+
+function Title({ children, onReset }: { children: React.ReactNode; onReset: () => void }) {
+  return (
+    <div className="flex items-center pr-1.5">
+      <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-ink-muted uppercase">
+        {children}
+      </div>
+      <button
+        type="button"
+        title={`Reset ${String(children).toLowerCase()}`}
+        aria-label={`Reset ${String(children).toLowerCase()}`}
+        onClick={onReset}
+        className="ml-auto grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3.5"
+      >
+        <RotateCcw />
+      </button>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  unit = "",
+  track,
+  ends,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** A CSS background drawn under the slider (the grit-to-shine gradient). */
+  track?: string;
+  ends?: [string, string];
+  onChange: (v: number) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1 px-2.5 py-1">
+      <span className="flex items-baseline gap-1.5 text-xs">
+        <span className="min-w-0 flex-1 truncate text-ink">{label}</span>
+        <span className="font-mono text-[11px] text-ink tabular-nums">
+          {step >= 1 ? Math.round(value) : value.toFixed(2)}
+          {unit}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className={cn("h-1.5 w-full cursor-pointer", track && "appearance-none rounded-full")}
+        style={track ? { background: track, accentColor: "var(--accent)" } : { accentColor: "var(--accent)" }}
+      />
+      {ends && (
+        <span className="flex justify-between text-[10px] text-ink-muted">
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </span>
+      )}
+    </label>
+  );
+}
+
+/** Top-down light direction: the dot is where the key light sits; nearer the middle is higher. */
+function LightDial({
+  azimuth,
+  elevation,
+  onAzimuth,
+}: {
+  azimuth: number;
+  elevation: number;
+  onAzimuth: (a: number) => void;
+}) {
+  const r = 18 * (1 - elevation / 90);
+  const a = (azimuth * Math.PI) / 180;
+  const set = (e: React.PointerEvent<SVGSVGElement>) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    const deg =
+      (Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180) / Math.PI;
+    onAzimuth(Math.round((deg + 360) % 360));
+  };
+  return (
+    <svg
+      viewBox="-24 -24 48 48"
+      className="size-12 shrink-0 cursor-pointer text-ink-muted"
+      role="img"
+      aria-label={`Light from ${Math.round(azimuth)}°, ${Math.round(elevation)}° up`}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        set(e);
+      }}
+      onPointerMove={(e) => e.buttons && set(e)}
+    >
+      <circle r="20" fill="none" stroke="currentColor" strokeOpacity="0.35" />
+      <circle r="10" fill="none" stroke="currentColor" strokeOpacity="0.15" />
+      <line
+        x1="0"
+        y1="0"
+        x2={Math.cos(a) * r}
+        y2={Math.sin(a) * r}
+        stroke="currentColor"
+        strokeOpacity="0.5"
+      />
+      <circle cx={Math.cos(a) * r} cy={Math.sin(a) * r} r="3.5" fill="#f5c542" />
+    </svg>
+  );
+}
+
+// Rough, dark and grainy at the left; bright and polished at the right.
+const GRIT_TO_SHINE =
+  "repeating-linear-gradient(90deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px) 0 0 / 40% 100% no-repeat, linear-gradient(90deg, #4b443d 0%, #7a7268 35%, #b9bcc2 75%, #ffffff 100%)";
+
+const near = (a: Look["material"], b: Look["material"]) =>
+  (Object.keys(a) as (keyof Look["material"])[]).every((k) => Math.abs(a[k] - b[k]) < 0.005);
+
+/** Lighting and Material, for 3D plots. Shared by every panel showing the same plot. */
+export function LookPanel({ spec }: { spec: Pick<PlotSpec, "id" | "look" | "dims"> }) {
+  const { look, set, reset, saved, useForPlot, forgetForPlot } = usePlotLook(spec);
+  if (spec.dims !== 3) return null;
+  const light = (k: keyof Look["light"]) => (v: number) => set({ ...look, light: { ...look.light, [k]: v } });
+  const mat = (k: keyof Look["material"]) => (v: number) =>
+    set({ ...look, material: { ...look.material, [k]: v } });
+  return (
+    <div data-look-panel>
+      <Title onReset={() => reset("light")}>Lighting</Title>
+      <div className="flex items-center gap-2 pr-2.5">
+        <div className="min-w-0 flex-1">
+          <Row label="Brightness" value={look.light.intensity} max={2} onChange={light("intensity")} />
+        </div>
+        <LightDial
+          azimuth={look.light.azimuth}
+          elevation={look.light.elevation}
+          onAzimuth={light("azimuth")}
+        />
+      </div>
+      <Row label="Softness" value={look.light.softness} onChange={light("softness")} />
+      <Row label="Ambient fill" value={look.light.ambient} onChange={light("ambient")} />
+      <Row
+        label="Direction"
+        value={look.light.azimuth}
+        max={360}
+        step={1}
+        unit="°"
+        onChange={light("azimuth")}
+      />
+      <Row
+        label="Height"
+        value={look.light.elevation}
+        min={0}
+        max={90}
+        step={1}
+        unit="°"
+        onChange={light("elevation")}
+      />
+
+      <Title onReset={() => reset("material")}>Material</Title>
+      <div className="flex flex-wrap gap-1 px-2.5 pb-1">
+        {Object.entries(MATERIAL_PRESETS).map(([name, m]) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={near(look.material, m)}
+            onClick={() => set({ ...look, material: { ...m } })}
+            className={cn(
+              "rounded-full border px-2 py-0.5 text-[11px]",
+              near(look.material, m)
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-line bg-surface text-ink-muted hover:text-ink",
+            )}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <Row
+        label="Grit ↔ Shine"
+        value={look.material.shine}
+        track={GRIT_TO_SHINE}
+        ends={["grit", "shine"]}
+        onChange={mat("shine")}
+      />
+      <Row label="Metal" value={look.material.metal} onChange={mat("metal")} />
+      <Row label="Glow" value={look.material.glow} onChange={mat("glow")} />
+      <Row label="Glass" value={look.material.glass} onChange={mat("glass")} />
+      <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5 text-[11px]">
+        {saved ? (
+          <>
+            <span className="text-ink-muted">Saved for this plot.</span>
+            <button type="button" className="text-accent hover:underline" onClick={forgetForPlot}>
+              Use my default
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-ink-muted">Your default for all 3D plots.</span>
+            <button type="button" className="text-accent hover:underline" onClick={useForPlot}>
+              Use for this plot
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

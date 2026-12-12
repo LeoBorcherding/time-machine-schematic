@@ -23,6 +23,7 @@ import { Tex } from "@/symbols/tex";
 import { COLORMAPS, cssColor, sampleColormap } from "../colormap";
 import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Scales } from "../data";
+import { LookPanel } from "../look-panel";
 import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
@@ -386,6 +387,14 @@ export function InspectorPane({
           </div>
         )}
       </InspectorSection>
+
+      {spec?.dims === 3 && (
+        <InspectorSection title="Lighting and material">
+          <div className="-mx-2.5">
+            <LookPanel spec={spec} />
+          </div>
+        </InspectorSection>
+      )}
 
       <InspectorSection title="Formula">
         {math.formulas.length === 0 && math.symbols.length === 0 ? (
