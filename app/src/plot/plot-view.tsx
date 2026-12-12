@@ -66,6 +66,11 @@ export function PlotView({
   const [backend, setBackend] = useState<Backend | "failed" | null>(null);
   const [navText, setNavText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const [h, setH] = useState<number | string>(() => {
+    const saved = Number(localStorage.getItem(`tm-plot-h:${spec.id}`));
+    return saved > 0 ? saved : height;
+  });
   const navRef = useRef<Nav | null>(null);
   const windowRef = useRef<Window2D | null>(null);
   const api = useRef<ViewportApi>(null);
@@ -168,6 +173,16 @@ export function PlotView({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest("input,select,textarea")) return;
+    if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+      e.preventDefault();
+      setMaximized((v) => !v);
+      return;
+    }
+    if (e.key === "Escape" && maximized) {
+      e.preventDefault();
+      setMaximized(false);
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "n" || e.key === "N") {
       e.preventDefault();
@@ -192,10 +207,11 @@ export function PlotView({
       ref={root}
       onKeyDown={onKeyDown}
       className={cn(
-        "tm-plot @container flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface-raised",
+        "tm-plot @container relative flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface-raised",
+        maximized && "fixed inset-0 z-50 rounded-none border-0",
         className,
       )}
-      style={{ height }}
+      style={{ height: maximized ? "100vh" : h }}
     >
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-1.5 text-xs">
         <HeaderButton active={showOutliner} title="Outliner (T)" onClick={() => setShowOutliner((v) => !v)}>
@@ -246,6 +262,13 @@ export function PlotView({
         </DropdownMenu>
         <HeaderButton title="Save to plot library" onClick={() => void doSave()}>
           <Star />
+        </HeaderButton>
+        <HeaderButton
+          active={maximized}
+          title={maximized ? "Restore (Ctrl+Space or Esc)" : "Maximize (Ctrl+Space)"}
+          onClick={() => setMaximized((v) => !v)}
+        >
+          {maximized ? <RestoreIcon /> : <MaximizeIcon />}
         </HeaderButton>
         <HeaderButton active={showProps} title="Properties (N)" onClick={() => setShowProps((v) => !v)}>
           <PanelRight />
@@ -322,6 +345,17 @@ export function PlotView({
           />
         )}
       </div>
+      {!maximized && (
+        <ResizeHandle
+          onResize={(px) => setH(px)}
+          onDone={(px) => localStorage.setItem(`tm-plot-h:${spec.id}`, String(px))}
+          onReset={() => {
+            localStorage.removeItem(`tm-plot-h:${spec.id}`);
+            setH(height);
+          }}
+          root={root}
+        />
+      )}
     </div>
   );
 }
@@ -366,5 +400,78 @@ const FrameIcon = () => (
   >
     <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
     <circle cx="8" cy="8" r="2" />
+  </svg>
+);
+
+/** Drag the bottom edge to set the plot height; double-click resets it. */
+function ResizeHandle({
+  root,
+  onResize,
+  onDone,
+  onReset,
+}: {
+  root: React.RefObject<HTMLDivElement | null>;
+  onResize: (px: number) => void;
+  onDone: (px: number) => void;
+  onReset: () => void;
+}) {
+  const onPointerDown = (e: React.PointerEvent) => {
+    const el = root.current;
+    if (!el) return;
+    e.preventDefault();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const top = el.getBoundingClientRect().top;
+    let px = el.offsetHeight;
+    const move = (ev: PointerEvent) => {
+      px = Math.round(Math.min(Math.max(280, ev.clientY - top), window.innerHeight * 3));
+      onResize(px);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      onDone(px);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: pointer-only resize grip, double-click resets
+    <div
+      title="Drag to resize, double-click to reset"
+      onPointerDown={onPointerDown}
+      onDoubleClick={onReset}
+      className="group absolute inset-x-0 bottom-0 z-10 flex h-2.5 cursor-ns-resize items-end justify-center"
+    >
+      <span className="mb-0.5 h-1 w-10 rounded-full bg-ink/15 transition-colors group-hover:bg-ink/40" />
+    </div>
+  );
+}
+
+const MaximizeIcon = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M9.5 2H14v4.5M6.5 14H2V9.5M14 2 9.5 6.5M2 14l4.5-4.5" />
+  </svg>
+);
+const RestoreIcon = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M14 6.5H9.5V2M2 9.5h4.5V14M9.5 6.5 14 2M6.5 9.5 2 14" />
   </svg>
 );

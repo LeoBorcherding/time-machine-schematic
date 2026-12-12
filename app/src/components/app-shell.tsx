@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/sidebar";
 import { WindowControls } from "@/components/window-controls";
 import { shortcutKeys } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
@@ -136,15 +137,18 @@ export function Page({
   title,
   description,
   actions,
+  wide,
   children,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  /** Use the full window width (plot pages). */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
+    <div className={cn("mx-auto flex flex-col gap-6 px-8 py-8", wide ? "max-w-none" : "max-w-5xl")}>
       <PageHeader title={title} description={description} actions={actions} />
       {children}
     </div>

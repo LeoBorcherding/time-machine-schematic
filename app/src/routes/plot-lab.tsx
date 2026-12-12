@@ -320,6 +320,7 @@ function PlotLab() {
   const demos = useMemo(() => [lines2d(), logPlot(), heat2d(), scene3d(), floor3d()], []);
   return (
     <Page
+      wide
       title="Plot lab"
       description="Every series kind, 2D and 3D. 3D: drag or middle-drag to orbit, shift-drag to pan, scroll to zoom at the cursor, numpad 1/3/7 (ctrl for the opposite side), 5 for ortho, period or Home to frame. N and T toggle the panels."
     >
