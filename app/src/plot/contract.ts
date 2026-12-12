@@ -96,6 +96,8 @@ export interface PlotSpec {
   source?: SourceRef;
   /** Simulated vs measured, the same provenance rule as the papers. */
   provenance?: "computed-from-austins-model" | "measured" | "agent-generated";
+  /** Typed by the user in the formula bar: neither Austin's nor the agent's (no provenance set). */
+  byUser?: boolean;
   note?: string;
 }
 

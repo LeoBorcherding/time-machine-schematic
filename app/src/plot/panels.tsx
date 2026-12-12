@@ -295,11 +295,11 @@ export function Properties({
           );
         })}
       </div>
-      {(spec.provenance || spec.source || spec.note) && (
+      {(spec.provenance || spec.byUser || spec.source || spec.note) && (
         <>
           <PanelTitle>Source</PanelTitle>
           <div className="flex flex-col gap-1 px-2.5 pb-3 text-[11px] text-ink-muted">
-            {spec.provenance && <ProvenanceBadge p={spec.provenance} />}
+            {(spec.provenance || spec.byUser) && <ProvenanceBadge p={spec.provenance ?? "user"} />}
             {spec.source && (
               <span className="font-mono break-all">
                 {spec.source.file}
@@ -319,9 +319,10 @@ const PROV: Record<NonNullable<PlotSpec["provenance"]>, [string, string]> = {
   measured: ["measured", "#1D9E75"],
   "agent-generated": ["agent-generated", "#BA7517"],
 };
+const USER: [string, string] = ["your formula, not Austin's", "#C2477A"];
 
-export function ProvenanceBadge({ p }: { p: NonNullable<PlotSpec["provenance"]> }) {
-  const [label, c] = PROV[p];
+export function ProvenanceBadge({ p }: { p: NonNullable<PlotSpec["provenance"]> | "user" }) {
+  const [label, c] = p === "user" ? USER : PROV[p];
   return (
     <span
       className="inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium whitespace-nowrap"

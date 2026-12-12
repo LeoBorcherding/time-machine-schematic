@@ -18,6 +18,7 @@ import { useThumb } from "./use-library";
 
 const KIND: Record<LibraryEntry["kind"], { label: string; color: string; title: string }> = {
   research: { label: "Austin", color: "#378ADD", title: "Computed from Austin's model" },
+  formula: { label: "Yours", color: "#C2477A", title: "A formula you typed, not Austin's" },
   agent: { label: "Agent", color: "#BA7517", title: "Made by the agent, not Austin's" },
   saved: { label: "Saved", color: "#7F77DD", title: "Saved to your plot library" },
   adhoc: { label: "Page", color: "#888780", title: "Opened from another page" },
