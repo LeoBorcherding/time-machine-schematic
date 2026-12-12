@@ -65,6 +65,7 @@ Describe what was done. Inline math looks like $E = mc^2$, and display math like
 What the results mean and what comes next.
 
 \\bibliographystyle{plain}
+
 \\bibliography{refs}
 """
 
@@ -88,7 +89,7 @@ What was seen, with numbers.
 TEMPORAL_BODY = """\\maketitle
 
 \\begin{abstract}
-A note in the temporal mechanics framework. Formulas transcribed from the research keep their symbol key colors through \\texttt{\\textbackslash sym}.
+A note in the temporal mechanics framework. Formulas transcribed from the research keep their symbol key colors through \\texttt{\\textbackslash{}sym}.
 \\end{abstract}
 
 \\section{Setup}
@@ -97,7 +98,7 @@ Quantities computed from Austin's model are marked as computed; measured values 
 
 \\section{Model}
 
-Paste formulas from the Research pages here. Each symbol is wrapped as \\texttt{\\textbackslash sym\\{id\\}\\{tex\\}} so it keeps its key color, as in this placeholder:
+Paste formulas from the Research pages here. Each symbol is wrapped as \\texttt{\\textbackslash{}sym\\{id\\}\\{tex\\}} so it keeps its key color, as in this placeholder:
 
 \\begin{equation}
 \\sym{x}{x} = \\sym{y}{y}
@@ -112,6 +113,7 @@ Insert stored plots from the plot library with Insert plot.
 What the model predicts and where it was checked.
 
 \\bibliographystyle{plain}
+
 \\bibliography{refs}
 """
 
@@ -150,6 +152,6 @@ def render(template: str, title: str, author: str = "", outline: list[str] | Non
     t = TEMPLATES[template]
     body = t["body"]
     if outline:
-        sections = "".join(f"\\section{{{escape_text(s)}}}\n\n% TODO\n\n" for s in outline if s.strip())
-        body = "\\maketitle\n\n" + sections
+        parts = ["\\maketitle"] + [f"\\section{{{escape_text(s)}}}\n\n% TODO" for s in outline if s.strip()]
+        body = "\n\n".join(parts) + "\n"
     return _BASE.format(extra=t["extra"], title=escape_text(title), author=escape_text(author), body=body)

@@ -1,14 +1,16 @@
 import base64
+import os
 import struct
 import time
 import zlib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app_backend.agent.tools import latex as tools
 from app_backend.app import create_app
-from app_backend.latex import PaperError, PaperLibrary, find_engine
+from app_backend.latex import PaperError, PaperLibrary, find_engine, templates
 from app_backend.latex.compile import parse_log
 from app_backend.latex.library import replace_section, sha
 from app_backend.settings import Settings
@@ -227,3 +229,22 @@ def test_compile_job_streams_over_sse(lib):
             body = "".join(r.iter_text())
         assert "event: end" in body and time.time() - t0 < 240
         assert c.get(f"/api/latex/papers/{p['id']}/pdf", headers=AUTH).content[:4] == b"%PDF"
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "src" / "latex" / "__fixtures__"
+
+
+def _fixture_texts() -> dict[str, str]:
+    out = {f"{k}.tex": templates.render(k, "Fixture paper", "A. Author") for k in templates.TEMPLATES}
+    out["outline.tex"] = templates.render("article", "Outlined", "", ["Intro", "50% & more"])
+    return out
+
+
+def test_template_fixtures_match_frontend_copies():
+    """The frontend round-trip test reads these; regenerate with UPDATE_FIXTURES=1."""
+    if os.environ.get("UPDATE_FIXTURES"):
+        FIXTURES.mkdir(exist_ok=True)
+        for name, text in _fixture_texts().items():
+            (FIXTURES / name).write_text(text)
+    for name, text in _fixture_texts().items():
+        assert (FIXTURES / name).read_text() == text, f"{name} is stale; run with UPDATE_FIXTURES=1"
