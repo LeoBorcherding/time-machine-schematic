@@ -14,8 +14,13 @@ import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as PlotLabRouteImport } from './routes/plot-lab'
 import { Route as PrototypeRouteImport } from './routes/prototype'
+import { Route as ResearchRouteImport } from './routes/research'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as ResearchIndexRouteImport } from './routes/research.index'
+import { Route as ResearchTopicRouteImport } from './routes/research.$topic'
+import { Route as ResearchArchiveRouteImport } from './routes/research.archive'
+import { Route as ResearchOriginalsRouteImport } from './routes/research.originals'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -42,6 +47,11 @@ const PrototypeRoute = PrototypeRouteImport.update({
   path: '/prototype',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResearchRoute = ResearchRouteImport.update({
+  id: '/research',
+  path: '/research',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -52,6 +62,26 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResearchIndexRoute = ResearchIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ResearchRoute,
+} as any)
+const ResearchTopicRoute = ResearchTopicRouteImport.update({
+  id: '/$topic',
+  path: '/$topic',
+  getParentRoute: () => ResearchRoute,
+} as any)
+const ResearchArchiveRoute = ResearchArchiveRouteImport.update({
+  id: '/archive',
+  path: '/archive',
+  getParentRoute: () => ResearchRoute,
+} as any)
+const ResearchOriginalsRoute = ResearchOriginalsRouteImport.update({
+  id: '/originals',
+  path: '/originals',
+  getParentRoute: () => ResearchRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -59,8 +89,13 @@ export interface FileRoutesByFullPath {
   '/notes': typeof NotesRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
+  '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/research/$topic': typeof ResearchTopicRoute
+  '/research/archive': typeof ResearchArchiveRoute
+  '/research/originals': typeof ResearchOriginalsRoute
+  '/research/': typeof ResearchIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +105,10 @@ export interface FileRoutesByTo {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/research/$topic': typeof ResearchTopicRoute
+  '/research/archive': typeof ResearchArchiveRoute
+  '/research/originals': typeof ResearchOriginalsRoute
+  '/research': typeof ResearchIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -78,18 +117,31 @@ export interface FileRoutesById {
   '/notes': typeof NotesRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
+  '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/research/$topic': typeof ResearchTopicRoute
+  '/research/archive': typeof ResearchArchiveRoute
+  '/research/originals': typeof ResearchOriginalsRoute
+  '/research/': typeof ResearchIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/jobs' | '/notes' | '/plot-lab' | '/prototype' | '/settings' | '/ui'
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/plot-lab'
+    | '/prototype'
+    | '/research'
+    | '/settings'
+    | '/ui'
+    | '/research/$topic'
+    | '/research/archive'
+    | '/research/originals'
+    | '/research/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/jobs' | '/notes' | '/plot-lab' | '/prototype' | '/settings' | '/ui'
-  id:
-    | '__root__'
     | '/'
     | '/jobs'
     | '/notes'
@@ -97,6 +149,24 @@ export interface FileRouteTypes {
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/research/$topic'
+    | '/research/archive'
+    | '/research/originals'
+    | '/research'
+  id:
+    | '__root__'
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/plot-lab'
+    | '/prototype'
+    | '/research'
+    | '/settings'
+    | '/ui'
+    | '/research/$topic'
+    | '/research/archive'
+    | '/research/originals'
+    | '/research/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -105,6 +175,7 @@ export interface RootRouteChildren {
   NotesRoute: typeof NotesRoute
   PlotLabRoute: typeof PlotLabRoute
   PrototypeRoute: typeof PrototypeRoute
+  ResearchRoute: typeof ResearchRouteWithChildren
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
 }
@@ -146,6 +217,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrototypeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/research': {
+      id: '/research'
+      path: '/research'
+      fullPath: '/research'
+      preLoaderRoute: typeof ResearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -160,8 +238,54 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/research/': {
+      id: '/research/'
+      path: '/'
+      fullPath: '/research/'
+      preLoaderRoute: typeof ResearchIndexRouteImport
+      parentRoute: typeof ResearchRoute
+    }
+    '/research/$topic': {
+      id: '/research/$topic'
+      path: '/$topic'
+      fullPath: '/research/$topic'
+      preLoaderRoute: typeof ResearchTopicRouteImport
+      parentRoute: typeof ResearchRoute
+    }
+    '/research/archive': {
+      id: '/research/archive'
+      path: '/archive'
+      fullPath: '/research/archive'
+      preLoaderRoute: typeof ResearchArchiveRouteImport
+      parentRoute: typeof ResearchRoute
+    }
+    '/research/originals': {
+      id: '/research/originals'
+      path: '/originals'
+      fullPath: '/research/originals'
+      preLoaderRoute: typeof ResearchOriginalsRouteImport
+      parentRoute: typeof ResearchRoute
+    }
   }
 }
+
+interface ResearchRouteChildren {
+  ResearchTopicRoute: typeof ResearchTopicRoute
+  ResearchArchiveRoute: typeof ResearchArchiveRoute
+  ResearchOriginalsRoute: typeof ResearchOriginalsRoute
+  ResearchIndexRoute: typeof ResearchIndexRoute
+}
+
+const ResearchRouteChildren: ResearchRouteChildren = {
+  ResearchTopicRoute: ResearchTopicRoute,
+  ResearchArchiveRoute: ResearchArchiveRoute,
+  ResearchOriginalsRoute: ResearchOriginalsRoute,
+  ResearchIndexRoute: ResearchIndexRoute,
+}
+
+const ResearchRouteWithChildren = ResearchRoute._addFileChildren(
+  ResearchRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -169,6 +293,7 @@ const rootRouteChildren: RootRouteChildren = {
   NotesRoute: NotesRoute,
   PlotLabRoute: PlotLabRoute,
   PrototypeRoute: PrototypeRoute,
+  ResearchRoute: ResearchRouteWithChildren,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
 }
