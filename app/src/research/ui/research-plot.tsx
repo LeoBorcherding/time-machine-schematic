@@ -33,6 +33,7 @@ export function ResearchPlot({ def, height = 380 }: { def: PlotDef; height?: num
 
   return (
     <Card className="overflow-hidden p-0" data-plot={def.id}>
+      <div className="px-4 pt-3 text-sm font-semibold text-ink">{def.title}</div>
       <div className="px-2 py-2">
         {error || failed ? (
           <p className="px-2 text-sm text-bad">{error ?? failed}</p>
@@ -59,6 +60,11 @@ export function ResearchPlot({ def, height = 380 }: { def: PlotDef; height?: num
         <p>
           Source: <SourceLink source={def.source} />
           {def.note ? <> · {def.note}</> : null}
+        </p>
+        <p>
+          <a href={`/plot?id=${encodeURIComponent(def.id)}`} className="text-accent hover:underline">
+            Open in Plot workspace
+          </a>
         </p>
       </div>
     </Card>

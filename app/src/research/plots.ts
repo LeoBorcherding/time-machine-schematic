@@ -2,57 +2,12 @@
 // orbitLab, emittedPulse, ...) through `get`; nothing here re-implements his math. Sliders are bound
 // only to inputs his functions already take, with his defaults. Sampling density is the only thing
 // chosen here.
-import type { Param, PlotSpec, Series } from "@/plot/contract";
-import type { SourceRef } from "@/symbols/contract";
+import type { PlotSpec, Series } from "@/plot/contract";
 
-/** Reads one of his globals: research() in the app, the node vm in tests. */
-export type LabGetter = <T = unknown>(name: string) => T;
+import { type Any, type LabGetter, lin, line, log, type PlotDef } from "./plot-def";
+import { visualPlotDefs } from "./plots-visuals";
 
-// biome-ignore lint/suspicious/noExplicitAny: his globals are untyped classic-script objects
-type Any = any;
-
-export interface PlotDef {
-  id: string;
-  title: string;
-  topics: string[];
-  source: SourceRef;
-  /** Austin's functions called, as written, for the provenance line under the plot. */
-  calls: string;
-  formulas?: string[];
-  params?: Param[];
-  /** Heavy factories (crystal solves) are drawn once on demand instead of live. */
-  heavy?: boolean;
-  axes: PlotSpec["axes"];
-  dims?: 2 | 3;
-  note?: string;
-  /** `p` holds the slider values, keyed by Param.id (always filled from the defaults). */
-  series: (get: LabGetter, p: Any) => Series[];
-  /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
-  extraScripts?: string[];
-}
-
-const lin = (a: number, b: number, n: number) =>
-  Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
-const log = (a: number, b: number, n: number) => lin(Math.log10(a), Math.log10(b), n).map((e) => 10 ** e);
-
-/** Calls `f` on each x and keeps only finite results (his functions return null where undefined). */
-function line(
-  label: string,
-  xs: number[],
-  f: (x: number) => number | null | undefined,
-  extra: Partial<Series> = {},
-): Series {
-  const x: number[] = [];
-  const y: number[] = [];
-  for (const v of xs) {
-    const r = f(v);
-    if (typeof r === "number" && Number.isFinite(r)) {
-      x.push(v);
-      y.push(r);
-    }
-  }
-  return { kind: "line", label, x, y, ...extra } as Series;
-}
+export type { LabGetter, PlotDef } from "./plot-def";
 
 const crystalA = (frequency: number) => ({
   pattern: "sc",
@@ -86,7 +41,7 @@ const pulse = (get: LabGetter, geometry: string, frequency: number, coupling = "
     get<Any>("fieldLab").C,
   );
 
-export const plotDefs: PlotDef[] = [
+const baseDefs: PlotDef[] = [
   // Foundations
   {
     id: "speed-deficit",
@@ -745,6 +700,8 @@ export const plotDefs: PlotDef[] = [
   },
 ];
 
+export const plotDefs: PlotDef[] = [...baseDefs, ...visualPlotDefs];
+
 export const plotDefById = new Map(plotDefs.map((d) => [d.id, d]));
 
 export const defaultParams = (d: PlotDef) => Object.fromEntries((d.params ?? []).map((p) => [p.id, p.value]));
@@ -757,9 +714,12 @@ export function makeSpec(d: PlotDef, get: LabGetter, params: Record<string, numb
     title: d.title,
     dims: d.dims ?? 2,
     axes: d.axes,
-    series: d.series(get, p),
+    series: d.series(get, p, 0),
     ...(d.params ? { params: d.params.map((q) => ({ ...q, value: p[q.id] ?? q.value })) } : {}),
-    ...(d.params && !d.heavy ? { build: (q: Record<string, number>) => d.series(get, { ...p, ...q }) } : {}),
+    ...((d.params || d.animate) && !d.heavy
+      ? { build: (q: Record<string, number>, t: number) => d.series(get, { ...p, ...q }, t) }
+      : {}),
+    ...(d.animate ? { animate: true } : {}),
     source: d.source,
     provenance: "computed-from-austins-model",
     note: [`Computed by ${d.calls}.`, d.note].filter(Boolean).join(" "),

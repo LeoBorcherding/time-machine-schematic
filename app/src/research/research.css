@@ -222,3 +222,21 @@
   letter-spacing: 0.08em;
   color: var(--color-ink-muted);
 }
+
+/* A live plot stands where his GIF stood; the GIF is folded away right under it. */
+.tm-src .tm-live {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.tm-src .tm-live a {
+  color: var(--color-accent);
+}
+.tm-src details.tm-original {
+  margin: 0 0 0.9rem;
+  font-size: 0.8rem;
+}
+.tm-src details.tm-original > summary {
+  cursor: pointer;
+  color: var(--color-ink-muted);
+}

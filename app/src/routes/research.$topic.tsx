@@ -7,6 +7,7 @@ import { FormulaCard } from "@/research/ui/formula-card";
 import { ResearchPlot } from "@/research/ui/research-plot";
 import { SectionView } from "@/research/ui/section-view";
 import { SourceLink } from "@/research/ui/source-link";
+import { visualByGif } from "@/research/visuals";
 import { SymbolKey } from "@/symbols";
 import { tmPage } from "@/tm/runtime";
 
@@ -31,6 +32,9 @@ function TopicPage() {
     ...fs.flatMap((f) => f.symbols),
     ...defs.flatMap((d) => [d.axes.x.sym, d.axes.y.sym, ...(d.params ?? []).map((p) => p.sym)]),
   ]);
+  // Plots that stand in for one of this topic's GIFs are drawn inline, where his figure was.
+  const inline = new Set(story.length ? t.gifs.flatMap((g) => visualByGif.get(g)?.plots ?? []) : []);
+  const more = defs.filter((d) => !inline.has(d.id));
   const key = symbols.filter((s) => used.has(s.id));
   const group = groups.find((g) => g.id === t.group);
 
@@ -68,10 +72,12 @@ function TopicPage() {
         </Card>
       )}
 
-      {defs.length > 0 && (
+      {more.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">Live models</h2>
-          {defs.map((d) => (
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
+            {inline.size ? "More live models" : "Live models"}
+          </h2>
+          {more.map((d) => (
             <ResearchPlot key={d.id} def={d} />
           ))}
         </section>
