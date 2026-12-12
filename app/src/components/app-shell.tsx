@@ -7,10 +7,7 @@ import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
   Archive,
-  Bot,
   Brain,
-  FileCode,
-  FileSearch,
   FileText,
   Gauge,
   LayoutDashboard,
@@ -44,14 +41,12 @@ import { useSettings } from "@/stores/settings";
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/research", label: "Temporal research", icon: Brain },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/plot-lab", label: "Plot lab", icon: Gauge },
   { to: "/research/originals", label: "Original pages", icon: FileText },
   { to: "/research/archive", label: "Research archive", icon: Archive },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
-  { to: "/papers", label: "Paper library", icon: FileSearch },
-  { to: "/agent", label: "Agent entities", icon: Bot },
+  { to: "/papers", label: "Papers", icon: FileText },
   { to: "/notes", label: "Notes", icon: NotebookPen },
-  { to: "/plot-lab", label: "Plot lab", icon: Gauge },
-  { to: "/latex", label: "LaTeX papers", icon: FileCode },
   { to: "/jobs", label: "Jobs", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },
   // Dev tools, left out of release builds (see routes/ui.tsx and routes/prototype.tsx).
