@@ -6,6 +6,7 @@ import { Tex } from "@/symbols/tex";
 import { cssColor, sampleColormap } from "./colormap";
 import type { Param, PlotSpec, Series } from "./contract";
 import type { AxisKey, Scales } from "./data";
+import { LookPanel } from "./look-panel";
 import type { PlotModel } from "./model";
 import { formatNumber } from "./scale";
 import { isGrid } from "./style";
@@ -295,6 +296,7 @@ export function Properties({
           );
         })}
       </div>
+      <LookPanel spec={spec} />
       {(spec.provenance || spec.byUser || spec.source || spec.note) && (
         <>
           <PanelTitle>Source</PanelTitle>

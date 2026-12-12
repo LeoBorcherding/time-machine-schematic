@@ -1,4 +1,4 @@
-import type { Axis, Param, PlotJSON, PlotSpec, Series } from "./contract";
+import type { Axis, Look, Param, PlotJSON, PlotSpec, Series } from "./contract";
 import { fwd } from "./scale";
 
 export type AxisKey = "x" | "y" | "z";
@@ -132,11 +132,12 @@ export function computeExtent(
 }
 
 /** Bakes `build` at `params` (spec defaults otherwise) into a JSON-safe plot for the store and the agent. */
-export function toPlotJSON(spec: PlotSpec, params?: Record<string, number>, t = 0): PlotJSON {
+export function toPlotJSON(spec: PlotSpec, params?: Record<string, number>, t = 0, look?: Look): PlotJSON {
   const p = { ...defaultParams(spec.params), ...params };
   const { build: _build, ...rest } = spec;
   return {
     ...rest,
+    ...(look && spec.dims === 3 ? { look } : {}),
     series: resolveSeries(spec, p, t),
     params: spec.params?.map((q) => ({ ...q, value: p[q.id] ?? q.value })),
   };
