@@ -86,6 +86,13 @@ function TopicPage() {
       {(paper.length > 0 || fs.length > 0) && (
         <section className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">The math</h2>
+          <Link
+            to="/research/catalog"
+            search={{ topic: t.id }}
+            className="text-xs text-accent hover:underline"
+          >
+            Formulas, functions and methods
+          </Link>
           {paper.length > 0 && (
             <Card className="space-y-6 p-6">
               {paper.map((s) => (
