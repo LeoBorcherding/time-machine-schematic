@@ -72,6 +72,8 @@ def server():
             b'content="http://127.0.0.1:{port}/paper.pdf"></head><body>abs</body></html>',
         ),
         "/paywall": (403, "text/html", b"no"),
+        "/facts": (200, "text/html", b"<html><body><p>Mass 1.898e27 kg</p></body></html>"),
+        "/abstract": (200, "text/html", b"<html><body>Abstract. Buy this article for $39.</body></html>"),
         "/article": (
             200,
             "text/html",
@@ -104,13 +106,15 @@ def test_fetch_classifies_pdf_landing_paywall_and_html(server, monkeypatch):
         {"id": "c", "title": "C", "authors": [], "url": f"{server}/paywall", "cited_in": []},
         {"id": "d", "title": "D", "authors": [], "url": f"{server}/article", "cited_in": []},
         {"id": "e", "title": "E", "authors": [], "url": None, "cited_in": []},
+        {"id": "f", "title": "F", "authors": [], "url": f"{server}/facts", "cited_in": []},
+        {"id": "g", "title": "G", "authors": [], "url": f"{server}/abstract", "cited_in": []},
     ]
     monkeypatch.setattr(library, "citations", lambda: cites)
     monkeypatch.setattr(library.time, "sleep", lambda s: None)
     seen = []
     counts = library.fetch_all(lambda i, n, item: seen.append((i, n, item["status"])))
-    assert [s for *_, s in seen] == ["fetched", "fetched", "paywalled", "html", "no-url"]
-    assert counts == {"fetched": 2, "paywalled": 1, "html": 1, "no-url": 1}
+    assert [s for *_, s in seen] == ["fetched", "fetched", "paywalled", "html", "no-url", "html", "paywalled"]
+    assert counts == {"fetched": 2, "paywalled": 2, "html": 2, "no-url": 1}
     assert (library.lib_dir() / "a.pdf").is_file() and (library.lib_dir() / "d.txt").is_file()
     assert library.manifest()["b"]["tried"][-1].endswith("/paper.pdf")
     # a second pass skips what's already fetched

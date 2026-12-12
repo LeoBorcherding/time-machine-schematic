@@ -19,6 +19,31 @@ CITATIONS = Path(__file__).with_name("citations.json")
 UA = "Mozilla/5.0 (compatible; TimeMachineLab/0.1; research library fetch)"
 MAX_BYTES = 80 * 1024 * 1024
 _lock = threading.Lock()
+# A publisher page without the PDF is an abstract behind a paywall; any other HTML page is open content.
+PUBLISHERS = {
+    "aps.org",
+    "springer.com",
+    "sciencedirect.com",
+    "elsevier.com",
+    "iop.org",
+    "oup.com",
+    "wiley.com",
+    "tandfonline.com",
+    "nature.com",
+    "science.org",
+    "jstor.org",
+    "annualreviews.org",
+    "aip.org",
+    "cambridge.org",
+    "royalsocietypublishing.org",
+    "worldscientific.com",
+    "sagepub.com",
+}
+PAYWALL = re.compile(
+    r"\b(purchase (this|access)|buy (this )?article|rent this article|get access|"
+    r"access through your institution|subscribe to (read|access)|log in to (access|view))\b",
+    re.I,
+)
 
 AUSTIN_PAGES = ["index.html", "temporal-mechanics.html", "time_machine.html"]
 
@@ -205,16 +230,10 @@ def fetch_one(c: dict[str, Any]) -> dict[str, Any]:
         if "html" in ctype.lower() or body.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
             title, txt, _ = extract.html(body.decode("utf-8", errors="replace"))
             (dest / f"{c['id']}.txt").write_text(txt, encoding="utf-8")
-            # A full open article (Wikipedia, an open HTML paper) vs a publisher's abstract page.
-            full = len(txt) > 15000 and not re.search(
-                r"\b(purchase|subscribe|access through your institution|"
-                r"log in to (access|view))\b",
-                txt,
-                re.I,
-            )
+            closed = bool(PAYWALL.search(txt)) or (_host(final) in PUBLISHERS and len(txt) < 40000)
             return {
                 **entry,
-                "status": "html" if full else "paywalled",
+                "status": "paywalled" if closed else "html",
                 "format": "html",
                 "chars": len(txt),
                 "page_title": title[:200],
