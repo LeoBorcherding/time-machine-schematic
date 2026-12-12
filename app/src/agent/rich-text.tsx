@@ -44,6 +44,41 @@ export function RichText({ text }: { text: string }) {
               ))}
             </ul>
           );
+        if (lines.length > 1 && lines.every((l) => l.trim().startsWith("|"))) {
+          const cells = (l: string) =>
+            l
+              .trim()
+              .replace(/^\||\|$/g, "")
+              .split("|")
+              .map((c) => c.trim());
+          const [head, sep = "", ...rest] = lines;
+          const rows = /^[\s|:-]+$/.test(sep) ? rest : [sep, ...rest];
+          return (
+            <table key={key} className="w-fit border-collapse text-left text-xs">
+              <thead>
+                <tr>
+                  {cells(head ?? "").map((c) => (
+                    <th key={c} className="border-b px-2 py-1 font-medium">
+                      {inline(c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r}>
+                    {cells(r).map((c, j) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: columns of a static row
+                      <td key={j} className="border-b px-2 py-1">
+                        {inline(c)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
         const h = b.match(/^(#{1,4})\s+(.*)$/);
         if (h && lines.length === 1)
           return (

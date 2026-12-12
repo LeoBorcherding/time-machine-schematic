@@ -39,12 +39,20 @@ export function PdfView({ id }: { id: string }) {
         </Button>
       </div>
       <Document
+        suspense={false}
         file={file}
         onLoadSuccess={(d) => setPages(d.numPages)}
         loading={<Spinner label="Rendering" />}
       >
         {Array.from({ length: Math.min(shown, pages) }, (_, i) => i + 1).map((n) => (
-          <Page key={n} pageNumber={n} width={width} renderAnnotationLayer={false} className="mb-3 shadow" />
+          <Page
+            key={n}
+            suspense={false}
+            pageNumber={n}
+            width={width}
+            renderAnnotationLayer={false}
+            className="mb-3 shadow"
+          />
         ))}
       </Document>
       {shown < pages && (

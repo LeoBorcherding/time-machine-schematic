@@ -45,7 +45,7 @@ function EntityCard({ e }: { e: AgentEntity }) {
           <span key={`${b.file}${b.lines?.join("-") ?? ""}`} className="font-mono">
             {i > 0 && ", "}
             {b.file}
-            {b.lines ? `:${b.lines.join("-")}` : ""}
+            {b.lines?.length ? `:${Math.min(...b.lines)}-${Math.max(...b.lines)}` : ""}
           </span>
         ))}
       </div>
