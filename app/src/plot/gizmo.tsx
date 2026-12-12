@@ -1,0 +1,232 @@
+import { useRef } from "react";
+import { cn } from "@/lib/utils";
+import type { AxisKey } from "./data";
+import { basis, type Nav, type V3, type ViewName } from "./three/nav";
+
+const DEFAULT: Record<AxisKey, string> = { x: "#e06c75", y: "#8fbf3f", z: "#4a90d9" };
+const AXES: { k: AxisKey; v: V3; pos: ViewName; neg: ViewName }[] = [
+  { k: "x", v: [1, 0, 0], pos: "right", neg: "left" },
+  { k: "y", v: [0, 1, 0], pos: "back", neg: "front" },
+  { k: "z", v: [0, 0, 1], pos: "top", neg: "bottom" },
+];
+const R = 34;
+
+/** Blender's navigation gizmo: click an axis ball to look down it, drag to orbit; hand, zoom, ortho, frame below. */
+export function Gizmo({
+  nav,
+  axisColor,
+  onSnap,
+  onOrbit,
+  onPan,
+  onZoom,
+  onToggleOrtho,
+  onFrame,
+  onDragState,
+}: {
+  nav: Nav;
+  axisColor: Partial<Record<AxisKey, string>>;
+  onSnap: (v: ViewName) => void;
+  onOrbit: (dx: number, dy: number) => void;
+  onPan: (dx: number, dy: number) => void;
+  onZoom: (dy: number) => void;
+  onToggleOrtho: () => void;
+  onFrame: () => void;
+  onDragState: (on: boolean) => void;
+}) {
+  const { right, up, back } = basis(nav);
+  const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const balls = AXES.flatMap((a) =>
+    [1, -1].map((s) => {
+      const v: V3 = [a.v[0] * s, a.v[1] * s, a.v[2] * s];
+      return {
+        key: `${a.k}${s}`,
+        label: a.k.toUpperCase(),
+        pos: s > 0,
+        x: dot(v, right) * (R - 10),
+        y: -dot(v, up) * (R - 10),
+        z: dot(v, back),
+        color: axisColor[a.k] ?? DEFAULT[a.k],
+        view: s > 0 ? a.pos : a.neg,
+      };
+    }),
+  ).sort((a, b) => a.z - b.z);
+
+  return (
+    <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-center gap-1">
+      <DragSurface
+        onDrag={onOrbit}
+        onDragState={onDragState}
+        className="pointer-events-auto rounded-full hover:bg-ink/8"
+      >
+        <svg
+          width={R * 2}
+          height={R * 2}
+          viewBox={`${-R} ${-R} ${R * 2} ${R * 2}`}
+          role="img"
+          aria-label="View gizmo"
+        >
+          {balls
+            .filter((b) => b.pos)
+            .map((b) => (
+              <line
+                key={`l${b.key}`}
+                x1={0}
+                y1={0}
+                x2={b.x}
+                y2={b.y}
+                stroke={b.color}
+                strokeWidth={2}
+                opacity={b.z < -0.2 ? 0.55 : 1}
+              />
+            ))}
+          {balls.map((b) => (
+            // biome-ignore lint/a11y/useSemanticElements: an SVG hit target inside the gizmo
+            <g
+              key={b.key}
+              role="button"
+              tabIndex={-1}
+              aria-label={`View from ${b.pos ? "+" : "-"}${b.label}`}
+              className="cursor-pointer"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onSnap(b.view)}
+            >
+              <circle
+                cx={b.x}
+                cy={b.y}
+                r={b.pos ? 7.5 : 6}
+                fill={b.pos ? b.color : "transparent"}
+                stroke={b.color}
+                strokeWidth={b.pos ? 0 : 1.5}
+                opacity={b.pos ? 1 : 0.7}
+              />
+              {b.pos && (
+                <text
+                  x={b.x}
+                  y={b.y}
+                  dy="0.35em"
+                  textAnchor="middle"
+                  fontSize={9}
+                  fontWeight={700}
+                  fill="#1b1b1a"
+                  className="select-none"
+                >
+                  {b.label}
+                </text>
+              )}
+            </g>
+          ))}
+        </svg>
+      </DragSurface>
+      <div className="pointer-events-auto flex flex-col gap-1">
+        <DragSurface
+          onDrag={(_, dy) => onZoom(dy)}
+          onDragState={onDragState}
+          title="Drag to zoom"
+          className={BTN}
+        >
+          <ZoomGlyph />
+        </DragSurface>
+        <DragSurface
+          onDrag={(dx, dy) => onPan(dx, dy)}
+          onDragState={onDragState}
+          title="Drag to pan"
+          className={BTN}
+        >
+          <HandGlyph />
+        </DragSurface>
+        <button
+          type="button"
+          className={BTN}
+          title="Perspective / Orthographic (numpad 5)"
+          onClick={onToggleOrtho}
+        >
+          {nav.ortho ? <OrthoGlyph /> : <PerspGlyph />}
+        </button>
+        <button type="button" className={BTN} title="Frame all (. or Home)" onClick={onFrame}>
+          <FrameGlyph />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const BTN =
+  "grid size-7 place-items-center rounded-full bg-surface-raised/70 text-ink-muted shadow-sm backdrop-blur hover:bg-surface-raised hover:text-ink cursor-pointer";
+
+function DragSurface({
+  onDrag,
+  onDragState,
+  className,
+  title,
+  children,
+}: {
+  onDrag: (dx: number, dy: number) => void;
+  onDragState: (on: boolean) => void;
+  className?: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  const last = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <div
+      title={title}
+      className={cn("touch-none select-none", className)}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if ((e.target as Element).closest("[role=button]")) return;
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        last.current = { x: e.clientX, y: e.clientY };
+        onDragState(true);
+      }}
+      onPointerMove={(e) => {
+        if (!last.current) return;
+        onDrag(e.clientX - last.current.x, e.clientY - last.current.y);
+        last.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={() => {
+        if (last.current) onDragState(false);
+        last.current = null;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+const G = {
+  width: 14,
+  height: 14,
+  viewBox: "0 0 16 16",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.5,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+} as const;
+const ZoomGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M10.5 10.5 14 14M5 7h4M7 5v4" />
+  </svg>
+);
+const HandGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M5 8V3.5a1 1 0 0 1 2 0V7m0-4.5v-.5a1 1 0 0 1 2 0V7m0-4a1 1 0 0 1 2 0v4.5m0-2.5a1 1 0 0 1 2 0V10a4.5 4.5 0 0 1-8 2.8L3 10.5a1.1 1.1 0 0 1 1.7-1.4L5 9.5" />
+  </svg>
+);
+const PerspGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M5 4h6l3 9H2z" />
+  </svg>
+);
+const OrthoGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <rect x="3" y="4" width="10" height="9" />
+  </svg>
+);
+const FrameGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
+    <circle cx="8" cy="8" r="2" />
+  </svg>
+);
