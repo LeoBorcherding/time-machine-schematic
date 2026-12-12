@@ -10,12 +10,27 @@ export interface Axis {
   unit?: string;
   scale?: Scale;
   range?: [number, number];
+  /** Draw this axis high to low (requested by the research plots; additive, optional). */
+  reverse?: boolean;
 }
 
 type Num = number[] | Float32Array | Float64Array;
 
 export type Series =
-  | { kind: "line"; sym?: SymbolId; label: string; x: Num; y: Num; z?: Num; dashed?: boolean }
+  | {
+      kind: "line";
+      sym?: SymbolId;
+      label: string;
+      x: Num;
+      y: Num;
+      z?: Num;
+      dashed?: boolean;
+      /** Per-point value mapped through `colormap` (requested by the research plots; additive, optional). */
+      c?: Num;
+      colormap?: string;
+      /** Fixed range of `c` for the colormap. */
+      cRange?: [number, number];
+    }
   | {
       kind: "points";
       sym?: SymbolId;
@@ -25,6 +40,11 @@ export type Series =
       z?: Num;
       size?: number;
       measured?: boolean;
+      /** Per-point value mapped through `colormap` (requested by the research plots; additive, optional). */
+      c?: Num;
+      colormap?: string;
+      /** Fixed range of `c` for the colormap. */
+      cRange?: [number, number];
     }
   | {
       kind: "surface";
@@ -42,6 +62,11 @@ export type Series =
        * flickers and neighbouring maps cannot share one scale. Renderers may ignore it for now.
        */
       range?: [number, number];
+      /**
+       * Contour levels to draw as lines over the grid, in its value units (requested by the
+       * research plots; additive, optional).
+       */
+      contours?: number[];
     }
   | {
       kind: "heatmap";
@@ -59,6 +84,11 @@ export type Series =
        * flickers and neighbouring maps cannot share one scale. Renderers may ignore it for now.
        */
       range?: [number, number];
+      /**
+       * Contour levels to draw as lines over the grid, in its value units (requested by the
+       * research plots; additive, optional).
+       */
+      contours?: number[];
     }
   | { kind: "vectors"; sym?: SymbolId; label: string; origins: Float32Array; dirs: Float32Array }
   | {
@@ -79,7 +109,10 @@ export interface Param {
   max: number;
   step?: number;
   value: number;
-  /** A choice, not a quantity: the value is one of these, shown by label (never as a slider). */
+  /**
+   * A choice, not a quantity: each value with its label (his own option labels). Renderers show a
+   * dropdown or segmented control instead of a slider. Additive, optional.
+   */
   options?: { value: number; label: string }[];
 }
 

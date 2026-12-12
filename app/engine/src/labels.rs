@@ -204,8 +204,15 @@ pub fn layout_2d(m: &Meta, ranges: &[Option<(f32, f32)>], win: &Window2D, w: f64
         w: (w - left - right).max(10.0),
         h: (h - top - bottom).max(10.0),
     };
-    let to_px = |v: f64| rect.x + (v - win.x[0]) / (win.x[1] - win.x[0]) * rect.w;
-    let to_py = |v: f64| rect.y + rect.h - (v - win.y[0]) / (win.y[1] - win.y[0]) * rect.h;
+    let (rx, ry) = (m.reverse.x, m.reverse.y);
+    let to_px = |v: f64| {
+        let f = (v - win.x[0]) / (win.x[1] - win.x[0]);
+        rect.x + if rx { 1.0 - f } else { f } * rect.w
+    };
+    let to_py = |v: f64| {
+        let f = (v - win.y[0]) / (win.y[1] - win.y[0]);
+        rect.y + rect.h - if ry { 1.0 - f } else { f } * rect.h
+    };
     let mut p: Vec<Prim> = Vec::new();
 
     // hline labels ride on their line, inside the data area.

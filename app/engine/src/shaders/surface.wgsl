@@ -91,6 +91,8 @@ fn fs(v: V) -> @location(0) vec4<f32> {
   if (G.misc.z > 0.5) {
     lit = mix(lit, lit * 0.25, line_mask(t, 1.0 / G.misc.z, 1.2) * 0.85);
   }
+  let lines = level_lines(v.data.x, 1.3);
+  lit = mix(lit, contour_ink(lit), lines * 0.9);
   lit += vec3<f32>(0.05) * D.p5.z;
   return vec4<f32>(to_srgb(lit), D.color.a * shaded.a);
 }
