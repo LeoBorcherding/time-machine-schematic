@@ -82,8 +82,15 @@ const rgb = (c: string, op: "rg" | "RG") => `${parseColor(c).map(f).join(" ")} $
 
 async function deflate(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === "undefined") return null;
-  const s = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream("deflate"));
-  return new Uint8Array(await new Response(s).arrayBuffer());
+  try {
+    const body = new Response(data as BodyInit).body;
+    if (!body) return null;
+    return new Uint8Array(
+      await new Response(body.pipeThrough(new CompressionStream("deflate"))).arrayBuffer(),
+    );
+  } catch {
+    return null;
+  }
 }
 
 export async function toPDF(prims: Prim[], w: number, h: number): Promise<Uint8Array> {

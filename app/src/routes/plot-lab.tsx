@@ -179,7 +179,9 @@ function heat2d(): PlotSpec {
         ny: n,
         x: [-2, 2],
         y: [-2, 2],
-        v: grid(n, n, [-2, 2], [-2, 2], (x, y) => 1 / Math.hypot(x - 0.7, y) - 1 / Math.hypot(x + 0.7, y)),
+        v: grid(n, n, [-2, 2], [-2, 2], (x, y) =>
+          Math.tanh(0.6 * (1 / Math.hypot(x - 0.7, y) - 1 / Math.hypot(x + 0.7, y))),
+        ),
         colormap: "coolwarm",
       },
       (() => {
@@ -336,7 +338,7 @@ function PlotLab() {
       </Card>
       <div className="grid gap-4 xl:grid-cols-2">
         {demos.map((s) => (
-          <PlotView key={s.id} spec={s} height={380} outliner={s.series.length > 1} />
+          <PlotView key={s.id} spec={s} height={400} />
         ))}
       </div>
       <PlotView spec={big} height={440} outliner={false} />

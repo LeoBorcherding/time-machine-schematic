@@ -156,16 +156,18 @@ export function revivePlotJSON(json: PlotJSON): PlotJSON {
     series: json.series.map((s) => {
       const o = { ...s } as Record<string, unknown>;
       for (const k of F32_KEYS[s.kind] ?? [])
-        if (Array.isArray(o[k])) o[k] = Float32Array.from(o[k] as number[]);
+        if (Array.isArray(o[k])) o[k] = Float32Array.from(o[k] as (number | null)[], (v) => v ?? Number.NaN);
       if (s.kind === "mesh" && Array.isArray(o.indices)) o.indices = Uint32Array.from(o.indices as number[]);
       return o as unknown as Series;
     }),
   };
 }
 
-/** PlotJSON as text: typed arrays become number[]. */
+/** PlotJSON as text: typed arrays become number[] (NaN gaps as null, revived as NaN). */
 export function serializePlot(json: PlotJSON): string {
-  return JSON.stringify(json, (_k, v) => (ArrayBuffer.isView(v) ? Array.from(v as Float32Array) : v));
+  return JSON.stringify(json, (_k, v) =>
+    ArrayBuffer.isView(v) ? Array.from(v as Float32Array, (x) => (Number.isFinite(x) ? x : null)) : v,
+  );
 }
 export function parsePlot(text: string): PlotJSON {
   return revivePlotJSON(JSON.parse(text) as PlotJSON);

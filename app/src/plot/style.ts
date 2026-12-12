@@ -12,8 +12,11 @@ export function seriesColors(series: Series[], colors: Record<SymbolId, string>)
   return series.map((s) => {
     if (s.kind === "hline") return s.bad ? BAD : GREY;
     if (s.sym && colors[s.sym]) return colors[s.sym]!;
+    // Grids draw with their colormap; the color only tints their chip, so don't spend a spare one.
+    if (isGrid(s)) return GREY;
     return spare[k++] ?? GREY;
   });
 }
 
-export const isGrid = (s: Series) => s.kind === "surface" || s.kind === "heatmap";
+export const isGrid = (s: Series): s is Extract<Series, { kind: "surface" | "heatmap" }> =>
+  s.kind === "surface" || s.kind === "heatmap";

@@ -147,7 +147,7 @@ export class PlotScene {
           (m as THREE.Line2NodeMaterial).linewidth = (m.userData.baseWidth as number) * (hot ? 1.8 : 1);
         if ("emissive" in m)
           (m as THREE.MeshStandardMaterial).emissive.set(hot ? (m.userData.hotColor ?? 0x222222) : 0x000000);
-        if ("emissiveIntensity" in m) (m as THREE.MeshStandardMaterial).emissiveIntensity = hot ? 0.35 : 0;
+        if ("emissiveIntensity" in m) (m as THREE.MeshStandardMaterial).emissiveIntensity = hot ? 0.18 : 0;
         m.needsUpdate = true;
       }
     });
@@ -584,12 +584,11 @@ export class PlotScene {
       const p1 = proj(e.a(HALF[i]));
       const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       if (len < 40) continue;
-      const tk = ticks(
-        d.extent[ax][0],
-        d.extent[ax][1],
-        d.scales[ax],
-        Math.max(2, Math.min(7, Math.round(len / 70))),
-      ).filter((k) => !k.minor);
+      const [e0, e1] = d.extent[ax];
+      const tk = ticks(e0, e1, d.scales[ax], Math.max(3, Math.min(7, Math.round(len / 70)))).filter(
+        // The bottom z tick sits on the corner the x and y labels share.
+        (k) => !k.minor && !(ax === "z" && k.w - e0 < (e1 - e0) * 0.06),
+      );
       const off = 0.09;
       let mx = 0;
       for (const k of tk) {

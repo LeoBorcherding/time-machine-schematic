@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, PanelLeft, PanelRight, Star } from "@/components/icons";
 import {
   DropdownMenu,
@@ -71,6 +71,12 @@ export function PlotView({
   const api = useRef<ViewportApi>(null);
   const symHover = useSymbolHover((s) => s.id);
   const setSym = useSymbolHover((s) => s.set);
+
+  // Narrow plots open with the outliner tucked away unless asked for.
+  useLayoutEffect(() => {
+    if (outlinerDefault == null && (root.current?.clientWidth ?? 1000) < 720) setShowOutliner(false);
+    if (propertiesDefault == null && (root.current?.clientWidth ?? 1000) < 560) setShowProps(false);
+  }, [outlinerDefault, propertiesDefault]);
 
   // Theme follows the app (light/dark, style).
   useEffect(() => {
@@ -186,7 +192,7 @@ export function PlotView({
       ref={root}
       onKeyDown={onKeyDown}
       className={cn(
-        "tm-plot flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface-raised",
+        "tm-plot @container flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface-raised",
         className,
       )}
       style={{ height }}
@@ -195,12 +201,12 @@ export function PlotView({
         <HeaderButton active={showOutliner} title="Outliner (T)" onClick={() => setShowOutliner((v) => !v)}>
           <PanelLeft />
         </HeaderButton>
-        <span className="truncate font-semibold text-ink">{spec.title}</span>
+        <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
         {spec.provenance && <ProvenanceBadge p={spec.provenance} />}
         <span className="ml-auto" />
         {spec.dims === 3 && (
           <>
-            <span className="hidden font-mono text-[10px] text-ink-muted sm:inline">
+            <span className="hidden font-mono text-[10px] whitespace-nowrap text-ink-muted @xl:inline">
               {navText || "User Perspective"}
             </span>
             {backend && (
