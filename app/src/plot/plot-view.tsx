@@ -150,7 +150,7 @@ export function PlotView({
         window: windowRef.current ?? undefined,
         forceWebGL,
       });
-      downloadBlob(blob, `${spec.id}.${format}`);
+      await downloadBlob(blob, `${spec.id}.${format}`);
     } catch (e) {
       console.error("export failed", e);
     } finally {

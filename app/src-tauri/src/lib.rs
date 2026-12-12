@@ -52,6 +52,32 @@ fn set_app_icon(app: tauri::AppHandle, png: Vec<u8>) -> Result<(), String> {
     }
 }
 
+/// Saves an exported plot or PDF into Downloads (the webview has no download handler) and
+/// reveals it. Name collisions get " (n)" like a browser download.
+#[tauri::command]
+fn save_download(app: tauri::AppHandle, name: String, bytes: Vec<u8>) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let file = std::path::Path::new(&name)
+        .file_name()
+        .ok_or("bad file name")?
+        .to_string_lossy()
+        .into_owned();
+    let (stem, ext) = match file.rsplit_once('.') {
+        Some((s, e)) => (s.to_string(), format!(".{e}")),
+        None => (file.clone(), String::new()),
+    };
+    let mut path = dir.join(&file);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -81,6 +107,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             set_app_icon,
+            save_download,
             backend::backend_status,
             backend::backend_restart,
             backend::backend_logs,

@@ -1,3 +1,4 @@
+import { inDesktop, invoke } from "@/lib/platform";
 import type { PlotSpec } from "./contract";
 import type { Scales } from "./data";
 import { drawCanvas, type Prim, toSVG } from "./draw";
@@ -119,7 +120,14 @@ export async function exportPlot(spec: PlotSpec, o: ExportOptions): Promise<Blob
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), MIME.png));
 }
 
-export function downloadBlob(blob: Blob, name: string) {
+export async function downloadBlob(blob: Blob, name: string) {
+  if (inDesktop) {
+    await invoke<string>("save_download", {
+      name,
+      bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
+    });
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

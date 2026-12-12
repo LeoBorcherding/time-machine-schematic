@@ -43,6 +43,8 @@ def test_registry_discovers_every_tool_module():
         "list_agent_entities",
         "search_papers",
         "read_paper",
+        "latex_read_paper",
+        "latex_edit_paper",
     } <= names
     assert load_errors() == {}
     for t in describe():

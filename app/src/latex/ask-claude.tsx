@@ -106,7 +106,7 @@ export function AskClaude({
             paper_id: paper.id,
             title: paper.title,
             note:
-              "The user is editing this LaTeX paper. Use read_paper, edit_paper, insert_figure and compile_paper " +
+              "The user is editing this LaTeX paper. Use latex_read_paper, latex_edit_paper, latex_insert_figure and latex_compile_paper " +
               "with this paper_id. Edits go to the user for review. Never alter formulas transcribed from Austin's research.",
           },
         }),

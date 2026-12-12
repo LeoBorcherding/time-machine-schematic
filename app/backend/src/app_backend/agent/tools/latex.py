@@ -137,18 +137,18 @@ def compile_paper(a: dict) -> dict:
     }
 
 
-_PID = {"paper_id": {"type": "string", "description": "Paper id from list_papers"}}
+_PID = {"paper_id": {"type": "string", "description": "LaTeX paper id from latex_list_papers"}}
 
 TOOLS: list[dict] = [
     {
-        "name": "list_papers",
+        "name": "latex_list_papers",
         "description": "List the LaTeX papers in the paper library, plus the stored plots that can be "
         "inserted as figures.",
         "input_schema": {"type": "object", "properties": {}},
         "handler": list_papers,
     },
     {
-        "name": "read_paper",
+        "name": "latex_read_paper",
         "description": "Read a paper's LaTeX source (main.tex or refs.bib), its section outline and figures.",
         "input_schema": {
             "type": "object",
@@ -162,7 +162,7 @@ TOOLS: list[dict] = [
         "handler": read_paper,
     },
     {
-        "name": "create_paper",
+        "name": "latex_create_paper",
         "description": "Create a new LaTeX paper from a template. With an outline, the body starts as "
         "one \\section per outline entry.",
         "input_schema": {
@@ -178,7 +178,7 @@ TOOLS: list[dict] = [
         "handler": create_paper,
     },
     {
-        "name": "edit_paper",
+        "name": "latex_edit_paper",
         "description": "Edit main.tex. Either search/replace (search must match exactly once unless count "
         "is given; count 0 replaces all) or replace the whole body of the section titled `section`. "
         "The edit is recorded as a diff and shown to the user for review. Never change transcribed "
@@ -198,7 +198,7 @@ TOOLS: list[dict] = [
         "handler": edit_paper,
     },
     {
-        "name": "insert_figure",
+        "name": "latex_insert_figure",
         "description": "Insert a stored plot as a figure (copied into figures/, with its provenance in a "
         "source comment). Goes at the end of `after_section`, or before the bibliography.",
         "input_schema": {
@@ -214,7 +214,7 @@ TOOLS: list[dict] = [
         "handler": insert_figure,
     },
     {
-        "name": "compile_paper",
+        "name": "latex_compile_paper",
         "description": "Compile the paper to PDF. Returns ok, page count, and errors with main.tex "
         "line numbers.",
         "input_schema": {"type": "object", "properties": {**_PID}, "required": ["paper_id"]},

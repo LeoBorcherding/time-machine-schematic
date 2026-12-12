@@ -128,12 +128,12 @@ def test_claude_edit_review_accept_and_reject(lib):
 def test_tool_registry_shape():
     names = [t["name"] for t in tools.TOOLS]
     assert names == [
-        "list_papers",
-        "read_paper",
-        "create_paper",
-        "edit_paper",
-        "insert_figure",
-        "compile_paper",
+        "latex_list_papers",
+        "latex_read_paper",
+        "latex_create_paper",
+        "latex_edit_paper",
+        "latex_insert_figure",
+        "latex_compile_paper",
     ]
     for t in tools.TOOLS:
         assert callable(t["handler"]) and t["input_schema"]["type"] == "object" and t["description"]

@@ -10,11 +10,11 @@ from .agent.api import router as agent_router
 from .agent.runner import AgentRunner
 from .auth import require_token
 from .jobs import Job, JobManager, JobRequest
-from .papers.api import Fetcher
-from .papers.api import router as papers_router
 from .latex.api import latex_router
 from .latex.compile import CompileJobs
 from .latex.library import PaperLibrary
+from .papers.api import Fetcher
+from .papers.api import router as papers_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info

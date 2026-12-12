@@ -49,7 +49,7 @@ if (import.meta.url.startsWith("file:") && process.argv[1] === fileURLToPath(imp
   } else {
     const { bad, total } = check();
     if (bad.length) {
-      console.error("research files changed:\n" + bad.join("\n"));
+      console.error(`research files changed:\n${bad.join("\n")}`);
       process.exit(1);
     }
     console.log(`all ${total} research files unchanged`);
