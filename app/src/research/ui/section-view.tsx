@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tmPage } from "@/tm/runtime";
-import { plotDefById } from "../plots";
 import { loadPage, type Section } from "../sections";
 import type { SectionRef } from "../topics";
 import { visualByGif } from "../visuals";
-import { ResearchPlot } from "./research-plot";
 import "../research.css";
 
 const PAGE_LABEL = {
@@ -36,9 +33,8 @@ export function SectionView({ refs }: { refs: SectionRef }) {
     };
   }, [refs.page, refs.id]);
 
-  // Each of his GIF figures becomes: the live plot(s) of the same scene, then his original
-  // animation (with his alt text as its description) folded away under it. Nothing is removed.
-  const [slots, setSlots] = useState<{ el: HTMLElement; gif: string }[]>([]);
+  // Each of his GIF figures is folded into an "Original animation" disclosure (never removed),
+  // with his alt text as its description; its live plot is in the page's plot deck.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the section HTML changes
   useLayoutEffect(() => {
     for (const img of box.current?.querySelectorAll<HTMLImageElement>("figure img") ?? []) {
@@ -50,24 +46,15 @@ export function SectionView({ refs }: { refs: SectionRef }) {
       alt.textContent = img.getAttribute("alt") ?? "";
       img.after(alt);
       const gif = (img.getAttribute("src") ?? "").split("/").pop() ?? "";
-      if (!visualByGif.get(gif)?.plots.length) continue;
-      const slot = document.createElement("div");
-      slot.className = "tm-live";
-      slot.dataset.gif = gif;
+      const v = visualByGif.get(gif);
+      if (!v?.plots.length) continue;
       const details = document.createElement("details");
       details.className = "tm-original";
       const summary = document.createElement("summary");
-      summary.textContent = "Original animation";
-      fig.before(slot, details);
+      summary.textContent = `Original animation · live plot in the plot deck below (“${v.title}”)`;
+      fig.before(details);
       details.append(summary, fig);
     }
-    // Read back from the DOM, so a second run of this effect (strict mode) keeps the slots.
-    setSlots(
-      [...(box.current?.querySelectorAll<HTMLElement>(".tm-live") ?? [])].map((el) => ({
-        el,
-        gif: el.dataset.gif ?? "",
-      })),
-    );
   }, [section]);
 
   if (section === undefined) return <Skeleton className="h-24 w-full" />;
@@ -92,18 +79,6 @@ export function SectionView({ refs }: { refs: SectionRef }) {
       </div>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Austin's own page HTML, served from this repo */}
       <div ref={box} dangerouslySetInnerHTML={{ __html: section.html }} />
-      {slots.map(({ el, gif }) =>
-        createPortal(
-          <div className="space-y-3">
-            {visualByGif.get(gif)?.plots.map((id) => {
-              const def = plotDefById.get(id);
-              return def ? <ResearchPlot key={id} def={def} /> : null;
-            })}
-          </div>,
-          el,
-          gif,
-        ),
-      )}
     </article>
   );
 }

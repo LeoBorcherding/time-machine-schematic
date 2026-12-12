@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Page } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
+import { PlotDeck } from "@/plot";
 import { plotDefById } from "@/research/plots";
 import { formulaById, groups, symbolColors, symbols, topicById } from "@/research/registry";
 import { FormulaCard } from "@/research/ui/formula-card";
@@ -9,7 +10,7 @@ import { SectionView } from "@/research/ui/section-view";
 import { SourceLink } from "@/research/ui/source-link";
 import { visualByGif } from "@/research/visuals";
 import { SymbolKey } from "@/symbols";
-import { tmPage } from "@/tm/runtime";
+import { tmPage, tmUrl } from "@/tm/runtime";
 
 export const Route = createFileRoute("/research/$topic")({ component: TopicPage });
 
@@ -32,9 +33,13 @@ function TopicPage() {
     ...fs.flatMap((f) => f.symbols),
     ...defs.flatMap((d) => [d.axes.x.sym, d.axes.y.sym, ...(d.params ?? []).map((p) => p.sym)]),
   ]);
-  // Plots that stand in for one of this topic's GIFs are drawn inline, where his figure was.
-  const inline = new Set(story.length ? t.gifs.flatMap((g) => visualByGif.get(g)?.plots ?? []) : []);
-  const more = defs.filter((d) => !inline.has(d.id));
+  // One deck for the page: the plots of his GIFs in the order his page shows them, then the rest.
+  const gifOf = new Map<string, string>();
+  for (const g of t.gifs) for (const p of visualByGif.get(g)?.plots ?? []) if (!gifOf.has(p)) gifOf.set(p, g);
+  const ordered = [
+    ...[...gifOf.keys()].map((p) => plotDefById.get(p)).filter((d) => !!d),
+    ...defs.filter((d) => !gifOf.has(d.id)),
+  ];
   const key = symbols.filter((s) => used.has(s.id));
   const group = groups.find((g) => g.id === t.group);
 
@@ -72,14 +77,27 @@ function TopicPage() {
         </Card>
       )}
 
-      {more.length > 0 && (
+      {ordered.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-            {inline.size ? "More live models" : "Live models"}
+            Live models · {ordered.length}
           </h2>
-          {more.map((d) => (
-            <ResearchPlot key={d.id} def={d} />
-          ))}
+          <PlotDeck
+            id={`topic-${t.id}`}
+            plots={ordered.map((d) => ({ id: d.id, title: d.title }))}
+            height={460}
+            count={1}
+            render={(item, { height }) => {
+              const def = plotDefById.get(item.id);
+              const gif = gifOf.get(item.id);
+              return def ? (
+                <div className="space-y-2">
+                  <ResearchPlot def={def} height={height} />
+                  {gif && <OriginalAnimation gif={gif} />}
+                </div>
+              ) : null;
+            }}
+          />
         </section>
       )}
 
@@ -182,5 +200,27 @@ function TopicPage() {
         </Card>
       </section>
     </Page>
+  );
+}
+
+/** His GIF for the selected plot, folded away under it (with his alt text), never removed. */
+function OriginalAnimation({ gif }: { gif: string }) {
+  const v = visualByGif.get(gif);
+  return (
+    <details className="rounded-lg border border-line px-3 py-2 text-xs">
+      <summary className="cursor-pointer text-ink-muted">Original animation · {v?.title ?? gif}</summary>
+      <img
+        src={tmUrl(`assets/${gif}`)}
+        alt={v?.shows ?? gif}
+        loading="lazy"
+        className="mt-2 w-full rounded-md"
+      />
+      <p className="mt-1 text-ink-muted">
+        <a href={tmUrl(`assets/${gif}`)} download className="text-accent hover:underline">
+          Download GIF
+        </a>
+        {v?.differences?.length ? ` · ${v.differences.length} differences from the live plot recorded` : null}
+      </p>
+    </details>
   );
 }

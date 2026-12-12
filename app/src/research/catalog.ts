@@ -1260,3 +1260,6 @@ export function searchCatalog(
     ),
   };
 }
+
+/** The built catalog (his files fetched from /tm/ and parsed in the browser), for other pages. */
+export const getCatalog = (): Promise<Catalog> => import("./ui/catalog-data").then((m) => m.loadCatalog());

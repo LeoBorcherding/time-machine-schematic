@@ -4,11 +4,14 @@ import { Page } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { PlotView } from "@/plot";
+import { PlotDeck } from "@/plot";
 import type { PlotSpec } from "@/plot/contract";
 import { ARCHIVE_FILES, jsonToPlots, parseCsv, tableToPlots } from "@/research/archive/data";
+import { plotDefById } from "@/research/plots";
 import { topics } from "@/research/registry";
 import { Markdown } from "@/research/ui/markdown";
+import { ResearchPlot } from "@/research/ui/research-plot";
+import { visuals } from "@/research/visuals";
 import { tmUrl } from "@/tm/runtime";
 
 export const Route = createFileRoute("/research/archive")({
@@ -168,6 +171,14 @@ function Viewer({ f }: { f: string }) {
       .then(setText, (x: Error) => setErr(x.message));
   }, [f, framed, binary]);
 
+  // Live plots of the demos in this file of his (archive viewers), in the order they sit in it.
+  const live = useMemo(() => {
+    const ids = visuals
+      .filter((v) => v.where.split(":")[0] === f && v.plots.length)
+      .sort((a, b) => Number(a.where.split(":")[1] ?? 0) - Number(b.where.split(":")[1] ?? 0))
+      .flatMap((v) => v.plots);
+    return [...new Set(ids)].map((id) => plotDefById.get(id)).filter((d) => !!d);
+  }, [f]);
   const plots = useMemo<PlotSpec[]>(() => {
     if (text == null) return [];
     try {
@@ -217,14 +228,23 @@ function Viewer({ f }: { f: string }) {
     );
   return (
     <>
-      {plots.map((p) => (
-        <Card key={p.id + p.title} className="p-2" data-plot={p.id}>
-          <div className="px-2 pt-1 text-xs text-ink-muted">
-            {p.title} · his results file, plotted as stored{p.note ? ` · ${p.note}` : ""}
-          </div>
-          <PlotView spec={p} height={340} outliner={p.series.length > 1} />
-        </Card>
-      ))}
+      {live.length > 0 && (
+        <PlotDeck
+          id={`archive-live-${f}`}
+          plots={live.map((d) => ({ id: d.id, title: d.title }))}
+          height={420}
+          render={(item, { height }) => {
+            const def = plotDefById.get(item.id);
+            return def ? <ResearchPlot def={def} height={height} /> : null;
+          }}
+        />
+      )}
+      {plots.length > 0 && (
+        <div className="space-y-1">
+          <div className="px-1 text-xs text-ink-muted">His results file, plotted as stored</div>
+          <PlotDeck id={`archive-file-${f}`} plots={plots} height={340} />
+        </div>
+      )}
       <Card className="p-0">
         <pre className="max-h-[70vh] overflow-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
           {text.length > TEXT_LIMIT
