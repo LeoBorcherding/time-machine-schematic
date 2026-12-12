@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { appConfig } from "@/app.config";
 import { Page } from "@/components/app-shell";
@@ -7,6 +7,7 @@ import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/compon
 import { api, useBackend } from "@/lib/backend";
 import { inDesktop } from "@/lib/platform";
 import { formatBytes } from "@/lib/utils";
+import { formulas, groups, plotDefs, symbols, topics } from "@/research/registry";
 
 export const Route = createFileRoute("/")({ component: Overview });
 
@@ -41,6 +42,55 @@ function Overview() {
         <CardBody className="text-sm text-ink-muted">
           Running {inDesktop ? "inside the desktop shell" : "in a browser tab (web mode)"}.
           {status.state === "failed" && <p className="mt-2 text-bad">{status.message}</p>}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Temporal research</CardTitle>
+            <CardDescription>
+              Austin's research, organized by topic: his text, his GIFs, his formulas and live plots computed
+              by his own model code.
+            </CardDescription>
+          </div>
+          <Link to="/research" className="text-sm text-accent hover:underline">
+            Open the topic map
+          </Link>
+        </CardHeader>
+        <CardBody className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Stat label="Topics" value={topics.length} />
+            <Stat label="Formulas" value={formulas.length} />
+            <Stat label="Live plots" value={plotDefs.length} />
+            <Stat label="Symbols" value={symbols.length} />
+          </div>
+          <ul className="grid gap-1 text-sm sm:grid-cols-2">
+            {groups.map((g) => {
+              const first = topics.find((t) => t.group === g.id);
+              return (
+                <li key={g.id}>
+                  {first && (
+                    <Link
+                      to="/research/$topic"
+                      params={{ topic: first.id }}
+                      className="text-accent hover:underline"
+                    >
+                      {g.title}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex gap-4 text-sm">
+            <Link to="/research/originals" className="text-accent hover:underline">
+              His three original pages
+            </Link>
+            <Link to="/research/archive" className="text-accent hover:underline">
+              The research archive
+            </Link>
+          </div>
         </CardBody>
       </Card>
 

@@ -6,6 +6,9 @@ import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
+  Archive,
+  Brain,
+  FileText,
   Gauge,
   LayoutDashboard,
   type LucideIcon,
@@ -35,6 +38,9 @@ import { useSettings } from "@/stores/settings";
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
+  { to: "/research", label: "Temporal research", icon: Brain },
+  { to: "/research/originals", label: "Original pages", icon: FileText },
+  { to: "/research/archive", label: "Research archive", icon: Archive },
   { to: "/notes", label: "Notes", icon: NotebookPen },
   { to: "/plot-lab", label: "Plot lab", icon: Gauge },
   { to: "/jobs", label: "Jobs", icon: Activity },
