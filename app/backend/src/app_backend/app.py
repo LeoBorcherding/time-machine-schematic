@@ -12,6 +12,9 @@ from .auth import require_token
 from .jobs import Job, JobManager, JobRequest
 from .papers.api import Fetcher
 from .papers.api import router as papers_router
+from .latex.api import latex_router
+from .latex.compile import CompileJobs
+from .latex.library import PaperLibrary
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
@@ -21,6 +24,7 @@ def create_app(settings: Settings) -> FastAPI:
     jobs = JobManager()
     prototypes = PrototypeRunner()
     agent = AgentRunner()
+    latex_jobs = CompileJobs()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -28,6 +32,7 @@ def create_app(settings: Settings) -> FastAPI:
         await jobs.shutdown()
         await prototypes.shutdown()
         await agent.shutdown()
+        await latex_jobs.shutdown()
 
     app = FastAPI(title="app-backend", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -110,5 +115,6 @@ def create_app(settings: Settings) -> FastAPI:
 
     api.include_router(agent_router(agent))
     api.include_router(papers_router(Fetcher()))
+    api.include_router(latex_router(PaperLibrary(), latex_jobs))
     app.include_router(api)
     return app

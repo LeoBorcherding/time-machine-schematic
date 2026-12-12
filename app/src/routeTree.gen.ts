@@ -19,6 +19,8 @@ import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as ResearchRouteImport } from './routes/research'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as LatexIndexRouteImport } from './routes/latex.index'
+import { Route as LatexPaperIdRouteImport } from './routes/latex.$paperId'
 import { Route as PapersIndexRouteImport } from './routes/papers.index'
 import { Route as PapersPaperIdRouteImport } from './routes/papers.$paperId'
 import { Route as ResearchIndexRouteImport } from './routes/research.index'
@@ -76,6 +78,16 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LatexIndexRoute = LatexIndexRouteImport.update({
+  id: '/latex/',
+  path: '/latex/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LatexPaperIdRoute = LatexPaperIdRouteImport.update({
+  id: '/latex/$paperId',
+  path: '/latex/$paperId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PapersIndexRoute = PapersIndexRouteImport.update({
   id: '/papers/',
   path: '/papers/',
@@ -118,10 +130,12 @@ export interface FileRoutesByFullPath {
   '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/latex/': typeof LatexIndexRoute
   '/papers/': typeof PapersIndexRoute
   '/research/': typeof ResearchIndexRoute
 }
@@ -135,10 +149,12 @@ export interface FileRoutesByTo {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/latex': typeof LatexIndexRoute
   '/papers': typeof PapersIndexRoute
   '/research': typeof ResearchIndexRoute
 }
@@ -154,10 +170,12 @@ export interface FileRoutesById {
   '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/latex/$paperId': typeof LatexPaperIdRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/latex/': typeof LatexIndexRoute
   '/papers/': typeof PapersIndexRoute
   '/research/': typeof ResearchIndexRoute
 }
@@ -174,10 +192,12 @@ export interface FileRouteTypes {
     | '/research'
     | '/settings'
     | '/ui'
+    | '/latex/$paperId'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/originals'
+    | '/latex/'
     | '/papers/'
     | '/research/'
   fileRoutesByTo: FileRoutesByTo
@@ -191,10 +211,12 @@ export interface FileRouteTypes {
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/latex/$paperId'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/originals'
+    | '/latex'
     | '/papers'
     | '/research'
   id:
@@ -209,10 +231,12 @@ export interface FileRouteTypes {
     | '/research'
     | '/settings'
     | '/ui'
+    | '/latex/$paperId'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/originals'
+    | '/latex/'
     | '/papers/'
     | '/research/'
   fileRoutesById: FileRoutesById
@@ -228,7 +252,9 @@ export interface RootRouteChildren {
   ResearchRoute: typeof ResearchRouteWithChildren
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
+  LatexPaperIdRoute: typeof LatexPaperIdRoute
   PapersPaperIdRoute: typeof PapersPaperIdRoute
+  LatexIndexRoute: typeof LatexIndexRoute
   PapersIndexRoute: typeof PapersIndexRoute
 }
 
@@ -302,6 +328,20 @@ declare module '@tanstack/react-router' {
       path: '/ui'
       fullPath: '/ui'
       preLoaderRoute: typeof UiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/latex/': {
+      id: '/latex/'
+      path: '/latex'
+      fullPath: '/latex/'
+      preLoaderRoute: typeof LatexIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/latex/$paperId': {
+      id: '/latex/$paperId'
+      path: '/latex/$paperId'
+      fullPath: '/latex/$paperId'
+      preLoaderRoute: typeof LatexPaperIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/papers/': {
@@ -378,7 +418,9 @@ const rootRouteChildren: RootRouteChildren = {
   ResearchRoute: ResearchRouteWithChildren,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
+  LatexPaperIdRoute: LatexPaperIdRoute,
   PapersPaperIdRoute: PapersPaperIdRoute,
+  LatexIndexRoute: LatexIndexRoute,
   PapersIndexRoute: PapersIndexRoute,
 }
 export const routeTree = rootRouteImport
