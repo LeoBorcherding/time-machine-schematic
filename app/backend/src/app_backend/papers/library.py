@@ -3,6 +3,7 @@ straight from the repo. Cited PDFs are downloaded at runtime into the app data d
 
 import json
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -41,7 +42,7 @@ PUBLISHERS = {
 }
 PAYWALL = re.compile(
     r"\b(purchase (this|access)|buy (this )?article|rent this article|get access|"
-    r"access through your institution|subscribe to (read|access)|log in to (access|view))\b",
+    r"access through your institution|subscribe to (read|access)|log in to (access|view)|captcha)\b",
     re.I,
 )
 
@@ -185,11 +186,21 @@ def _candidate(url: str) -> str:
     return f"https://arxiv.org/pdf/{m.group(1)}" if m else url
 
 
+def _ssl() -> ssl.SSLContext:
+    # The OS trust store (Keychain, Windows cert store), so hosts that verify in a browser verify here too.
+    try:
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def _get(url: str, timeout: float = 45) -> tuple[bytes, str, str, int]:
     req = urllib.request.Request(
         url, headers={"User-Agent": UA, "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.5"}
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - only URLs from citations.json
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl()) as r:  # noqa: S310 - only URLs from citations.json
         body = r.read(MAX_BYTES + 1)
         return body, r.headers.get("Content-Type", ""), r.geturl(), r.status
 

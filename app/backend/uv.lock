@@ -44,6 +44,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "pypdf" },
+    { name = "truststore" },
     { name = "uvicorn" },
 ]
 
@@ -58,6 +59,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "pypdf", specifier = ">=7.3.1" },
+    { name = "truststore", specifier = ">=0.10.5" },
     { name = "uvicorn", specifier = ">=0.38" },
 ]
 

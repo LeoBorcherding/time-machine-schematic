@@ -8,6 +8,7 @@ authors = [{ name = "Leo Borcherding" }]
 dependencies = [
   "fastapi>=0.120",
   "pypdf>=7.3.1",
+  "truststore>=0.10.5",
   "uvicorn>=0.38",
 ]
 
