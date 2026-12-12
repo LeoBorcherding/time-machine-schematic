@@ -1,8 +1,9 @@
 // One symbol key for the whole app: the color a variable has in a formula is the color it has in
 // the variable key, in the code view and in every plot series that draws it (the widget-code-to-math
-// scheme). Colors are a map coloring: symbols that meet in one formula, one plot or one code line
-// never share a color; symbols that never meet may reuse one. 8 colors, greedy in importance order.
+// scheme). Colors are a map coloring: symbols that meet in one formula, one plot, one code line, or
+// sit on neighbouring key rows never share a color; symbols that never meet may reuse one.
 
+/** Importance order: the first two are the most distinct pair (teal, coral). Red is not here: it is BAD. */
 export const PALETTE = [
   "#1D9E75",
   "#D85A30",
@@ -11,7 +12,7 @@ export const PALETTE = [
   "#BA7517",
   "#639922",
   "#7F77DD",
-  "#E24B4A",
+  "#A945C2",
 ] as const;
 export const GREY = "#888780"; // operators (+ − = ≤ min Σ), unassigned symbols
 export const BAD = "#E24B4A"; // overflow, instability, out of range: never a symbol's meaning
@@ -47,29 +48,41 @@ export interface Formula {
   note?: string;
 }
 
-/** Greedy map coloring. `groups` are sets of symbols that meet (a formula, a plot, a code line). */
-export function assignColors(order: SymbolId[], groups: SymbolId[][]): Record<SymbolId, string> {
-  const meets = new Map<SymbolId, Set<SymbolId>>();
-  for (const g of groups)
-    for (const a of g)
-      for (const b of g) {
-        if (a === b) continue;
-        if (!meets.has(a)) meets.set(a, new Set());
-        meets.get(a)?.add(b);
-      }
-  const out: Record<SymbolId, number> = {};
-  for (const s of order) {
-    const used = new Set([...(meets.get(s) ?? [])].map((n) => out[n]).filter((c) => c !== undefined));
-    let c = 0;
-    while (used.has(c) && c < PALETTE.length) c++;
-    out[s] =
-      c < PALETTE.length
-        ? c
-        : ([...Array(PALETTE.length).keys()].sort(
-            (a, b) =>
-              [...(meets.get(s) ?? [])].filter((n) => out[n] === a).length -
-              [...(meets.get(s) ?? [])].filter((n) => out[n] === b).length,
-          )[0] ?? 0);
+/**
+ * Greedy map coloring in importance order (`order`). `groups` are sets of symbols that meet (a
+ * formula, a plot, a code line). Neighbouring entries of `order` meet too (they are adjacent key
+ * rows) unless `neighbours: false`. Among free colors the least used wins (ties: palette order), so
+ * symbols that never meet still spread over the palette; with no free color the least-conflicting
+ * one is reused. Ids in groups but not in `order` are colored after it.
+ */
+export function assignColors(
+  order: SymbolId[],
+  groups: SymbolId[][],
+  opts: { neighbours?: boolean } = {},
+): Record<SymbolId, string> {
+  const ids = [...new Set([...order, ...groups.flat()])];
+  const meets = new Map<SymbolId, Set<SymbolId>>(ids.map((s) => [s, new Set()]));
+  const link = (a: SymbolId, b: SymbolId) => {
+    if (a === b) return;
+    meets.get(a)?.add(b);
+    meets.get(b)?.add(a);
+  };
+  for (const g of groups) for (const a of g) for (const b of g) link(a, b);
+  if (opts.neighbours !== false) for (let i = 0; i + 1 < order.length; i++) link(order[i]!, order[i + 1]!);
+
+  const out = new Map<SymbolId, number>();
+  const tally = PALETTE.map(() => 0);
+  for (const s of ids) {
+    const used = [...(meets.get(s) ?? [])].map((n) => out.get(n)).filter((c) => c !== undefined);
+    const free = PALETTE.map((_, q) => q).filter((q) => !used.includes(q));
+    let pick: number;
+    if (free.length) pick = free.reduce((a, q) => (tally[q]! < tally[a]! ? q : a));
+    else {
+      const cnt = PALETTE.map((_, q) => used.filter((u) => u === q).length);
+      pick = cnt.indexOf(Math.min(...cnt));
+    }
+    out.set(s, pick);
+    tally[pick]!++;
   }
-  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, PALETTE[v] ?? GREY]));
+  return Object.fromEntries([...out].map(([k, v]) => [k, PALETTE[v] ?? GREY]));
 }

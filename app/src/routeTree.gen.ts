@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
+import { Route as PlotLabRouteImport } from './routes/plot-lab'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
@@ -29,6 +30,11 @@ const JobsRoute = JobsRouteImport.update({
 const NotesRoute = NotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlotLabRoute = PlotLabRouteImport.update({
+  id: '/plot-lab',
+  path: '/plot-lab',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrototypeRoute = PrototypeRouteImport.update({
@@ -51,6 +57,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
@@ -68,22 +76,34 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  fullPaths:
+    '/' | '/jobs' | '/notes' | '/plot-lab' | '/prototype' | '/settings' | '/ui'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
-  id: '__root__' | '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  to:
+    '/' | '/jobs' | '/notes' | '/plot-lab' | '/prototype' | '/settings' | '/ui'
+  id:
+    | '__root__'
+    | '/'
+    | '/jobs'
+    | '/notes'
+    | '/plot-lab'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   JobsRoute: typeof JobsRoute
   NotesRoute: typeof NotesRoute
+  PlotLabRoute: typeof PlotLabRoute
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
@@ -110,6 +130,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/notes'
       preLoaderRoute: typeof NotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/plot-lab': {
+      id: '/plot-lab'
+      path: '/plot-lab'
+      fullPath: '/plot-lab'
+      preLoaderRoute: typeof PlotLabRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prototype': {
@@ -140,6 +167,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   JobsRoute: JobsRoute,
   NotesRoute: NotesRoute,
+  PlotLabRoute: PlotLabRoute,
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
