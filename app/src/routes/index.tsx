@@ -8,13 +8,12 @@ import { plotDefById } from "@/research/plots";
 export const Route = createFileRoute("/")({ component: Overview });
 
 const MENU: MenuItem[] = [
-  { id: "/plot", label: "Enter the Plot workspace", hint: "every plot, its sliders and formulas" },
   { id: "/research", label: "Temporal research", hint: "his text and formulas by topic" },
+  { id: "/chat", label: "Chat with Claude", hint: "ask about the research" },
+  { id: "/plot", label: "Plot workspace", hint: "every plot, its sliders and formulas" },
   { id: "/research/originals", label: "Original pages", hint: "the three pages as he wrote them" },
   { id: "/research/archive", label: "Research archive", hint: "studies, data and reports" },
-  { id: "/chat", label: "Chat with Claude", hint: "ask about the research" },
-  { id: "/papers", label: "Paper library", hint: "papers to read" },
-  { id: "/latex", label: "LaTeX papers", hint: "papers you write" },
+  { id: "/papers", label: "Papers", hint: "write one, or read from the library" },
   { id: "/settings", label: "Settings" },
 ];
 
