@@ -94,6 +94,8 @@ export interface PlotSpec {
   symbols?: SymbolDef[];
   formulas?: Formula[];
   source?: SourceRef;
+  /** Default lighting and material for this plot; the user's panel settings override it. */
+  look?: { light?: Partial<Look["light"]>; material?: Partial<Look["material"]> };
   /** Simulated vs measured, the same provenance rule as the papers. */
   provenance?: "computed-from-austins-model" | "measured" | "agent-generated";
   /** Typed by the user in the formula bar: neither Austin's nor the agent's (no provenance set). */
@@ -103,3 +105,46 @@ export interface PlotSpec {
 
 /** JSON-safe form for the agent and saved plots (typed arrays become number[]; no `build`). */
 export type PlotJSON = Omit<PlotSpec, "build">;
+
+/**
+ * How 3D plots are lit and what their surfaces are made of. View state, not data: it never
+ * changes a plotted value. The properties panel edits it; the engine reads it as uniforms.
+ */
+export interface Look {
+  light: {
+    /** Key light strength, 0..2. */
+    intensity: number;
+    /** 0 = hard single light, 1 = fully wrapped soft light. */
+    softness: number;
+    /** Fill from the sky/ground hemisphere, 0..1. */
+    ambient: number;
+    /** Key light direction, degrees. */
+    azimuth: number;
+    elevation: number;
+  };
+  material: {
+    /** Grit to shine: 0 = rough and matte, 1 = polished. */
+    shine: number;
+    /** 0 = plastic-like, 1 = metallic reflections tinted by the surface color. */
+    metal: number;
+    /** Self-illumination in the surface's own color, 0..1. */
+    glow: number;
+    /** 0 = opaque, 1 = clear glass (transparent, bright at grazing angles). */
+    glass: number;
+  };
+}
+
+export const DEFAULT_LOOK: Look = {
+  light: { intensity: 1, softness: 0.7, ambient: 0.45, azimuth: 35, elevation: 50 },
+  material: { shine: 0.35, metal: 0, glow: 0, glass: 0 },
+};
+
+/** Named starting points for the material sliders. */
+export const MATERIAL_PRESETS: Record<string, Look["material"]> = {
+  Matte: { shine: 0.05, metal: 0, glow: 0, glass: 0 },
+  Satin: { shine: 0.35, metal: 0, glow: 0, glass: 0 },
+  Gloss: { shine: 0.85, metal: 0, glow: 0, glass: 0 },
+  Metal: { shine: 0.75, metal: 1, glow: 0, glass: 0 },
+  Glow: { shine: 0.3, metal: 0, glow: 0.8, glass: 0 },
+  Glass: { shine: 0.95, metal: 0, glow: 0, glass: 0.75 },
+};
