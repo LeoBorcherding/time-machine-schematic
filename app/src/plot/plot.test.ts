@@ -4,69 +4,51 @@ import { BAD, PALETTE } from "@/symbols/contract";
 import type { PlotSpec } from "./contract";
 import { computeExtent, parsePlot, revivePlotJSON, serializePlot, toPlotJSON } from "./data";
 import { toSVG } from "./draw";
+import {
+  basis,
+  defaultNav,
+  fitDist,
+  navFromArray,
+  navToArray,
+  sameNav,
+  type V3,
+  viewLabel,
+} from "./engine/nav";
 import { LIGHT, layout2D } from "./layout2d";
 import { plotModel } from "./model";
 import { toPDF } from "./pdf";
 import { formatNumber, ticks } from "./scale";
 import { getPlot, listPlots, savePlot } from "./store";
 import { seriesColors } from "./style";
-import { basis, defaultNav, eye, frame, navKey, orbit, pan, snapView, viewLabel, zoomAt } from "./three/nav";
 
-const close = (a: number[], b: number[], eps = 1e-9) => {
-  for (const [i, v] of a.entries()) expect(v).toBeCloseTo(b[i]!, -Math.log10(eps));
-};
-
+// Orbit, pan, zoom-to-cursor, numpad views and view transitions are the Rust engine's now and are
+// tested there (engine/src/camera.rs). This covers what the UI still computes itself.
 describe("navigation", () => {
-  it("numpad 1/3/7 look from -Y, +X, +Z and go ortho (auto perspective)", () => {
+  it("the opening view has an orthonormal basis and fits narrow viewports from further away", () => {
     const n = defaultNav();
-    const f = navKey(n, "Numpad1", false);
-    expect(f).not.toBe("frame");
-    if (f === "frame" || !f) throw new Error();
-    close(eye({ ...f, target: [0, 0, 0], dist: 1 }), [0, -1, 0]);
-    expect(f.ortho).toBe(true);
-    expect(viewLabel(f)).toBe("Front Orthographic");
-    const r = navKey(n, "Numpad3", false) as ReturnType<typeof snapView>;
-    close(eye({ ...r, dist: 1 }), [1, 0, 0]);
-    const t = navKey(n, "Numpad7", false) as ReturnType<typeof snapView>;
-    close(eye({ ...t, dist: 1 }), [0, 0, 1]);
-    // Top view: screen right is +X and screen up is +Y, as in Blender.
-    close(basis(t).right, [1, 0, 0]);
-    close(basis(t).up, [0, 1, 0]);
-    const back = navKey(n, "Numpad1", true) as ReturnType<typeof snapView>;
-    close(eye({ ...back, dist: 1 }), [0, 1, 0]);
-    expect(navKey(n, "Digit7", false)).toBeTruthy();
-    expect(navKey(n, "Period", false)).toBe("frame");
+    const { right, up, back } = basis(n);
+    const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    for (const v of [right, up, back]) expect(dot(v, v)).toBeCloseTo(1);
+    expect(dot(right, up)).toBeCloseTo(0);
+    expect(dot(right, back)).toBeCloseTo(0);
+    expect(up[2]).toBeGreaterThan(0);
+    expect(fitDist(1, 0.5)).toBeGreaterThan(fitDist(1, 1.5));
+    expect(viewLabel(n)).toBe("User Perspective");
   });
 
-  it("orbiting out of an auto-ortho view returns to perspective; 5 toggles", () => {
-    const top = snapView(defaultNav(), "top");
-    expect(orbit(top, 10, 0).ortho).toBe(false);
-    const p = navKey(defaultNav(), "Numpad5", false) as ReturnType<typeof snapView>;
-    expect(p.ortho).toBe(true);
-    expect(orbit(p, 10, 0).ortho).toBe(true);
-  });
-
-  it("zoom keeps the point under the cursor fixed", () => {
-    const n = { ...defaultNav(), target: [0.3, -0.2, 0.1] as [number, number, number] };
-    const aspect = 1.5;
-    const ndc: [number, number] = [0.4, -0.3];
-    const point = (m: typeof n) => {
-      const hh = Math.tan(((35 / 2) * Math.PI) / 180) * m.dist;
-      const { right, up } = basis(m);
-      return [0, 1, 2].map((i) => m.target[i]! + right[i]! * ndc[0] * hh * aspect + up[i]! * ndc[1] * hh);
+  it("a view survives the trip to the engine and back", () => {
+    const n = {
+      ...defaultNav(),
+      view: "top" as const,
+      ortho: true,
+      autoOrtho: true,
+      target: [1, 2, 3] as V3,
     };
-    const z = zoomAt(n, 0.5, ndc[0], ndc[1], aspect);
-    expect(z.dist).toBeCloseTo(n.dist * 0.5);
-    close(point(z), point(n), 1e-6);
-  });
-
-  it("pan moves the target in the view plane and frame fits narrow viewports", () => {
-    const n = defaultNav();
-    const p = pan(n, 100, 0, 500);
-    const d = p.target.map((v, i) => v - n.target[i]!);
-    const { back } = basis(n);
-    expect(d[0]! * back[0] + d[1]! * back[1] + d[2]! * back[2]).toBeCloseTo(0);
-    expect(frame(n, [0, 0, 0], 1, 0.5).dist).toBeGreaterThan(frame(n, [0, 0, 0], 1, 1.5).dist);
+    const back = navFromArray(navToArray(n));
+    expect(back).toEqual(n);
+    expect(sameNav(back, n)).toBe(true);
+    expect(sameNav({ ...n, yaw: n.yaw + 1e-9 }, n)).toBe(false);
+    expect(viewLabel(back)).toBe("Top Orthographic");
   });
 });
 

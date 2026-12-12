@@ -1,16 +1,18 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Extent } from "./data";
 import { drawCanvas } from "./draw";
-import { type Layout2D, layout2D, pick2D, type Theme } from "./layout2d";
+import type { Pick, PlotEngine } from "./engine";
+import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
-import { formatNumber, mapFrom, mapTo } from "./scale";
+import { formatNumber, type Lin, mapFrom, mapTo } from "./scale";
 import { isGrid } from "./style";
+import { useEngine } from "./use-engine";
 import { type ViewportApi, WheelHint } from "./view3d";
 
 export type Window2D = { x: [number, number]; y: [number, number] };
 
 /** The default 2D window: the data extent, padded unless a grid fills it exactly. */
-export function homeWindow(m: Pick<PlotModel, "extent" | "series" | "spec">): Window2D {
+export function homeWindow(m: Pick_<PlotModel, "extent" | "series" | "spec">): Window2D {
   const pad = (r: [number, number], k: number): [number, number] => [
     r[0] - (r[1] - r[0]) * k,
     r[1] + (r[1] - r[0]) * k,
@@ -22,7 +24,51 @@ export function homeWindow(m: Pick<PlotModel, "extent" | "series" | "spec">): Wi
     y: m.spec.axes.y.range || onlyGrids ? e.y : pad(e.y, 0.06),
   };
 }
+type Pick_<T, K extends keyof T> = { [P in K]: T[P] };
 
+interface Frame {
+  rect: { x: number; y: number; w: number; h: number };
+  xm: Lin;
+  ym: Lin;
+}
+interface Snap {
+  series: number;
+  x: number;
+  y: number;
+  value?: number;
+}
+
+/** The data point a pick lands on: a marker, the nearest spot along a line segment, a grid cell. */
+function snapOf(m: PlotModel, f: Frame, p: Pick, mx: number, my: number): Snap | null {
+  const s = m.series[p.series];
+  if (!s) return null;
+  const k = p.element;
+  if (s.kind === "points") return { series: p.series, x: s.x[k]!, y: s.y[k]! };
+  if (s.kind === "line") {
+    const a = [mapTo(f.xm, s.x[k]!), mapTo(f.ym, s.y[k]!)] as const;
+    const b = [mapTo(f.xm, s.x[k + 1]!), mapTo(f.ym, s.y[k + 1]!)] as const;
+    const d = [b[0] - a[0], b[1] - a[1]] as const;
+    const len2 = d[0] * d[0] + d[1] * d[1];
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((mx - a[0]) * d[0] + (my - a[1]) * d[1]) / len2)) : 0;
+    // Snap to a vertex when the cursor is near one, else slide along the segment.
+    const near = t * Math.sqrt(len2) < 8 ? 0 : (1 - t) * Math.sqrt(len2) < 8 ? 1 : t;
+    return {
+      series: p.series,
+      x: mapFrom(f.xm, a[0] + d[0] * near),
+      y: mapFrom(f.ym, a[1] + d[1] * near),
+    };
+  }
+  if (s.kind === "heatmap" || s.kind === "surface")
+    return {
+      series: p.series,
+      x: mapFrom(f.xm, mx),
+      y: mapFrom(f.ym, my),
+      value: (s.kind === "heatmap" ? s.v : s.z)[k],
+    };
+  return { series: p.series, x: mapFrom(f.xm, mx), y: mapFrom(f.ym, my) };
+}
+
+/** A 2D viewport on the Rust engine: data and grid on the GPU, labels and legend on a canvas above. */
 export function View2D({
   model,
   hidden,
@@ -32,6 +78,7 @@ export function View2D({
   apiRef,
   onHoverSeries,
   onWindow,
+  forceWebGL,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -42,85 +89,92 @@ export function View2D({
   onHoverSeries?: (i: number | null) => void;
   /** Called when the user pans or zooms (not when the window follows the data). */
   onWindow?: (w: Window2D) => void;
+  forceWebGL?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0, dpr: 1 });
-  const [win, setWin] = useState<Window2D>(() => windowRef.current ?? homeWindow(model));
-  const moved = useRef(false);
+  const overlay = useRef<HTMLCanvasElement>(null);
   const [hint, setHint] = useState(false);
   const hintT = useRef(0);
-  const layout = useRef<Layout2D | null>(null);
-  const [cross, setCross] = useState<{ x: number; y: number; snap: ReturnType<typeof pick2D> } | null>(null);
+  const frame = useRef<Frame | null>(null);
+  const [cross, setCross] = useState<{ x: number; y: number; snap: Snap | null } | null>(null);
+  const live = useRef({ model, onWindow });
+  live.current = { model, onWindow };
+  /** The last window reported or set from outside, so neither echoes back. */
+  const lastWin = useRef<Window2D | null>(null);
 
-  const put = (w: Window2D, user = true) => {
-    windowRef.current = w;
-    moved.current = user;
-    setWin(w);
-    if (user) onWindow?.(w);
+  const view = useEngine({
+    wrap,
+    canvas,
+    forceWebGL,
+    onReady: (eng) => {
+      const w = windowRef.current;
+      if (w) eng.wasm.set_window(w.x[0], w.x[1], w.y[0], w.y[1], true);
+    },
+    onFrame: (eng, size) => {
+      const rect = eng.rect();
+      const win = eng.window();
+      const sc = live.current.model.scales;
+      frame.current = {
+        rect,
+        xm: { d0: win.x[0], d1: win.x[1], r0: rect.x, r1: rect.x + rect.w, scale: sc.x },
+        ym: { d0: win.y[0], d1: win.y[1], r0: rect.y + rect.h, r1: rect.y, scale: sc.y },
+      };
+      // Only a window the user chose is worth restoring; otherwise the view keeps following the data.
+      const user = eng.wasm.window_is_user();
+      windowRef.current = user ? win : null;
+      const prev = lastWin.current;
+      if (
+        user &&
+        (!prev ||
+          prev.x[0] !== win.x[0] ||
+          prev.x[1] !== win.x[1] ||
+          prev.y[0] !== win.y[0] ||
+          prev.y[1] !== win.y[1])
+      ) {
+        lastWin.current = win;
+        live.current.onWindow?.(win);
+      }
+      const c = overlay.current;
+      const ctx = c?.getContext("2d");
+      if (!c || !ctx || !wrap.current) return;
+      const w = Math.round(size.w * size.dpr);
+      const h = Math.round(size.h * size.dpr);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      drawCanvas(ctx, eng.overlay(), getComputedStyle(wrap.current).fontFamily);
+    },
+  });
+  const { engine, touch } = view;
+  const act = (f: (e: PlotEngine) => void) => {
+    const e = engine.current;
+    if (!e) return;
+    f(e);
+    touch();
   };
+  const home = () => act((e) => e.wasm.frame_all(performance.now()));
+
   useImperativeHandle(apiRef, () => ({
-    frameAll: () => put(homeWindow(model), false),
+    frameAll: home,
     toggleOrtho: () => {},
     setWindow: (w) => {
       windowRef.current = w;
-      moved.current = true;
-      setWin(w);
+      lastWin.current = w;
+      act((e) => e.wasm.set_window(w.x[0], w.x[1], w.y[0], w.y[1], true));
     },
   }));
 
-  // Follow the data until the user pans or zooms.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the extent moves
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {
-    if (!moved.current) put(homeWindow(model), false);
-  }, [model.extent]);
-
-  useLayoutEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setSize({ w: r.width, h: r.height, dpr: Math.min(2, window.devicePixelRatio || 1) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c || !size.w) return;
-    c.width = Math.round(size.w * size.dpr);
-    c.height = Math.round(size.h * size.dpr);
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    const l = layout2D({
-      spec: model.spec,
-      series: model.series,
-      seriesColor: model.seriesColor,
-      axisColor: model.axisColor,
-      view: win,
-      scales: model.scales,
-      width: size.w,
-      height: size.h,
-      theme,
-      hidden,
-      hovered,
-      legend: true,
-    });
-    layout.current = l;
-    ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-    ctx.clearRect(0, 0, size.w, size.h);
-    drawCanvas(ctx, l.prims, getComputedStyle(c).fontFamily);
-  }, [model, win, size, theme, hidden, hovered]);
+    act((e) => e.setModel(model, { hidden, hovered, theme }));
+  }, [model, hidden, hovered, theme, view.ready]);
 
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
-  const toWorking = (px: number, py: number) => {
-    const l = layout.current!;
-    return {
-      x: l.xm.d0 + ((px - l.xm.r0) / (l.xm.r1 - l.xm.r0)) * (l.xm.d1 - l.xm.d0),
-      y: l.ym.d0 + ((py - l.ym.r0) / (l.ym.r1 - l.ym.r0)) * (l.ym.d1 - l.ym.d0),
-    };
-  };
   const local = (e: { clientX: number; clientY: number }) => {
     const r = wrap.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top] as const;
@@ -130,7 +184,6 @@ export function View2D({
     const el = wrap.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
-      if (!layout.current) return;
       if (document.activeElement !== el && !e.ctrlKey) {
         setHint(true);
         clearTimeout(hintT.current);
@@ -138,26 +191,14 @@ export function View2D({
         return;
       }
       e.preventDefault();
-      const w = windowRef.current ?? win;
-      if (e.shiftKey && !e.ctrlKey) {
-        const l = layout.current;
-        const kx = (w.x[1] - w.x[0]) / l.rect.w;
-        const ky = (w.y[1] - w.y[0]) / l.rect.h;
-        const dx = e.deltaX || e.deltaY;
-        put({
-          x: [w.x[0] + dx * kx, w.x[1] + dx * kx],
-          y: [w.y[0] - (e.deltaX ? e.deltaY : 0) * ky, w.y[1] - (e.deltaX ? e.deltaY : 0) * ky],
-        });
-        return;
-      }
-      const [px, py] = local(e);
-      const c = toWorking(px, py);
-      const k = Math.exp(e.deltaY * (e.ctrlKey ? 0.012 : e.deltaMode === 1 ? 0.06 : 0.0022));
-      const zx = !e.altKey;
-      const zy = true;
-      put({
-        x: zx ? [c.x + (w.x[0] - c.x) * k, c.x + (w.x[1] - c.x) * k] : w.x,
-        y: zy ? [c.y + (w.y[0] - c.y) * k, c.y + (w.y[1] - c.y) * k] : w.y,
+      act((eng) => {
+        if (e.shiftKey && !e.ctrlKey) {
+          eng.wasm.pan2d(-(e.deltaX || e.deltaY), e.deltaX ? -e.deltaY : 0);
+          return;
+        }
+        const [px, py] = local(e);
+        const k = Math.exp(e.deltaY * (e.ctrlKey ? 0.012 : e.deltaMode === 1 ? 0.06 : 0.0022));
+        eng.wasm.zoom2d(px, py, k, !e.altKey, true);
       });
     };
     el.addEventListener("wheel", wheel, { passive: false });
@@ -171,35 +212,57 @@ export function View2D({
     (e.target as Element).setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
   };
+  const picking = useRef(false);
+  const want = useRef<readonly [number, number] | null>(null);
+  const pickAt = (px: number, py: number) => {
+    const eng = engine.current;
+    if (!eng) return;
+    if (picking.current) {
+      want.current = [px, py];
+      return;
+    }
+    picking.current = true;
+    eng
+      .pick(px, py)
+      .then((p) => {
+        const f = frame.current;
+        const snap = p && f ? snapOf(live.current.model, f, p, px, py) : null;
+        setCross((c) => (c ? { ...c, snap } : c));
+        onHoverSeries?.(snap?.series ?? null);
+      })
+      .catch(() => {})
+      .finally(() => {
+        picking.current = false;
+        const next = want.current;
+        want.current = null;
+        if (next) pickAt(next[0], next[1]);
+      });
+  };
   const onPointerMove = (e: React.PointerEvent) => {
-    const l = layout.current;
-    if (!l) return;
+    const f = frame.current;
+    if (!f) return;
     const d = drag.current;
     if (d && d.id === e.pointerId) {
-      const w = windowRef.current ?? win;
-      const kx = (w.x[1] - w.x[0]) / l.rect.w;
-      const ky = (w.y[1] - w.y[0]) / l.rect.h;
-      const dx = (e.clientX - d.x) * kx;
-      const dy = (e.clientY - d.y) * ky;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
       d.x = e.clientX;
       d.y = e.clientY;
-      put({ x: [w.x[0] - dx, w.x[1] - dx], y: [w.y[0] + dy, w.y[1] + dy] });
+      act((eng) => eng.wasm.pan2d(dx, dy));
     }
     const [px, py] = local(e);
-    const inside = px >= l.rect.x && px <= l.rect.x + l.rect.w && py >= l.rect.y && py <= l.rect.y + l.rect.h;
-    if (!inside) {
+    const r = f.rect;
+    if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) {
       if (cross) setCross(null);
       return;
     }
-    const snap = pick2D(l, model.series, hidden, px, py);
-    setCross({ x: px, y: py, snap });
-    onHoverSeries?.(snap?.series ?? null);
+    setCross((c) => ({ x: px, y: py, snap: c?.snap ?? null }));
+    if (!d) pickAt(px, py);
   };
   const onPointerUp = (e: React.PointerEvent) => {
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
 
-  const l = layout.current;
+  const l = frame.current;
   let readout: React.ReactNode = null;
   if (cross && l) {
     const sx = cross.snap ? cross.snap.x : mapFrom(l.xm, cross.x);
@@ -208,14 +271,20 @@ export function View2D({
     const ys = (l.ym.d1 - l.ym.d0) / l.rect.h;
     const fmt = (v: number, step: number, log?: string) =>
       formatNumber(v, log === "log" ? Math.abs(v) * step * 2.3 : step);
+    const s = cross.snap ? model.series[cross.snap.series] : undefined;
     readout = (
-      <div className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-md bg-surface-raised/90 px-2 py-1 font-mono text-[11px] text-ink shadow-sm backdrop-blur">
-        {cross.snap && (
+      <div className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-md bg-surface-raised/90 px-2 py-1 font-mono text-[11px] whitespace-nowrap text-ink shadow-sm backdrop-blur">
+        {cross.snap && s && (
           <span
             className="mr-2 font-sans font-medium"
             style={{ color: model.seriesColor[cross.snap.series] }}
           >
-            {model.series[cross.snap.series]?.label}
+            {s.label}
+            {cross.snap.value !== undefined && Number.isFinite(cross.snap.value) && (
+              <span className="ml-1 font-mono font-normal text-ink">
+                = {formatNumber(Number(cross.snap.value.toPrecision(4)))}
+              </span>
+            )}
           </span>
         )}
         <span style={{ color: model.axisColor.x }}>{model.spec.axes.x.label}</span> ={" "}
@@ -226,8 +295,8 @@ export function View2D({
       </div>
     );
   }
-  const snapPx =
-    cross?.snap && l ? { x: mapTo2(l, "x", cross.snap.x), y: mapTo2(l, "y", cross.snap.y) } : null;
+  const marked = cross?.snap && l && (model.series[cross.snap.series]?.kind ?? "") in { line: 1, points: 1 };
+  const snapPx = marked && l ? { x: mapTo(l.xm, cross!.snap!.x), y: mapTo(l.ym, cross!.snap!.y) } : null;
 
   return (
     <div
@@ -246,14 +315,15 @@ export function View2D({
         onHoverSeries?.(null);
       }}
       onKeyDown={(e) => {
-        if (e.code === "Home" || e.code === "Period" || e.code === "NumpadDecimal") {
+        if (engine.current?.wasm.key(e.code, e.ctrlKey, performance.now())) {
           e.preventDefault();
-          put(homeWindow(model), false);
+          touch();
         }
       }}
-      onDoubleClick={() => put(homeWindow(model), false)}
+      onDoubleClick={home}
     >
-      <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+      <canvas key={forceWebGL ? "gl" : "gpu"} ref={canvas} className="absolute inset-0 h-full w-full" />
+      <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
       {cross && l && (
         <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
           <line
@@ -292,8 +362,4 @@ export function View2D({
       {hint && <WheelHint />}
     </div>
   );
-}
-
-function mapTo2(l: Layout2D, k: "x" | "y", v: number) {
-  return mapTo(k === "x" ? l.xm : l.ym, v);
 }

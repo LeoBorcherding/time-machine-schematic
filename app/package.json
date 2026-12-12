@@ -6,6 +6,12 @@
   "author": "Leo Borcherding",
   "type": "module",
   "scripts": {
+    "build:engine": "node scripts/build-engine.mjs",
+    "predev:web": "npm run build:engine",
+    "prebuild:web": "npm run build:engine",
+    "pretypecheck": "npm run build:engine",
+    "pretest": "npm run build:engine",
+    "test:engine": "cd engine && cargo test && cargo clippy --all-targets -- -D warnings",
     "dev": "tauri dev",
     "dev:web": "vite",
     "dev:backend": "uv run --project backend app-backend --port 8787 --token dev",
@@ -91,7 +97,6 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "tailwind-merge": "^3.7.0",
-    "three": "^0.187.0",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
@@ -114,7 +119,6 @@
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.2",
     "fake-indexeddb": "^6.2.6",
     "jsdom": "^30.1.3",

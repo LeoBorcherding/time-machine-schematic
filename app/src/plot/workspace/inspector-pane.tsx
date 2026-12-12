@@ -23,6 +23,7 @@ import { Tex } from "@/symbols/tex";
 import { COLORMAPS, cssColor, sampleColormap } from "../colormap";
 import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Scales } from "../data";
+import { type Nav, VIEWS, type ViewName } from "../engine";
 import { LookPanel } from "../look-panel";
 import { OptionPicker } from "../option-picker";
 import { isLayerParam, paramLabel, paramOptions } from "../options";
@@ -30,7 +31,6 @@ import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
 import { isGrid } from "../style";
-import { type Nav, VIEWS, type ViewName } from "../three/nav";
 import { type LibraryEntry, parseKey } from "./library";
 
 /** The formulas, symbol key and colors that go with a plot. Research plots use the app-wide registry. */
@@ -402,8 +402,8 @@ export function InspectorPane({
         )}
       </InspectorSection>
 
-      {spec?.dims === 3 && (
-        <InspectorSection title="Lighting and material">
+      {spec && (
+        <InspectorSection title={spec.dims === 3 ? "Scene, lighting and material" : "Scene"}>
           <div className="-mx-2.5">
             <LookPanel spec={spec} />
           </div>

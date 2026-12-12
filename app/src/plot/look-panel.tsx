@@ -3,6 +3,7 @@ import { RotateCcw } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { type Look, MATERIAL_PRESETS, type PlotSpec } from "./contract";
 import { usePlotLook } from "./look";
+import { type Background, useStage } from "./stage";
 
 function Title({ children, onReset }: { children: React.ReactNode; onReset: () => void }) {
   return (
@@ -127,15 +128,73 @@ const GRIT_TO_SHINE =
 const near = (a: Look["material"], b: Look["material"]) =>
   (Object.keys(a) as (keyof Look["material"])[]).every((k) => Math.abs(a[k] - b[k]) < 0.005);
 
-/** Lighting and Material, for 3D plots. Shared by every panel showing the same plot. */
+function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 text-[12px]">
+      <span className="min-w-0 flex-1 truncate text-ink">{label}</span>
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => onChange(e.target.checked)}
+        className="accent-[var(--accent)]"
+      />
+    </label>
+  );
+}
+
+/** Background, box and surface grid: one setting for every plot. */
+function ScenePanel({ dims }: { dims: number }) {
+  const { background, box, surfaceGrid, set } = useStage();
+  const opts: [Background, string][] = [
+    ["dark", "Black"],
+    ["light", "White"],
+  ];
+  return (
+    <div data-scene-panel>
+      <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-ink-muted uppercase">
+        Scene
+      </div>
+      <div className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
+        <span className="min-w-0 flex-1 text-ink">Background</span>
+        <div className="flex gap-1">
+          {opts.map(([v, name]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={background === v}
+              onClick={() => set({ background: v })}
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[11px]",
+                background === v
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-line bg-surface text-ink-muted hover:text-ink",
+              )}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+      {dims === 3 && (
+        <>
+          <Switch label="Box and grid walls" on={box} onChange={(v) => set({ box: v })} />
+          <Switch label="Grid lines on surfaces" on={surfaceGrid} onChange={(v) => set({ surfaceGrid: v })} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Scene, Lighting and Material. Shared by every panel showing the same plot. */
 export function LookPanel({ spec }: { spec: Pick<PlotSpec, "id" | "look" | "dims"> }) {
   const { look, set, reset, saved, useForPlot, forgetForPlot } = usePlotLook(spec);
-  if (spec.dims !== 3) return null;
+  if (spec.dims !== 3) return <ScenePanel dims={spec.dims} />;
   const light = (k: keyof Look["light"]) => (v: number) => set({ ...look, light: { ...look.light, [k]: v } });
   const mat = (k: keyof Look["material"]) => (v: number) =>
     set({ ...look, material: { ...look.material, [k]: v } });
   return (
     <div data-look-panel>
+      <ScenePanel dims={3} />
       <Title onReset={() => reset("light")}>Lighting</Title>
       <div className="flex items-center gap-2 pr-2.5">
         <div className="min-w-0 flex-1">

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { AxisKey } from "./data";
-import { basis, type Nav, type V3, type ViewName } from "./three/nav";
+import { basis, type Nav, type V3, type ViewName } from "./engine";
 
 const DEFAULT: Record<AxisKey, string> = { x: "#e06c75", y: "#8fbf3f", z: "#4a90d9" };
 const AXES: { k: AxisKey; v: V3; pos: ViewName; neg: ViewName }[] = [
@@ -22,6 +22,16 @@ export function Gizmo({
   onToggleOrtho,
   onFrame,
   onDragState,
+  wireframe,
+  onWireframe,
+  contours,
+  onContours,
+  autoRotate,
+  onAutoRotate,
+  onHome,
+  onNextView,
+  box,
+  onBox,
 }: {
   nav: Nav;
   axisColor: Partial<Record<AxisKey, string>>;
@@ -32,6 +42,18 @@ export function Gizmo({
   onToggleOrtho: () => void;
   onFrame: () => void;
   onDragState: (on: boolean) => void;
+  wireframe?: boolean;
+  onWireframe?: () => void;
+  contours?: boolean;
+  onContours?: () => void;
+  autoRotate?: boolean;
+  onAutoRotate?: () => void;
+  /** Back to the opening three-quarter view. */
+  onHome?: () => void;
+  /** Steps through front, right, back, left, top. */
+  onNextView?: () => void;
+  box?: boolean;
+  onBox?: () => void;
 }) {
   const { right, up, back } = basis(nav);
   const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -145,6 +167,65 @@ export function Gizmo({
         <button type="button" className={BTN} title="Frame all (. or Home)" onClick={onFrame}>
           <FrameGlyph />
         </button>
+        {onAutoRotate && (
+          <button
+            type="button"
+            className={cn(BTN, autoRotate && ON)}
+            title="Auto-rotate (R)"
+            aria-pressed={!!autoRotate}
+            onClick={onAutoRotate}
+          >
+            <SpinGlyph />
+          </button>
+        )}
+        {onHome && (
+          <button type="button" className={BTN} title="Three-quarter view" onClick={onHome}>
+            <IsoGlyph />
+          </button>
+        )}
+        {onNextView && (
+          <button
+            type="button"
+            className={BTN}
+            title="Next view: front, right, back, left, top"
+            onClick={onNextView}
+          >
+            <CameraGlyph />
+          </button>
+        )}
+        {onBox && (
+          <button
+            type="button"
+            className={cn(BTN, box && ON)}
+            title="Box and grid walls (Shift B)"
+            aria-pressed={!!box}
+            onClick={onBox}
+          >
+            <BoxGlyph />
+          </button>
+        )}
+        {onWireframe && (
+          <button
+            type="button"
+            className={cn(BTN, wireframe && ON)}
+            title="Wireframe on surfaces (Shift Z)"
+            aria-pressed={!!wireframe}
+            onClick={onWireframe}
+          >
+            <WireGlyph />
+          </button>
+        )}
+        {onContours && (
+          <button
+            type="button"
+            className={cn(BTN, contours && ON)}
+            title="Contour lines on surfaces (Shift C)"
+            aria-pressed={!!contours}
+            onClick={onContours}
+          >
+            <ContourGlyph />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -152,6 +233,8 @@ export function Gizmo({
 
 const BTN =
   "grid size-7 place-items-center rounded-full bg-surface-raised/70 text-ink-muted shadow-sm backdrop-blur hover:bg-surface-raised hover:text-ink cursor-pointer";
+
+const ON = "bg-accent/20 text-ink";
 
 function DragSurface({
   onDrag,
@@ -228,5 +311,38 @@ const FrameGlyph = () => (
   <svg {...G} aria-hidden="true">
     <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
     <circle cx="8" cy="8" r="2" />
+  </svg>
+);
+const SpinGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.4h-2.4" />
+  </svg>
+);
+const IsoGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M8 2.5 13 5v6l-5 2.5L3 11V5zM3 5l5 2.5L13 5M8 7.5v6" />
+  </svg>
+);
+const CameraGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <rect x="2" y="5" width="9" height="7" rx="1" />
+    <path d="m11 7.5 3-1.5v5l-3-1.5" />
+  </svg>
+);
+const BoxGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <rect x="2.5" y="2.5" width="11" height="11" />
+    <path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11" opacity=".5" />
+  </svg>
+);
+const WireGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <path d="M2 5.5 8 3l6 2.5v5L8 13l-6-2.5zM2 5.5 8 8l6-2.5M8 8v5" />
+  </svg>
+);
+const ContourGlyph = () => (
+  <svg {...G} aria-hidden="true">
+    <ellipse cx="8" cy="8" rx="6" ry="4.5" />
+    <ellipse cx="8" cy="8" rx="3" ry="2" />
   </svg>
 );
