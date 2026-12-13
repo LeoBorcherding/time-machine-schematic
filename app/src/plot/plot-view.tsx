@@ -16,6 +16,7 @@ import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
+import { FormulaStrip } from "./formula-strip";
 import { GraphSection } from "./graph-panel";
 import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
@@ -458,6 +459,7 @@ export function PlotView({
           </HeaderButton>
         )}
       </div>
+      <FormulaStrip spec={spec} colors={model.symbolColors} />
       <div className="relative flex min-h-0 flex-1">
         {showOutliner && (
           <Outliner

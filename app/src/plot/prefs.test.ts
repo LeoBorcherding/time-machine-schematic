@@ -35,3 +35,15 @@ describe("graph prefs", () => {
     expect(out[2]).not.toHaveProperty("colormap");
   });
 });
+
+describe("formula strip", async () => {
+  const { plotFormulas } = await import("./formula-strip");
+  it("shows a research plot's own formulas, else the call that computes it", () => {
+    expect(plotFormulas({ id: "radiation-ball-balance" }).formulas.map((f) => f.id)).toEqual([
+      "code-focus",
+      "paper-eq22",
+    ]);
+    expect(plotFormulas({ id: "l12-icosahedron-lag-map" })).toMatchObject({ formulas: [] });
+    expect(plotFormulas({ id: "l12-icosahedron-lag-map" }).calls).toMatch(/chamberBeam/);
+  });
+});
