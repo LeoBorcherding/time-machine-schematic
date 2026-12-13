@@ -131,14 +131,6 @@ export interface PlotSpec {
     t: number,
   ) => { x?: [number, number]; y?: [number, number]; z?: [number, number] };
   animate?: boolean;
-  /**
-   * Axis ranges that follow the sliders or the clock (his scrolling windows). Wins over
-   * `axes.*.range` where it returns a value. Additive, optional.
-   */
-  axisRange?: (
-    p: Record<string, number>,
-    t: number,
-  ) => { x?: [number, number]; y?: [number, number]; z?: [number, number] };
   symbols?: SymbolDef[];
   formulas?: Formula[];
   source?: SourceRef;
