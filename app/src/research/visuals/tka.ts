@@ -661,13 +661,26 @@ function legendText(get: LabGetter, layer: FieldLayer, norm: Any): string {
     norm.density ? `${v < 0 ? "−" : ""}${Math.abs(v).toExponential(1)} J/m³` : lag(3600 * v);
   return `${layer.legend}: ${fmt(norm.min)} … ${fmt(norm.max)}`;
 }
+/** His own palette for a field layer (lab/viewer.js:585-592); interference is his signed magenta/green. */
+const hisPalette = (key: string) =>
+  key === "overlap"
+    ? "magenta-green"
+    : ((
+        {
+          both: "field-temporal",
+          gravity: "field-gravity",
+          magnetic: "field-magnetic",
+          stacks: "field-stacks",
+        } as Record<string, string>
+      )[key] ?? "field-temporal");
 const segLine = (
   label: string,
   segs: Drawn["segs"],
   side: number,
-  signed: boolean,
+  pal: string,
   extra: Partial<Series> = {},
 ) => {
+  const signed = pal === "magenta-green";
   const x: number[] = [];
   const y: number[] = [];
   const z: number[] = [];
@@ -686,7 +699,7 @@ const segLine = (
     y,
     z,
     c: v,
-    colormap: signed ? "magenta-green" : "magma",
+    colormap: pal,
     cRange: signed ? [-1, 1] : [0, 1],
     ...extra,
   } as Series;
@@ -697,23 +710,18 @@ function latticeSeries(get: LabGetter, layer: string, c: Controls, t: number, te
     paintOnce(get, "paintLattice", layer, c, frameTime(t), tesla),
   );
   const side = d.f.side;
-  const signed = layer === "overlap";
+  const pal = hisPalette(layer);
   const L = FIELD_LAYERS.find((l) => l.key === layer) ?? FIELD_LAYERS[3];
   const inner = d.segs.filter((s) => typeof s.v === "number");
   const rim = d.segs.filter((s) => typeof s.v !== "number");
   const out: Series[] = [];
-  if (rim.length) out.push({ ...segLine("Lattice frame", rim, side, signed), c: undefined } as Series);
-  if (inner.length) out.push(segLine(`Warped lattice · ${legendText(get, L, d.norm)}`, inner, side, signed));
+  if (rim.length) out.push({ ...segLine("Lattice frame", rim, side, pal), c: undefined } as Series);
+  if (inner.length) out.push(segLine(`Warped lattice · ${legendText(get, L, d.norm)}`, inner, side, pal));
   return out;
 }
 /** His contour segments on one slice plane, in that plane's own axes (labCamera's xy, xz, yz). */
-function planeLines(
-  label: string,
-  segs: Drawn["segs"],
-  side: number,
-  plane: string,
-  signed: boolean,
-): Series {
+function planeLines(label: string, segs: Drawn["segs"], side: number, plane: string, pal: string): Series {
+  const signed = pal === "magenta-green";
   const [a, b] = plane === "xz" ? [0, 2] : plane === "yz" ? [1, 2] : [0, 1];
   const x: number[] = [];
   const y: number[] = [];
@@ -730,7 +738,7 @@ function planeLines(
     x,
     y,
     c,
-    colormap: signed ? "magenta-green" : "magma",
+    colormap: pal,
     cRange: signed ? [-1, 1] : [0, 1],
   } as Series;
 }
@@ -753,6 +761,7 @@ function hisCuts(get: LabGetter, signed: boolean): number[] {
 
 function layerDefs(layer: FieldLayer): PlotDef[] {
   const signed = layer.key === "overlap";
+  const pal = hisPalette(layer.key);
   const startLevel = layer.key === "stacks" ? 10 : 1;
   const params = [levelParam(1, 11, startLevel), betaParam, sourceParam, teslaParam, familyParam];
   const topics = ["magnetic-sources", "field-interference", "wells-and-waves"];
@@ -828,7 +837,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               z,
-              colormap: signed ? "magenta-green" : "magma",
+              colormap: pal,
               range: signed ? [-0.6, 0.6] : [-0.6, 0],
             },
           ] as Series[];
@@ -878,7 +887,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               { dashed: true },
             ),
           ];
-          if (d.segs.length) out.push(segLine(legendText(get, layer, d.norm), d.segs, side, signed));
+          if (d.segs.length) out.push(segLine(legendText(get, layer, d.norm), d.segs, side, pal));
           return out;
         }),
     },
@@ -932,13 +941,11 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               v,
-              colormap: signed ? "magenta-green" : "magma",
+              colormap: pal,
               range: signed ? [-1, 1] : [0, 1],
               contours: hisCuts(get, signed),
             },
-            ...(d.segs.length
-              ? [planeLines(legendText(get, layer, d.norm), d.segs, side, slice, signed)]
-              : []),
+            ...(d.segs.length ? [planeLines(legendText(get, layer, d.norm), d.segs, side, slice, pal)] : []),
           ] as Series[];
         }),
     },
@@ -1276,12 +1283,15 @@ export const defs: PlotDef[] = [
             `${norm.lines} field lines · Field strength: ${fmt(norm.min)} … ${fmt(norm.max)}`,
             lines,
             side,
-            false,
+            "field-magnetic",
           ),
           c: undefined,
         } as Series);
         if (arrows.length)
-          out.push({ ...segLine("Magnetic moments", arrows, side, false), c: undefined } as Series);
+          out.push({
+            ...segLine("Magnetic moments", arrows, side, "field-magnetic"),
+            c: undefined,
+          } as Series);
         return out;
       });
     },
@@ -2159,7 +2169,7 @@ const FIELD_LIVE =
   "Four plots per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on his magenta (adds energy) / green (removes it) map, symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
 const FIELD_DIFFS: Difference[] = [
   C(
-    "The unsigned layers use the engine's magma map in place of his gold / blue / violet palettes (interference uses his own magenta-green map); line widths and opacity do not follow the value.",
+    "Each layer uses his own palette (viewer.js:585-592; interference his magenta-green); line widths and opacity do not follow the value.",
   ),
   C("x, y, z are divided by the viewer's half-width; his canvas has no axes."),
   C("His four views of a layer are four plots here, and the layer buttons are separate plot sets."),
