@@ -1,7 +1,18 @@
 // Group g2: the explainer GIFs from "Let the lattice go" to "One Temporal Emitter", redrawn from his
 // functions and data files. Every number comes from `get(...)`; display choices are labelled.
 import type { Series } from "@/plot/contract";
-import { type Any, grid, type LabGetter, lin, line, memo, type PageEval, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  type LabGetter,
+  lin,
+  line,
+  memo,
+  memoLast,
+  type PageEval,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import type { Visual } from "./types";
 
 const LATTICE = "assets/sim/lattice-data.js";
@@ -24,7 +35,7 @@ const path = (label: string, P: P3[], extra: Partial<Series> = {}): Series =>
   ({ kind: "line", label, x: col(P, 0), y: col(P, 1), z: col(P, 2), ...extra }) as Series;
 
 /** One polyline that covers every segment by walking out and back along real segments only. */
-function wire(segs: P3[][]): P3[] {
+export function wire(segs: P3[][]): P3[] {
   const key = (p: P3) => p.map((v) => v.toFixed(6)).join(",");
   const at = new Map<string, P3>();
   const next = new Map<string, { to: string; id: number }[]>();
@@ -57,12 +68,18 @@ function wire(segs: P3[][]): P3[] {
   return out;
 }
 
-/**
- * Frame number of a GIF that plays `frames` frames of `dt` seconds and loops after `loop` seconds
- * (frames past the last one hold it): the timeline of the original, read from its frame delays.
- */
-const gifFrame = (t: number, dt: number, last: number, loop: number) =>
-  Math.min(last, Math.floor((((t % loop) + loop) % loop) / dt + 1e-9));
+// Colours sampled from his GIFs (hyper-time-cube.gif, lattice-release.gif, level-7-formation.gif).
+const HIS = {
+  blue: "#79c8fb", // chamber spheres, ring symbols
+  gold: "#ffd18c", // chamber cores, ring centres
+  frame: "#5b7894", // cube frame and lattice edges
+  centre: "#405c79", // chamber discs
+  ring: "#7fd5fa", // the twelve Time Rings of level-7-formation.gif
+  sun: "#ffd699", // the central mass
+  orbit: "#5b7894", // the dashed shared orbit
+  pick: "#dceaf7", // the circled Ring 1
+  clock: "#c7d7e6", // the empty centre
+};
 
 const box = (label: string, unit: string, half: number) => ({
   x: { label: `x (${label})`, unit, range: [-half, half] as [number, number] },
@@ -139,6 +156,8 @@ function level7(get: LabGetter) {
   });
 }
 
+/** Orbit guides at 1×: 193 of his snapshot phases (the earlier 97 stay in the set). */
+const ORBIT_N = 193;
 const pad = (v: number) => String(v).padStart(2, "0");
 /** A clock that read 12:00:00 when it left, `behind` seconds late: the GIF's clock readout. */
 const noonMinus = (behind: number) => {
@@ -188,7 +207,10 @@ function nearest(C: P3[]) {
 function cubeParts(f: Any, which: "off" | "on"): Series[] {
   const all: Any[] = f.chambers.flatMap((c: Any) => c.sources);
   const of = (type: string) => all.filter((s) => s.type === type).map((s) => s[which] as P3);
-  return [pts("six spheres per chamber", of("body"), 5), pts("core magnets", of("core"), 3)];
+  return [
+    pts("six spheres per chamber", of("body"), 5, { color: HIS.blue }),
+    pts("core magnets", of("core"), 3, { color: HIS.gold }),
+  ];
 }
 
 // --- stasis-wave engine (one per reader) -----------------------------------------------------------
@@ -231,6 +253,8 @@ const single = (get: LabGetter, frequency: number) =>
       get<Any>("fieldLab").C,
     ),
   );
+/** The cut's grid at 1×: 0.6875 m, the GIF-era 81 × 81 points kept. */
+const CUT_N = 161;
 /** His pulse-frequency select (time_machine.html:112): 25, 50 (selected) and 100 MHz. */
 const frequencyParam = {
   id: "frequency",
@@ -245,8 +269,24 @@ const frequencyParam = {
     { value: 100e6, label: "100 MHz" },
   ],
 };
-/** The GIF's clock: 63 frames, frame f at 180 f / 62 ns after firing, the last held to the 5.29 s loop. */
-const firingNs = (t: number) => (180 * gifFrame(t, 0.07, 62, 5.29)) / 62;
+/**
+ * The GIF's clock run continuously: its 63 frames of 0.07 s put frame f at 180 f / 62 ns after firing,
+ * so the clock gains 180 ns in 62 × 0.07 s, then holds at 180 ns to the end of the 5.29 s loop.
+ */
+export const firingNs = (t: number) => Math.min(180, (180 * (((t % 5.29) + 5.29) % 5.29)) / (62 * 0.07));
+/** One cut's grid of his at() paths, built once per frequency and resolution. */
+const cutPaths = (get: LabGetter, frequency: number, n: number) =>
+  memoLast(get, "g2-cut-paths", `${frequency}:${n}`, () => {
+    const m = single(get, frequency);
+    const out: Any[] = [];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = -55 + (110 * i) / (n - 1);
+        const y = -55 + (110 * j) / (n - 1);
+        out.push({ path: m.at([x, y, 0]), r: Math.hypot(x, y) });
+      }
+    return out;
+  });
 
 export const defs: PlotDef[] = [
   // lattice-release.gif
@@ -261,28 +301,32 @@ export const defs: PlotDef[] = [
     dims: 3,
     animate: true,
     axes: box("AU", "AU", 1.05),
-    note: "Released from rest: gravity pulls every ring toward the middle. His precomputed release run (193 frames, generator research-archive/temporal-field-tests/magnetic-lattice/interplanetary-3d/calculate.py), on the GIF's timeline: 80 frames of 0.06 s, GIF frame n showing his frame n × 192/70, the last ten holding his final frame. Each point is one seven-planet ring with its central mass.",
+    note: "Released from rest: gravity pulls every ring toward the middle. His precomputed release run (193 frames, generator research-archive/temporal-field-tests/magnetic-lattice/interplanetary-3d/calculate.py), on the GIF's timeline: 80 frames of 0.06 s, GIF frame n showing his frame n × 192/70, the last ten holding his final frame. Every one of his frames is shown in turn (the GIF skips about two of every three); positions are never interpolated between his frames. Each point is one seven-planet ring with its central mass.",
     series: (get, _p, t) => {
       const T = get<Any>("latticeTest");
       const last = T.frames.length - 1;
-      const i = Math.min(last, Math.round((gifFrame(t, 0.06, 79, 4.8) * last) / 70));
+      // every one of his frames in turn: GIF frame n (0.06 s) is his frame n × 192/70, the last ten hold
+      const n = Math.min(70, (((t % 4.8) + 4.8) % 4.8) / 0.06);
+      const i = Math.min(last, Math.round((n * last) / 70));
       const f = T.frames[i];
       const P: P3[] = T.sites.map((s: P3) => s.map((v) => v * f.spacingAU));
       return [
         path(
           `Holding the shape would take ${sci(T.holdingForceN, 2)} N on every ring. Magnets supply ${sci(T.magneticSupportRatio, 1)} of it.`,
           wire(T.edges.map(([a, b]: number[]) => [P[a ?? 0] as P3, P[b ?? 0] as P3])),
+          { color: HIS.frame },
         ),
         pts(
           `Twelve Time Rings · Spacing between rings ${f.spacingAU.toFixed(3)} AU · Since release ${f.years.toFixed(2)} years`,
           P,
           6,
+          { color: HIS.blue },
         ),
         pts(
           `Clock at the empty center ${Math.round(f.centerNsHour).toLocaleString("en-US")} ns/h · Compactness (1 = black hole) ${f.compactness.toExponential(1)} · Too small to show on the bar.`,
           [[0, 0, 0]],
           3,
-          { sym: "Lam" },
+          { sym: "Lam", color: HIS.clock },
         ),
       ];
     },
@@ -324,33 +368,38 @@ export const defs: PlotDef[] = [
     topics: ["ring-array"],
     source: { file: "assets/sim/orbital-levels.js", lines: [47, 61] },
     calls:
-      "his page's #orbitHierarchyFacts at #level 6 and 7 after orbitalLevels.draw(level) (Orbital period, Neighbor spacing, Central mass / ring mass); positions fieldLab.snapshot(fieldLab.configuration(7,0), phase).bodies; Suns = fieldLab.configuration(7,0).primaryMass / configuration(6,0).m × ringExperiment.latticeMassKg / levelEight.SUN",
+      "his page's #orbitHierarchyFacts at #level 6 and 7 after orbitalLevels.draw(level) (Orbital period, Neighbor spacing, Central mass / ring mass); positions fieldLab.snapshot(fieldLab.configuration(7,0), phase).bodies; Suns = fieldLab.configuration(7,0).primaryMass / configuration(6,0).m × ringExperiment.latticeMassKg / levelEight.SUN; orbit guide at 192·detail + 1 phases",
     extraScripts: [RING_DATA],
     pages: [OL],
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: box("AU", "AU", 2.2),
     note: "The periods, the spacing and the 1,000 are the text his Level 6 and Level 7 pages print (the model in orbital-levels.js is private). Positions are fieldLab's Level 7 layout, which has the same twelve rings on the same orbit. One trip around the centre is played in 4.8 s, as in the GIF (80 frames of 0.06 s). Positions are to scale; dot sizes are not.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const m = level7(get);
       const AU: number = m.E.AU;
       const au = (b: Any): P3 => b.p.map((v: number) => v / AU);
-      const guide = memo(get, "g2-l7-orbit", () =>
-        lin(0, m.n7.count, 97).map((ph) => au(m.F.snapshot(m.n7, ph).bodies[1])),
+      const n = detailed(p, ORBIT_N);
+      const guide = memoLast(get, "g2-l7-orbit", String(n), () =>
+        lin(0, m.n7.count, n).map((ph) => au(m.F.snapshot(m.n7, ph).bodies[1])),
       );
       const bodies: Any[] = m.F.snapshot(m.n7, ((t / 4.8) % 1) * m.n7.count).bodies;
       const rings = bodies.filter((b) => b.type === "ring").map(au);
       // his two printed periods, as a ratio in the same unit
       const trips = (Number.parseFloat(m.period7) * m.E.YEAR) / 3600 / Number.parseFloat(m.period6);
       return [
-        path(`Ring around the center ${m.period7}`, guide, { dashed: true }),
+        path(`Ring around the center ${m.period7}`, guide, { dashed: true, color: HIS.orbit }),
         pts(
           `Central mass: ${Number.parseFloat(m.rings).toLocaleString("en-US")} rings, about ${(m.primaryMass / m.E.SUN).toFixed(2)} Suns`,
           [au(bodies[0])],
-          9,
+          12,
+          { color: HIS.sun },
         ),
-        pts(`Twelve rings, ${m.spacing7} apart`, rings.slice(1), 5),
-        pts(`Ring 1 · ≈${trips.toFixed(0)} inner orbits per trip around the center`, rings.slice(0, 1), 7),
+        pts(`Twelve rings, ${m.spacing7} apart`, rings.slice(1), 5, { color: HIS.ring }),
+        pts(`Ring 1 · ≈${trips.toFixed(0)} inner orbits per trip around the center`, rings.slice(0, 1), 7, {
+          color: HIS.pick,
+        }),
       ];
     },
   },
@@ -361,17 +410,19 @@ export const defs: PlotDef[] = [
     topics: ["ring-array", "time-ring"],
     source: { file: "assets/sim/orbital-levels.js", lines: [47, 61] },
     calls:
-      "his page's #orbitHierarchyFacts at #level 6 after orbitalLevels.draw(6) (Orbital period); positions fieldLab.snapshot(fieldLab.configuration(6,0), phase).bodies",
+      "his page's #orbitHierarchyFacts at #level 6 after orbitalLevels.draw(6) (Orbital period); positions fieldLab.snapshot(fieldLab.configuration(6,0), phase).bodies; orbit guide at 192·detail + 1 phases",
     pages: [OL],
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: box("10³ km", "10³ km", 330),
     note: "The period is the text his Level 6 page prints. Positions are fieldLab's seven-planet ring, the same 300,000 km orbit. One orbit is played in 4 s: slowed far below its true pace beside the formation plot, as in the GIF. Positions are to scale; dot sizes are not.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const m = level7(get);
       const km = (b: Any): P3 => b.p.map((v: number) => v / 1e6);
-      const guide = memo(get, "g2-l6-orbit", () =>
-        lin(0, m.n6.count, 97).map((ph) => km(m.F.snapshot(m.n6, ph).bodies[1])),
+      const n = detailed(p, ORBIT_N);
+      const guide = memoLast(get, "g2-l6-orbit", String(n), () =>
+        lin(0, m.n6.count, n).map((ph) => km(m.F.snapshot(m.n6, ph).bodies[1])),
       );
       const bodies: Any[] = m.F.snapshot(m.n6, ((t / 4) % 1) * m.n6.count).bodies;
       return [
@@ -395,13 +446,14 @@ export const defs: PlotDef[] = [
       x: { label: "distant days", sym: "t", unit: "days", range: [0, 365.25] },
       y: { label: "seconds behind the distant observer", sym: "Lam", unit: "s" },
     },
-    note: "Compare both clock readings at distant noon. The gap grows a little each day. The rate is the four-digit ratio his page prints for the Level 7 central-mass clock (1 − 3.345×10⁻⁶; his clockModel() is private to orbital-levels.js), which is the rate the GIF's own readouts use. GIF timeline: 70 frames of 0.125 s, frame k at distant day round(365.25 k / 69), then the 'one distant year' frames held for the rest of the 13 s loop; like the GIF, they show the day-365 readings.",
+    note: "Compare both clock readings at distant noon. The gap grows a little each day. The rate is the four-digit ratio his page prints for the Level 7 central-mass clock (1 − 3.345×10⁻⁶; his clockModel() is private to orbital-levels.js), which is the rate the GIF's own readouts use. GIF timeline: 70 frames of 0.125 s, frame k at distant day round(365.25 k / 69), then the 'one distant year' frames held for the rest of the 13 s loop; like the GIF, they show the day-365 readings. Between the GIF's frames the readout steps one distant noon at a time.",
     series: (get, _p, t) => {
       const m = level7(get);
       const DAY: number = m.F.DAY;
       const year = m.E.YEAR / DAY;
       const core = lagFraction(m.probes.find((q) => q.id === "core7")?.ratio ?? "");
-      const k = gifFrame(t, 0.125, 70, 13.01);
+      // the GIF's frame clock run continuously; the readout is taken at each distant noon
+      const k = Math.min(70, (((t % 13.01) + 13.01) % 13.01) / 0.125);
       const final = k >= 70;
       // the GIF's "one distant year" frames keep the day-365 readings
       const d = Math.round((year * Math.min(k, 69)) / 69);
@@ -478,11 +530,13 @@ export const defs: PlotDef[] = [
     title: "The formation: twelve rings around one central mass",
     topics: ["ring-array"],
     source: { file: "lab/model.js", lines: [174, 260] },
-    calls: "fieldLab.snapshot(fieldLab.configuration(7,0), phase).bodies / levelEight.AU",
+    calls:
+      "fieldLab.snapshot(fieldLab.configuration(7,0), phase).bodies / levelEight.AU; orbit at 192·detail + 1 phases",
+    params: [RESOLUTION],
     dims: 3,
     axes: box("AU", "AU", 2.2),
     note: "fieldLab's Level 7 layout of the twelve rings (the explainer's Level 7 model in orbital-levels.js is private), still at phase 0; the dashed line is the shared orbit. Positions to scale; dot sizes are not.",
-    series: (get) => {
+    series: (get, p) => {
       const F = get<Any>("fieldLab");
       const AU: number = get<Any>("levelEight").AU;
       const n7 = F.configuration(7, 0);
@@ -491,7 +545,7 @@ export const defs: PlotDef[] = [
       return [
         path(
           "orbit",
-          lin(0, n7.count, 97).map((ph) => au(F.snapshot(n7, ph).bodies[1])),
+          lin(0, n7.count, detailed(p, ORBIT_N)).map((ph) => au(F.snapshot(n7, ph).bodies[1])),
           { dashed: true },
         ),
         pts("One central mass", [au(bodies[0])], 9),
@@ -587,23 +641,25 @@ export const defs: PlotDef[] = [
     topics: ["rule-2"],
     source: { file: "lab/emitted-pulse.js", lines: [112, 122] },
     calls:
-      "emittedPulse.model({geometry:'single', timing:'flat', frequency:50e6, coupling:'square'}, fieldLab.C): 1 − lag(A·cos θ), 1 − steadyLag(A)",
+      "emittedPulse.model({geometry:'single', timing:'flat', frequency:50e6, coupling:'square'}, fieldLab.C): 1 − lag(A·cos θ) at 320·detail + 1 points, 1 − steadyLag(A)",
+    params: [RESOLUTION],
     animate: true,
     axes: {
       x: { label: "time (cycles)", sym: "t" },
       y: { label: "clock rate", sym: "nu", unit: "s/s", range: [0, 1.5] },
     },
-    note: "The curve uses his toy square-root clock formula. The dial varies its input. This plot describes one clock formula. It says nothing about a collapse threshold. Timeline of the GIF, read from its frames: 79 frames of 0.08 s; at frame f the swing size is 0.5 × smoothstep(f / 48) and the curve has slid f / 18 of a cycle; frames 59 to 78 hold frame 59.",
-    series: (get, _p, t) => {
+    note: "The curve uses his toy square-root clock formula. The dial varies its input. This plot describes one clock formula. It says nothing about a collapse threshold. Timeline of the GIF, read from its frames: 79 frames of 0.08 s; at frame f the swing size is 0.5 × smoothstep(f / 48) and the curve has slid f / 18 of a cycle; frames 59 to 78 hold frame 59. Here f runs continuously between the GIF's frames.",
+    series: (get, p, t) => {
       const m = single(get, 50e6);
-      const f = gifFrame(t, 0.08, 59, 6.32);
+      // rounded to 1e-9 so the GIF's frame times land exactly on its frames
+      const f = Math.min(59, Math.round(((((t % 6.32) + 6.32) % 6.32) / 0.08) * 1e9) / 1e9);
       const u = Math.min(1, f / 48);
       const A = 0.5 * u * u * (3 - 2 * u);
       const mean = m.steadyLag(A) as number;
       return [
         line(
           `Swing size ±${A.toFixed(2)}`,
-          lin(0, 4, 321),
+          lin(0, 4, detailed(p, 321)),
           (x) => 1 - m.lag(A * Math.cos(2 * Math.PI * (x - f / 18))),
           {
             sym: "nu",
@@ -728,8 +784,10 @@ export const defs: PlotDef[] = [
       const n = nearest(C);
       const across = 2 * (f.radius + F.configuration(1, 0).envelope);
       return [
-        path(`${n.distance.toFixed(2)} m between neighboring centers`, wire(n.segs)),
-        pts(`${f.radius.toFixed(2)} m to each chamber center · About ${across.toFixed(1)} m across`, C, 3),
+        path(`${n.distance.toFixed(2)} m between neighboring centers`, wire(n.segs), { color: HIS.frame }),
+        pts(`${f.radius.toFixed(2)} m to each chamber center · About ${across.toFixed(1)} m across`, C, 3, {
+          color: HIS.centre,
+        }),
         ...cubeParts(f, "off"),
       ];
     },
@@ -766,7 +824,7 @@ export const defs: PlotDef[] = [
       const rest: P3[] = f.chambers.map((c: Any) => at(c, f.radius));
       const way = ahead.chambers[0].stroke >= f.chambers[0].stroke ? "outward" : "inward";
       return [
-        path("icosahedron edges between the moving centers", wire(nearest(C).segs)),
+        path("icosahedron edges between the moving centers", wire(nearest(C).segs), { color: HIS.frame }),
         ...f.chambers.map((c: Any) =>
           path(
             "radial guide line (± cornerStroke)",
@@ -776,8 +834,8 @@ export const defs: PlotDef[] = [
             },
           ),
         ),
-        pts("Ghost outline marks the resting position.", rest, 2),
-        pts(`All 12 sliding ${way}`, C, 3.5),
+        pts("Ghost outline marks the resting position.", rest, 2, { color: HIS.frame }),
+        pts(`All 12 sliding ${way}`, C, 3.5, { color: HIS.centre }),
         ...cubeParts(f, "on"),
       ];
     },
@@ -789,34 +847,42 @@ export const defs: PlotDef[] = [
     topics: ["hyper-time-cube"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 92] },
     calls:
-      "emittedPulse.model({geometry:'single', timing:'flat', frequency, coupling:'square'}, fieldLab.C).at([x, y, 0]).sample(T)",
-    params: [frequencyParam],
+      "emittedPulse.model({geometry:'single', timing:'flat', frequency, coupling:'square'}, fieldLab.C).at([x, y, 0]).sample(T), on a (160·detail + 1)² grid",
+    params: [frequencyParam, RESOLUTION],
     animate: true,
     axes: { x: { label: "x", unit: "m" }, y: { label: "y", unit: "m" } },
-    note: "A cut through z = 0, 0 to 180 ns after firing on the GIF's clock (63 frames of 0.07 s, 180/62 ns apart, the last held). Blue and gold mark the positive and negative parts of the wave. The colour is ψ × r: his wave value multiplied by the distance from the emitter so the 1/r falloff does not hide the outer ripples (display scaling; ψ itself is relative, his source amplitude is an arbitrary 0.45). Within 0.35 m of the emitter his at() gives no value.",
+    note: "A cut through z = 0, 0 to 180 ns after firing on the GIF's clock (63 frames of 0.07 s, 180/62 ns apart, the last held), run continuously. Blue and gold mark the positive and negative parts of the wave. The colour is ψ × r: his wave value multiplied by the distance from the emitter so the 1/r falloff does not hide the outer ripples (display scaling; ψ itself is relative, his source amplitude is an arbitrary 0.45). Within 0.35 m of the emitter his at() gives no value.",
     series: (get, p, t) => {
       const m = single(get, p.frequency);
       const T = firingNs(t) * 1e-9;
       const e: P3 = m.emitters[0].p;
+      const n = detailed(p, CUT_N);
+      const paths = cutPaths(get, p.frequency, n);
+      const v = new Float32Array(n * n);
+      for (let i = 0; i < v.length; i++) {
+        const q = paths[i];
+        v[i] = (q.path?.sample(T) ?? 0) * q.r;
+      }
       return [
         {
           kind: "heatmap",
           sym: "psi",
           label: `ψ·r · ${(T * 1e9).toFixed(1)} ns after firing`,
-          nx: 81,
-          ny: 81,
+          nx: n,
+          ny: n,
           x: [-55, 55],
           y: [-55, 55],
-          v: grid(
-            [-55, 55],
-            [-55, 55],
-            81,
-            81,
-            (x, y) => (m.at([x, y, 0])?.sample(T) ?? 0) * Math.hypot(x, y),
-          ),
+          v,
           colormap: "coolwarm",
         },
-        { kind: "points", label: "Emitter at center", x: [e[0] ?? 0], y: [e[1] ?? 0], size: 4 },
+        {
+          kind: "points",
+          label: "Emitter at center",
+          x: [e[0] ?? 0],
+          y: [e[1] ?? 0],
+          size: 4,
+          color: HIS.pick,
+        },
       ];
     },
   },
@@ -827,8 +893,8 @@ export const defs: PlotDef[] = [
     topics: ["hyper-time-cube"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 92] },
     calls:
-      "emittedPulse.model({geometry:'single', timing:'flat', frequency, coupling:'square'}, fieldLab.C).at([0.5, 0, 0]).sample(t + 0.5 / fieldLab.C)",
-    params: [frequencyParam],
+      "emittedPulse.model({geometry:'single', timing:'flat', frequency, coupling:'square'}, fieldLab.C).at([0.5, 0, 0]).sample(t + 0.5 / fieldLab.C), every 0.25 / detail ns",
+    params: [frequencyParam, RESOLUTION],
     animate: true,
     axes: {
       x: { label: "time after firing", sym: "t", unit: "ns", range: [0, 87] },
@@ -842,7 +908,7 @@ export const defs: PlotDef[] = [
       const f = (ns: number) => a.sample(ns * 1e-9 + 0.5 / C) as number;
       const now = firingNs(t);
       const end = Math.min(now, m.pulseWidth * 1e9);
-      const x = [...lin(0, 180, 721).filter((ns) => ns <= end), end];
+      const x = [...lin(0, 180, detailed(p, 721)).filter((ns) => ns <= end), end];
       return [{ kind: "line", label: `${now.toFixed(1)} ns after firing`, x, y: x.map(f), sym: "psi" }];
     },
   },

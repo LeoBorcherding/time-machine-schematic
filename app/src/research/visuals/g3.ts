@@ -2,7 +2,19 @@
 // Every plotted number is returned by one of Austin's functions; this file only picks sample points,
 // maps the play clock to his time/phase, and forms the ratios his GIFs print.
 import type { Series } from "@/plot/contract";
-import { type Any, grid, type LabGetter, lin, line, memo, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  grid,
+  type LabGetter,
+  lin,
+  line,
+  memo,
+  memoLast,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
+import { wire } from "./g2";
 import type { Difference, Visual } from "./types";
 
 const CORE = [24, 0, 0]; // emitted-pulse.js:5 focus, stasis-wave.js:6 CRYSTAL_CENTER
@@ -216,9 +228,22 @@ function atPhase(g: ReturnType<typeof complexGrid>, w: number) {
   for (let i = 0; i < out.length; i++) out[i] = (g.re[i] ?? 0) * c - (g.im[i] ?? 0) * s;
   return out;
 }
-const PHASE_SECONDS = 4;
-/** Display phase of the 4 s loop (the GIF shows 32 frames of it; here it runs continuously). */
-const steppedPhase = (t: number) => (TAU * Math.max(0, t)) / PHASE_SECONDS;
+/** temporal-crystal.gif plays one cycle in 32 frames of 0.07 s; here the phase turns continuously. */
+const CRYSTAL_CYCLE_SECONDS = 2.24;
+/** His reflector scene turns the phase once per 1600 ms (toolkit.js:256). */
+const SHEET_CYCLE_SECONDS = 1.6;
+const phaseAt = (t: number, seconds: number) => (TAU * Math.max(0, t)) / seconds;
+// Grid sizes at 1×; each keeps the earlier coarser grid's points in the set.
+export const BEAM_NX = 109; // 1 m, so a frame of his 48-emitter envelope stays under 8 ms
+export const BEAM_NY = 103;
+export const CRYSTAL_NX = 113; // 0.25 m
+export const CRYSTAL_NY = 97;
+export const SHEET_NX = 141; // 0.3 m; his toolkit samples 168 × 104 cells (0.25 m)
+export const SHEET_NY = 89;
+// His chamber dot outline (toolkit.js:272); his #dceaf7 fill is lost on coolwarm's pale zero, so the
+// front layer takes the outline colour and the back layers a fainter one, as the GIF draws them.
+const CHAMBER_FRONT = "#5a7390";
+const CHAMBER_BACK = "#a9b7c6";
 
 // The diagonal slice of the Mantle and reflector figures: the plane x − 24 = y through the core,
 // which holds four of the eight beam lines. (h, v) are metres along the diagonal and along z.
@@ -271,9 +296,10 @@ function cubeSeries(get: LabGetter, lengthScale: number, at: number[]): Series[]
     path(
       "One Hyper Time Cube · One scatterer in the wave model",
       walk.map((i) => move(chambers[i].center)),
+      { color: HIS.frame },
     ),
-    pts("Twelve Time Chambers · One on each corner", of("body"), { size: 4 }),
-    pts("chamber centres", of("core"), { size: 2.5 }),
+    pts("Twelve Time Chambers · One on each corner", of("body"), { size: 4, color: HIS.blue }),
+    pts("chamber centres", of("core"), { size: 2.5, color: HIS.gold }),
   ];
 }
 const CUBE_SCALE = 0.151; // "Each cube is built at 0.151 scale" (lab/toolkit.js:62)
@@ -284,6 +310,22 @@ export const perWattText = (v: number[]) =>
   v.map((x) => (x >= 10 ? `≈${Number(x.toPrecision(1))}×` : `${Number(x.toPrecision(2))}×`)).join(" / ");
 
 const metres = (label: string, range: [number, number]) => ({ label, unit: "m", range });
+
+// Colours sampled from his GIFs (the same hexes as his toolkit's B, G and outline, toolkit.js:260-272).
+const HIS = {
+  blue: "#79c8fb", // emitters, chamber spheres
+  gold: "#ffd18c", // wave fronts, focus ring, chamber cores
+  rim: "#77a2c7", // the dish rim
+  path: "#5a83a8", // emitter-to-focus paths
+  frame: "#5b7894", // cube frame, outlines
+  layer: "#88b5d8", // crystal sites already placed
+  newest: "#79e0c6", // the layer just added
+  grid: "#426f91", // grid lines inside a layer
+  outline: "#55748f", // crystal sphere outline
+  mint: "#99edc8", // the focus / central clock marker
+  violet: "#c5a5f5", // the crystal circle of eight-temporal-lasers.gif
+  aim: "#536580", // aiming lines
+};
 
 // ---- plots --------------------------------------------------------------------------------------
 
@@ -305,7 +347,8 @@ const mantleMaps: PlotDef[] = MANTLE_CASES.map(({ key, design, name }) => ({
   title: `Wrap the crystal in a Temporal Mantle: ${name}`,
   topics: ["mantle-and-store"],
   source: { file: "lab/stasis-wave.js", lines: [202, 275] },
-  calls: `createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve({...crystalA, design: "${design}"}).energy([24+h/√2, h/√2, v]) / solve(crystalA).energy(core);  .core / solve(crystalA).core`,
+  calls: `createStasisWave(fieldLab, emittedPulse, temporalCrystal).solve({...crystalA, design: "${design}"}).energy([24+h/√2, h/√2, v]) / solve(crystalA).energy(core);  .core / solve(crystalA).core, on a (28·detail + 1)² grid`,
+  params: [RESOLUTION],
   formulas: ["code-energy-density"],
   heavy: true,
   axes: {
@@ -317,13 +360,13 @@ const mantleMaps: PlotDef[] = MANTLE_CASES.map(({ key, design, name }) => ({
       ? " This case is not a preset of his: the Mantle cubes of designed-structures.js are each moved 0.375 m straight out from the core here (positions only) and handed to his solver; his own script for it is not in the repo. It reproduces the GIF's ×0.42."
       : ""
   }`,
-  series: (get) => {
+  series: (get, p) => {
     const run = mantleRun(get, design);
     const a = mantleRun(get, "none");
     const coreA: number = memo(get, "g3-core-energy-A", () => a.energy(CORE));
     const top: number = mantleRun(get, "shell").core / a.core;
-    const n = 29;
-    const map = memo(get, `g3-map-${design}`, () =>
+    const n = detailed(p, 29);
+    const map = memoLast(get, `g3-map-${design}`, String(n), () =>
       grid([-20, 20], [-20, 20], n, n, (h, v) => {
         const e = run.energy(slicePoint(h, v));
         return e == null ? null : e / coreA;
@@ -380,13 +423,13 @@ export const defs: PlotDef[] = [
       const far = Math.max(...em.map((p) => dist(p, dish.focus)));
       const ns = dish.at(dish.focus).earliest * 1e9;
       return [
-        pts(`${em.length} emitter centers`, em, { size: 5 }),
+        pts(`${em.length} emitter centers`, em, { size: 5, color: HIS.blue }),
         pts(
           `focus · ${far.toFixed(1)} m from each to the focus · equal path lengths · ${ns.toFixed(1)} ns travel time`,
           [dish.focus],
-          { size: 7 },
+          { size: 7, color: HIS.gold },
         ),
-        path("rim", circle(dish.focus, far, 1, 2)),
+        path("rim", circle(dish.focus, far, 1, 2, 361), { color: HIS.rim }),
       ];
     },
   },
@@ -420,11 +463,16 @@ export const defs: PlotDef[] = [
         path(
           `equal ${far.toFixed(1)} m wave paths`,
           em.flatMap((p) => [p, F]),
+          { color: HIS.path },
         ),
-        pts(`all ${em.length} emitters fire together`, em, { size: 4 }),
-        pts(`wave fronts · ${(now * 1e9).toFixed(0)} ns since launch`, fronts, { size: 5, sym: "psi" }),
-        pts("focus", [F], { size: 7 }),
-        path("rim", circle(F, far, 1, 2)),
+        pts(`all ${em.length} emitters fire together`, em, { size: 4, color: HIS.blue }),
+        pts(`wave fronts · ${(now * 1e9).toFixed(0)} ns since launch`, fronts, {
+          size: 5,
+          sym: "psi",
+          color: HIS.gold,
+        }),
+        pts("focus", [F], { size: 7, color: HIS.gold }),
+        path("rim", circle(F, far, 1, 2, 361), { color: HIS.rim }),
       ];
     },
   },
@@ -434,15 +482,16 @@ export const defs: PlotDef[] = [
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [52, 92] },
     calls:
-      'emittedPulse.model({geometry: "dish", timing: "focus", frequency: 50e6, coupling: "linear"}, fieldLab.C).at([x, y, 0]).sample(t, true), colour range 0 to .compareScale',
+      'emittedPulse.model({geometry: "dish", timing: "focus", frequency: 50e6, coupling: "linear"}, fieldLab.C).at([x, y, 0]).sample(t, true), coloured as √min(1, sample / .compareScale) (his viewer, lab/viewer.js:1227), on a (108·detail + 1) × (102·detail + 1) grid',
+    params: [RESOLUTION],
     animate: true,
     axes: { x: metres("x (beam axis)", [-36, 72]), y: metres("y", [-51, 51]) },
-    note: "Slice through the dish centre. Brightness is his pulse envelope on one fixed scale, 0 to his compareScale (the envelope at the focus at mid-pulse); values above it are shown at the top of the scale. Emitters are folded into the slice at their distance from the axis. The clock steps through the GIF's 50 frames, 4 to 430 ns.",
-    series: (get, _p, t) => {
+    note: "Slice through the dish centre. Brightness is his pulse envelope on his own fixed scale: his viewer colours n = min(1, envelope / compareScale) by √n (lab/viewer.js:1227-1228), so values above compareScale sit at the top. Emitters are folded into the slice at their distance from the axis. The clock runs through the GIF's 4 to 430 ns continuously.",
+    series: (get, p, t) => {
       const dish = dishModel(get);
-      const nx = 73;
-      const ny = 69;
-      const at = memo(get, "g3-beam-grid", () => {
+      const nx = detailed(p, BEAM_NX);
+      const ny = detailed(p, BEAM_NY);
+      const at = memoLast(get, "g3-beam-grid", `${nx}x${ny}`, () => {
         const out: Any[] = [];
         for (let j = 0; j < ny; j++)
           for (let i = 0; i < nx; i++)
@@ -454,7 +503,7 @@ export const defs: PlotDef[] = [
       const v = new Float32Array(nx * ny);
       for (let i = 0; i < v.length; i++) {
         const a = at[i];
-        v[i] = a ? Math.min(a.sample(now, true), dish.compareScale) : Number.NaN;
+        v[i] = a ? Math.sqrt(Math.min(1, a.sample(now, true) / dish.compareScale)) : Number.NaN;
       }
       const folded = dish.emitters.flatMap((e: Any) => {
         const r = Math.hypot(e.p[1], e.p[2]);
@@ -473,18 +522,20 @@ export const defs: PlotDef[] = [
           x: [-36, 72],
           y: [-51, 51],
           v,
-          colormap: "inferno",
-          range: [0, dish.compareScale],
+          colormap: "cividis",
+          range: [0, 1],
         },
-        pts2("Dish", folded, { size: 3 }),
+        pts2("Dish", folded, { size: 3, color: "#79c8fb" }),
         {
           kind: "line",
           label: "beam axis",
+          color: "#7c9fb8",
           x: [-36, 72],
           y: [0, 0],
         },
         pts2(`Focus · ${dist(dish.emitters[0].p, dish.focus).toFixed(1)} m to the focus`, [dish.focus], {
           size: 6,
+          color: "#dceaf7",
         }),
       ];
     },
@@ -512,23 +563,41 @@ export const defs: PlotDef[] = [
         });
         const layer = (s: number[]) => Math.round((s[0] ?? 0) / A_SPACING);
         const ids = [...new Set(sites.map(layer))].sort((a, b) => a - b);
-        return { sites, layer, ids };
+        // the GIF's thin lines: his neighbouring sites (one spacing apart) within a layer
+        const edges: number[][][] = [];
+        for (let i = 0; i < sites.length; i++)
+          for (let j = i + 1; j < sites.length; j++)
+            if (
+              layer(sites[i]!) === layer(sites[j]!) &&
+              Math.abs(dist(sites[i], sites[j]) - A_SPACING) < 1e-6
+            )
+              edges.push([sites[i]!, sites[j]!]);
+        const byLast = new Map<number, number[][]>();
+        const lines = (upTo: number) => {
+          if (!byLast.has(upTo)) byLast.set(upTo, wire(edges.filter(([a]) => layer(a!) <= upTo)));
+          return byLast.get(upTo)!;
+        };
+        return { sites, layer, ids, lines };
       });
       const K = built.ids.length;
       const shownLayers = Math.max(1, Math.min(K, Math.ceil((loop(t, 9) / 0.75) * K)));
       const last = built.ids[shownLayers - 1] ?? 0;
       const shown = built.sites.filter((s) => built.layer(s) <= last);
+      const newest = built.sites.filter((s) => built.layer(s) === last);
       return [
         pts(
           `${shownLayers} of ${K} grid layers · ${A_SPACING} m site spacing · ${shown.length} of ${built.sites.length} sites shown`,
           shown,
-          { size: 4 },
+          { size: 4, color: HIS.layer },
         ),
-        path(`${A_RADIUS} m model radius`, [
-          ...circle([0, 0, 0], A_RADIUS, 0, 1),
-          ...circle([0, 0, 0], A_RADIUS, 0, 2),
-        ]),
-        pts("Hollow core: the center lattice site is empty", [[0, 0, 0]], { size: 6 }),
+        path(
+          `${A_RADIUS} m model radius`,
+          [...circle([0, 0, 0], A_RADIUS, 0, 1, 241), ...circle([0, 0, 0], A_RADIUS, 0, 2, 241)],
+          { color: HIS.outline },
+        ),
+        pts("Hollow core: the center lattice site is empty", [[0, 0, 0]], { size: 6, color: HIS.mint }),
+        path("grid lines inside each layer", built.lines(last), { color: HIS.grid }),
+        pts("the layer just added", newest, { size: 4.5, color: HIS.newest }),
       ];
     },
   },
@@ -566,14 +635,17 @@ export const defs: PlotDef[] = [
     topics: ["temporal-crystal"],
     source: { file: "lab/viewer.js", lines: [1268, 1277] },
     calls:
-      'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·50e6/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency: 50e6, …}).steadyWave).field([x, y, 0])',
+      'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·50e6/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency: 50e6, …}).steadyWave).field([x, y, 0]), on a (112·detail + 1) × (96·detail + 1) grid',
+    params: [RESOLUTION],
     animate: true,
     axes: { x: metres("x (beam axis)", [10, 38]), y: metres("y", [-12, 12]) },
-    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns, in the GIF's 32 steps per cycle.",
-    series: (get, _p, t) => {
-      const r = memo(get, "g3-one-beam", () => {
-        const run = oneBeam(get, F0);
-        const field = complexGrid([10, 38], [-12, 12], 57, 49, (x, y) => run.solution.field([x, y, 0]));
+    note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns, one cycle per 2.24 s as in the GIF (its 32 frames), run continuously.",
+    series: (get, p, t) => {
+      const run = memo(get, "g3-one-beam-run", () => oneBeam(get, F0));
+      const nx = detailed(p, CRYSTAL_NX);
+      const ny = detailed(p, CRYSTAL_NY);
+      const r = memoLast(get, "g3-one-beam", `${nx}x${ny}`, () => {
+        const field = complexGrid([10, 38], [-12, 12], nx, ny, (x, y) => run.solution.field([x, y, 0]));
         return {
           field,
           top: peak(field),
@@ -589,7 +661,7 @@ export const defs: PlotDef[] = [
           ny: r.field.ny,
           x: r.field.x,
           y: r.field.y,
-          v: atPhase(r.field, steppedPhase(t)),
+          v: atPhase(r.field, phaseAt(t, CRYSTAL_CYCLE_SECONDS)),
           colormap: "coolwarm",
           range: [-r.top, r.top],
         },
@@ -610,19 +682,28 @@ export const defs: PlotDef[] = [
     topics: ["temporal-crystal"],
     source: { file: "lab/viewer.js", lines: [1268, 1277] },
     calls:
-      "|temporalCrystal.solve(sites, 2πf/c, scatteringStrength, beam.steadyWave).field(core)|² / |beam.steadyWave(core)|², f = 49.00 … 51.00 MHz in 0.05 MHz steps",
+      "|temporalCrystal.solve(sites, 2πf/c, scatteringStrength, beam.steadyWave).field(core)|² / |beam.steadyWave(core)|², f = 49.00 … 51.00 MHz: the marker on the GIF's 0.05 MHz steps, the curve on 40·detail + 1 frequencies",
+    params: [RESOLUTION],
     animate: true,
     axes: {
       x: { label: "frequency", sym: "f", unit: "MHz", range: [49, 51] },
       y: { label: "core intensity (× bare beam)", sym: "psi", range: [0, 250] },
     },
     note: "41 exact solves of the one-beam crystal (spacing 3.16 m, 178 cubes), the same calls as crystalSolve in his viewer, at the GIF's 41 frequencies. The ratio of the two |ψ|² is the one viewer.js:1274-1276 forms inline; it is intensity, not the energy-based core gain of the eight-laser model. The marker steps through the same 41 points as the GIF.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const fs = Array.from({ length: 41 }, (_, i) => (4900 + 5 * i) / 100);
       const gains = memo(get, "g3-tune", () => fs.map((f) => coreGain(oneBeam(get, f * 1e6))));
+      const n = detailed(p, 41);
+      const curve =
+        n === 41
+          ? { x: fs, y: gains }
+          : memoLast(get, "g3-tune-curve", String(n), () => {
+              const x = lin(49, 51, n);
+              return { x, y: x.map((f) => coreGain(oneBeam(get, f * 1e6))) };
+            });
       const i = t <= 0 ? 0 : Math.floor(t / TUNE_STEP_SECONDS) % fs.length;
       return [
-        { kind: "line", sym: "psi", label: "core intensity vs bare beam", x: fs, y: gains },
+        { kind: "line", sym: "psi", label: "core intensity vs bare beam", x: curve.x, y: curve.y },
         {
           kind: "points",
           label: `${(fs[i] ?? 0).toFixed(2)} MHz · ${(gains[i] ?? 0).toFixed(1)}× bare beam at the core`,
@@ -647,13 +728,14 @@ export const defs: PlotDef[] = [
       const run = mantleRun(get, "none");
       const centres: Any[] = run.frames.map((f: Any) => f.toWorld([0, 0, 0]));
       return [
-        pts("the crystal (Crystal A sites)", run.sites, { size: 2.5 }),
-        pts(`${centres.length} aiming directions`, centres, { size: 7 }),
+        pts("the crystal (Crystal A sites)", run.sites, { size: 2.5, color: HIS.violet }),
+        pts(`${centres.length} aiming directions`, centres, { size: 7, color: HIS.blue }),
         path(
           "aiming lines",
           centres.flatMap((p) => [p, CORE]),
+          { color: HIS.aim },
         ),
-        pts("one focus inside the crystal", [CORE], { size: 5 }),
+        pts("one focus inside the crystal", [CORE], { size: 5, color: HIS.mint }),
       ];
     },
   },
@@ -662,16 +744,22 @@ export const defs: PlotDef[] = [
     title: "Make a mirror out of chambers: one chamber",
     topics: ["temporal-reflector"],
     source: { file: "lab/temporal-crystal.js", lines: [66, 122] },
-    calls: "temporalCrystal.solve([[0, 0, 0]], 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z])",
+    calls:
+      "temporalCrystal.solve([[0, 0, 0]], 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z]), on a (140·detail + 1) × (88·detail + 1) grid",
+    params: [RESOLUTION],
     animate: true,
     axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
     note: "The GIF's left panel, computed with his solver instead of drawn: one chamber in the plane wave of his one-reflector scene (toolkit.js:244), with that scene's default tuning, window, slice 1.5 m off the chamber and ±1.6 colour range.",
-    series: (get, _p, t) => {
-      const g = memo(get, "g3-one-chamber", () => {
+    series: (get, p, t) => {
+      const sol = memo(get, "g3-one-chamber-sol", () => {
         const { k, inc } = planeWave(get);
-        const sol = get<Any>("temporalCrystal").solve([[0, 0, 0]], k, SHEET_TUNING, inc);
-        return complexGrid(SHEET_X, SHEET_Z, 71, 45, (x, z) => sol.field([x, SHEET_D / 2, z]));
+        return get<Any>("temporalCrystal").solve([[0, 0, 0]], k, SHEET_TUNING, inc);
       });
+      const nx = detailed(p, SHEET_NX);
+      const ny = detailed(p, SHEET_NY);
+      const g = memoLast(get, "g3-one-chamber", `${nx}x${ny}`, () =>
+        complexGrid(SHEET_X, SHEET_Z, nx, ny, (x, z) => sol.field([x, SHEET_D / 2, z])),
+      );
       return [
         {
           kind: "heatmap",
@@ -681,11 +769,11 @@ export const defs: PlotDef[] = [
           ny: g.ny,
           x: g.x,
           y: g.y,
-          v: atPhase(g, (TAU * t) / PHASE_SECONDS),
+          v: atPhase(g, phaseAt(t, SHEET_CYCLE_SECONDS)),
           colormap: "coolwarm",
           range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
-        pts2("the chamber", [[0, 0]], { size: 6 }),
+        pts2("the chamber", [[0, 0]], { size: 6, color: CHAMBER_FRONT }),
       ];
     },
   },
@@ -695,36 +783,43 @@ export const defs: PlotDef[] = [
     topics: ["temporal-reflector"],
     source: { file: "lab/toolkit.js", lines: [232, 256] },
     calls:
-      "temporalCrystal.solve(13 × 13 chambers per layer at 3 m, three layers at x = 0, 3, 6 m, 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z])",
+      "temporalCrystal.solve(13 × 13 chambers per layer at 3 m, three layers at x = 0, 3, 6 m, 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z]), on a (140·detail + 1) × (88·detail + 1) grid",
+    params: [RESOLUTION],
     animate: true,
     axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
     note: "His toolkit's exact one-reflector solve (sites, wave number, default tuning, incident wave, slice, window and ±1.6 colour range as in toolkit.js:241-267), in place of the GIF's drawn pattern, with three of his layers as the GIF draws three columns. In front of the sheet the wave stands; behind it almost nothing passes.",
-    series: (get, _p, t) => {
-      const r = memo(get, "g3-sheet", () => {
-        const s = sheet(get, SHEET_LAYERS, SHEET_TUNING);
-        return {
-          // his draw (toolkit.js:271): every chamber inside the window, projected onto (x, z)
-          dots: s.sites
-            .filter((q) => q[1] === 0 && Math.abs(q[2] ?? 0) <= SHEET_Z[1])
-            .map((q) => [q[0], q[2]]),
-          field: complexGrid(SHEET_X, SHEET_Z, 71, 45, (x, z) => s.sol.field([x, SHEET_D / 2, z])),
-        };
-      });
+    series: (get, p, t) => {
+      const s = memo(get, "g3-sheet", () => sheet(get, SHEET_LAYERS, SHEET_TUNING));
+      const nx = detailed(p, SHEET_NX);
+      const ny = detailed(p, SHEET_NY);
+      const field = memoLast(get, "g3-sheet-grid", `${nx}x${ny}`, () =>
+        complexGrid(SHEET_X, SHEET_Z, nx, ny, (x, z) => s.sol.field([x, SHEET_D / 2, z])),
+      );
+      // his draw (toolkit.js:271): every chamber inside the window, projected onto (x, z)
+      const dots = s.sites.filter((q) => q[1] === 0 && Math.abs(q[2] ?? 0) <= SHEET_Z[1]);
       return [
         {
           kind: "heatmap",
           sym: "psi",
-          label:
-            "A sheet, half a wavelength apart: incoming + thrown back in front, weaker transmission behind",
-          nx: r.field.nx,
-          ny: r.field.ny,
-          x: r.field.x,
-          y: r.field.y,
-          v: atPhase(r.field, (TAU * t) / PHASE_SECONDS),
+          label: "incoming + thrown back in front · weaker transmission behind",
+          nx: field.nx,
+          ny: field.ny,
+          x: field.x,
+          y: field.y,
+          v: atPhase(field, phaseAt(t, SHEET_CYCLE_SECONDS)),
           colormap: "coolwarm",
           range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
-        pts2("chambers", r.dots, { size: 3.5 }),
+        pts2(
+          "front layer",
+          dots.filter((q) => q[0] === 0).map((q) => [q[0], q[2]]),
+          { size: 4, color: CHAMBER_FRONT },
+        ),
+        pts2(
+          "back layers catch what leaks through",
+          dots.filter((q) => q[0] !== 0).map((q) => [q[0], q[2]]),
+          { size: 3, color: CHAMBER_BACK },
+        ),
       ];
     },
   },
@@ -1045,12 +1140,12 @@ export const visuals: Visual[] = [
     title: "Fire a Temporal Beam",
     shows:
       'A 2D slice through the dish centre: brightness is the pulse envelope on a fixed scale; the emitters as blue dots ("Dish"), a thin axis line, the focus ring ("Focus"), a 10 m scale bar and a clock running 4 to 430 ns in 50 frames. Prints "50 MHz pulse", "48.1 m to the focus", "Four cycles per emitter". No controls.',
-    live: "The same slice (x −36 to 72 m, y −51 to 51 m) as a heatmap of his pulse envelope on the fixed range 0 to his compareScale, the folded emitters, the axis line and the focus, with the clock in the label running 4 to 430 ns. No controls.",
+    live: "The same slice (x −36 to 72 m, y −51 to 51 m) as a heatmap of his pulse envelope on his viewer's fixed scale (√ of envelope / compareScale, capped at 1), the folded emitters in the GIF's blue, the axis line and the focus, with the clock in the label running 4 to 430 ns. One control: Resolution.",
     differences: [
       { severity: "cosmetic", text: "Axes in metres replace the 10 m scale bar." },
       {
         severity: "cosmetic",
-        text: "The envelope is sampled on a 73 × 69 grid; the GIF's map is finer. Values above compareScale are drawn at the top of the scale.",
+        text: "The envelope is sampled every 1 m (109 × 103) at 1×, finer with Resolution. Colour is cividis (navy to yellow) on his viewer's √ scale; the GIF's navy-to-tan ramp is not one of the engine's colormaps.",
       },
       {
         severity: "cosmetic",
@@ -1071,9 +1166,12 @@ export const visuals: Visual[] = [
     title: "Build a Temporal Crystal out of Hyper Time Cubes",
     shows:
       'Crystal A built layer by layer inside a circle (its 11 m sphere), sites joined by thin grid lines; then the front layers fade and a green marker shows the empty centre site. Prints "N of 7 grid layers", "2.818 m site spacing", "11 m model radius", "N of 250 sites shown", "Hollow core: The center lattice site is empty". No axes, no controls.',
-    live: "His 250 sites added layer by layer (21, 58, 103, 147, 192, 229, 250) in a 3D box in metres, the 11 m sphere outline and the centre marker, with the same counts in the label. No controls.",
+    live: "His 250 sites added layer by layer (21, 58, 103, 147, 192, 229, 250) in a 3D box in metres, in the GIF's colours (placed layers blue, the layer just added mint), thin grid lines joining neighbouring sites of each layer, the 11 m sphere outline and the centre marker, with the same counts in the label. No controls.",
     differences: [
-      { severity: "missing-feature", text: "The thin grid lines joining the sites of a layer are missing." },
+      {
+        severity: "cosmetic",
+        text: "The grid lines join his sites that sit one spacing apart within a layer; no function of his returns them.",
+      },
       {
         severity: "missing-feature",
         text: "The front layers do not fade at the end, and the centre marker is shown from the start instead of appearing last.",
@@ -1135,7 +1233,10 @@ export const visuals: Visual[] = [
     live: "The same slice (x 10 to 38 m, y −12 to 12 m) as a heatmap of Re[ψ e^{iωt}] from his solver on one fixed range, the 36 scatterers, the 11 m outline and the hollow-core marker.",
     differences: [
       { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
-      { severity: "cosmetic", text: "The field is sampled on a 57 × 49 grid; the GIF's map is finer." },
+      {
+        severity: "cosmetic",
+        text: "The field is sampled every 0.25 m (113 × 97) at 1×, finer with Resolution; the Resolution control is added.",
+      },
       {
         severity: "cosmetic",
         text: "The colour range is fixed at ± the largest |ψ| in the slice; the GIF does not state its scale.",
@@ -1158,7 +1259,7 @@ export const visuals: Visual[] = [
     title: "Give the frequency dial a turn",
     shows:
       'A line chart: core intensity (0× to 250×, multiples of the bare beam) against frequency (49.0 to 51.0 MHz), 41 points, with a marker stepping along it and the readout "f MHz, N× bare beam at the core" (4.1× at 49.00, 25.2× at 49.55, 135.6× at 50.10, 15.4× at 50.65). No controls.',
-    live: "The same 41-point curve on the same axes and ranges, with the marker stepping through the 41 points and the same readout in its label. No controls.",
+    live: "The same 41-point curve on the same axes and ranges, with the marker stepping through the 41 points and the same readout in its label. One control: Resolution, which solves more frequencies between his 41 for the curve.",
     differences: [
       {
         severity: "cosmetic",
@@ -1210,7 +1311,7 @@ export const visuals: Visual[] = [
     title: "Make a mirror out of chambers",
     shows:
       'Two 2D wave panels, blue and amber for opposite phases, labelled an illustrative wave pattern. Left, "One chamber": a plane wave arrives from the left and one chamber throws a round ripple back. Right, "A sheet, half a wavelength apart": three columns of 7 chambers (the back two fainter), a standing pattern in front and darkness behind. No axes, numbers or controls.',
-    live: "Two heatmaps of Re[ψ e^{iωt}] from his solver, on his toolkit scene's window (x −21 to 21 m, z −13 to 13 m) and ±1.6 colour range: one chamber in his plane wave, and his three-layer sheet of 13 × 13 chambers 3 m apart, with the chambers as dots. No controls.",
+    live: "Two heatmaps of Re[ψ e^{iωt}] from his solver, on his toolkit scene's window (x −21 to 21 m, z −13 to 13 m) and ±1.6 colour range: one chamber in his plane wave, and his three-layer sheet of 13 × 13 chambers 3 m apart, with the front layer's chambers in his dot outline colour and the back two fainter. One control: Resolution.",
     differences: [
       {
         severity: "missing-feature",
@@ -1228,12 +1329,15 @@ export const visuals: Visual[] = [
         severity: "cosmetic",
         text: "The GIF's pattern is a drawing (it says so); the plots are his exact solve, so the patterns differ in detail.",
       },
-      { severity: "cosmetic", text: "The back layers are not drawn fainter." },
       { severity: "cosmetic", text: "The two panels are two separate plots." },
       { severity: "cosmetic", text: "Axes in metres are added; the GIF has none." },
       {
         severity: "cosmetic",
-        text: "The field is sampled on a 71 × 45 grid at nodes; his toolkit samples 168 × 104 cell centres.",
+        text: "The field is sampled on a 141 × 89 grid of nodes (0.3 m) at 1×, finer with Resolution; his toolkit samples 168 × 104 cell centres (0.25 m).",
+      },
+      {
+        severity: "missing-feature",
+        text: "His palette (dark navy at zero, light blue and gold for the two phases, toolkit.js:260) is not one of the engine's colormaps; coolwarm stands in.",
       },
     ],
     sources: [
@@ -1286,7 +1390,10 @@ export const visuals: Visual[] = [
         text: "His material: the GIF does not state what its maps plot or on what scale; the plots show his energy(p) over Crystal A's energy at the core, linear, 0 to the Mantle case's core value (18.3).",
       },
       { severity: "value", text: "His material: the GIF does not state its slice window; ±20 m is used." },
-      { severity: "cosmetic", text: "The maps are sampled on a 29 × 29 grid; the GIF's are finer." },
+      {
+        severity: "cosmetic",
+        text: "The maps are sampled on a 29 × 29 grid at 1× (each point is one of his energy() calls), finer with Resolution.",
+      },
       { severity: "cosmetic", text: "The three panels are three separate plots." },
       {
         severity: "cosmetic",
