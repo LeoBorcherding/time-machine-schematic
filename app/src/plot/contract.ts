@@ -109,10 +109,7 @@ export interface Param {
   max: number;
   step?: number;
   value: number;
-  /**
-   * A choice, not a quantity: each value with its label (his own option labels). Renderers show a
-   * dropdown or segmented control instead of a slider. Additive, optional.
-   */
+  /** A choice, not a quantity: the value is one of these, shown by label (never as a slider). */
   options?: { value: number; label: string }[];
 }
 
@@ -125,12 +122,15 @@ export interface PlotSpec {
   /** Sliders. When present, `build(params)` regenerates series live. */
   params?: Param[];
   build?: (p: Record<string, number>, t: number) => Series[];
-  /** Axis ranges that follow params or time (his scrolling time windows); wins over `axes.*.range`. */
+  animate?: boolean;
+  /**
+   * Axis ranges that follow the sliders or the clock (his scrolling windows). Wins over
+   * `axes.*.range` where it returns a value. Additive, optional.
+   */
   axisRange?: (
     p: Record<string, number>,
     t: number,
   ) => { x?: [number, number]; y?: [number, number]; z?: [number, number] };
-  animate?: boolean;
   symbols?: SymbolDef[];
   formulas?: Formula[];
   source?: SourceRef;
@@ -144,7 +144,7 @@ export interface PlotSpec {
 }
 
 /** JSON-safe form for the agent and saved plots (typed arrays become number[]; no `build`). */
-export type PlotJSON = Omit<PlotSpec, "build" | "axisRange">;
+export type PlotJSON = Omit<PlotSpec, "build">;
 
 /**
  * How 3D plots are lit and what their surfaces are made of. View state, not data: it never
