@@ -284,13 +284,14 @@ impl Gpu {
         id: bool,
         depth_write: bool,
     ) -> wgpu::RenderPipeline {
-        const LINE: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32];
+        const LINE: [wgpu::VertexAttribute; 4] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32, 3 => Float32x2];
         const POINT: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32];
         const MESH: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match p {
             Pipe::Surface | Pipe::Heatmap => vec![],
             Pipe::Line => vec![Some(wgpu::VertexBufferLayout {
-                array_stride: 36,
+                array_stride: 44,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &LINE,
             })],

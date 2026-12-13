@@ -365,6 +365,8 @@ pub struct LineInst {
     pub p1: [f32; 3],
     pub d1: f32,
     pub idx: u32,
+    /// Where each end sits along its unbroken run, 0..1 by point count (drives `fade`).
+    pub run: [f32; 2],
 }
 
 #[repr(C)]
@@ -464,12 +466,23 @@ fn seg_len(a: &[f64; 3], b: &[f64; 3], px: Option<PxScale>) -> f64 {
 /// (world units in 3D, pixels in 2D) and drives the dash pattern.
 pub fn pack_line(sp: &Space, x: &[f64], y: &[f64], z: &[f64], px: Option<PxScale>) -> Vec<LineInst> {
     let n = x.len().min(y.len());
-    let mut out = Vec::with_capacity(n.saturating_sub(1));
+    let mut out: Vec<LineInst> = Vec::with_capacity(n.saturating_sub(1));
     let mut prev: Option<([f64; 3], f64)> = None;
+    let mut start = 0;
+    // A trail fades from its own first point to its own last: number each run's segments.
+    let close = |out: &mut Vec<LineInst>, start: usize| {
+        let m = (out.len() - start) as f32;
+        for (j, l) in out[start..].iter_mut().enumerate() {
+            l.run = [j as f32 / m, (j + 1) as f32 / m];
+        }
+    };
     for k in 0..n {
         let p = sp.pt(x[k], y[k], z.get(k).copied().unwrap_or(f64::NAN));
         if !finite3(&p) {
-            prev = None;
+            if prev.take().is_some() {
+                close(&mut out, start);
+            }
+            start = out.len();
             continue;
         }
         let d = match prev {
@@ -481,6 +494,7 @@ pub fn pack_line(sp: &Space, x: &[f64], y: &[f64], z: &[f64], px: Option<PxScale
                     p1: f3(p),
                     d1: d as f32,
                     idx: (k - 1) as u32,
+                    run: [0.0, 1.0],
                 });
                 d
             }
@@ -488,6 +502,7 @@ pub fn pack_line(sp: &Space, x: &[f64], y: &[f64], z: &[f64], px: Option<PxScale
         };
         prev = Some((p, d));
     }
+    close(&mut out, start);
     out
 }
 
@@ -498,6 +513,7 @@ fn seg(a: [f64; 3], b: [f64; 3], idx: u32, px: Option<PxScale>) -> LineInst {
         p1: f3(b),
         d1: seg_len(&a, &b, px) as f32,
         idx,
+        run: [0.0, 1.0],
     }
 }
 
@@ -1042,6 +1058,9 @@ mod tests {
         assert_eq!(l[1].d0, 0.0);
         assert_eq!(l[2].d0, l[1].d1);
         assert_eq!(l[2].d1, 2.0);
+        // Each run fades on its own: the lone segment spans 0..1, the pair splits it.
+        assert_eq!(l[0].run, [0.0, 1.0]);
+        assert_eq!((l[1].run, l[2].run), ([0.0, 0.5], [0.5, 1.0]));
     }
 
     #[test]
@@ -1066,7 +1085,7 @@ mod tests {
 
     #[test]
     fn buffers_have_the_layout_the_shaders_read() {
-        assert_eq!(std::mem::size_of::<LineInst>(), 36);
+        assert_eq!(std::mem::size_of::<LineInst>(), 44);
         assert_eq!(std::mem::size_of::<PointInst>(), 16);
         assert_eq!(std::mem::size_of::<MeshVert>(), 24);
         let g = Geo::Points(vec![PointInst {

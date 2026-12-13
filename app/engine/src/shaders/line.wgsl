@@ -2,7 +2,7 @@
 // in the fragment stage, with dashes measured along the line.
 //
 // p0 = width (px), dash on, dash off (0 = solid; same units as the instance distances), depth bias
-// p1 = glow (0..1), fade start, fade end (alpha), 1 / segment count (0 = no fade)
+// p1 = glow (0..1), fade start, fade end (alpha), 1 = fade along each run (0 = no fade)
 // p5.y = 1: one tint per segment (arrows), not blended toward the next point
 
 struct V {
@@ -14,12 +14,16 @@ struct V {
   // sRGB; the series color, or the per-point colormap blended along the segment.
   @location(3) tint: vec3<f32>,
   @location(4) fade: f32,
+  // depth change along the segment, so caps can sit just behind the neighbouring segment
+  @location(5) @interpolate(flat) dz: f32,
 };
 
 struct Inst {
   @location(0) p0: vec4<f32>,
   @location(1) p1: vec4<f32>,
   @location(2) element: u32,
+  // position of each end along its unbroken run, 0..1
+  @location(3) run: vec2<f32>,
 };
 
 @vertex
@@ -68,6 +72,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   o.local = vec4<f32>(along, side * ext, len, hw);
   o.dist = mix(da, db, along / max(len, 1.0e-5));
   o.element = s.element;
+  o.dz = abs(b.z / b.w - a.z / a.w);
   if (D.p5.y > 0.5) {
     o.tint = point_tint(s.element, D.color.rgb);
   } else {
@@ -75,7 +80,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   }
   o.fade = 1.0;
   if (D.p1.w > 0.0) {
-    o.fade = mix(D.p1.y, D.p1.z, clamp((f32(s.element) + t) * D.p1.w, 0.0, 1.0));
+    o.fade = mix(D.p1.y, D.p1.z, clamp(mix(s.run.x, s.run.y, t), 0.0, 1.0));
   }
   return o;
 }
@@ -123,14 +128,25 @@ fn coverage_glow(v: V, see_through: bool) -> f32 {
   return a * dash(v);
 }
 
+struct Out {
+  @location(0) color: vec4<f32>,
+  @builtin(frag_depth) depth: f32,
+};
+
 @fragment
-fn fs(v: V) -> @location(0) vec4<f32> {
+fn fs(v: V) -> Out {
   let alpha = D.color.a * v.fade;
   let a = coverage_glow(v, alpha < 0.999) * alpha;
   if (a < 0.004) {
     discard;
   }
-  return vec4<f32>(v.tint, a);
+  var o: Out;
+  o.color = vec4<f32>(v.tint, a);
+  // A cap's soft edge would win the depth test over the next segment's body and leave a notch
+  // at every joint; pushed back, the body draws over it.
+  let cap = v.local.x < 0.0 || v.local.x > v.local.z;
+  o.depth = min(v.clip.z + select(0.0, 2.0 * v.dz + 1.0e-6, cap), 1.0);
+  return o;
 }
 
 @fragment

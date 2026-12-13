@@ -896,7 +896,7 @@ impl Core {
                     if let (Some([f0, f1]), Role::Line { .. }) = (s.fade, role) {
                         u.p[1][1] = f0.clamp(0.0, 1.0) as f32;
                         u.p[1][2] = f1.clamp(0.0, 1.0) as f32;
-                        u.p[1][3] = 1.0 / b.count.max(1) as f32;
+                        u.p[1][3] = 1.0;
                     }
                 }
                 if let Some(o) = s.opacity.filter(|o| o.is_finite()) {
