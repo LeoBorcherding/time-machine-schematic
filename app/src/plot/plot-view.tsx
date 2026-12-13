@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Download, Gauge, PanelLeft, PanelRight, Star } from "@/components/icons";
+import { Download, Gauge, PanelLeft, PanelRight, Play, Square, Star } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -359,6 +359,30 @@ export function PlotView({
             )}
           </>
         )}
+        {spec.animate && (
+          <HeaderButton
+            active={playing}
+            title={playing ? "Pause (space)" : "Play (space)"}
+            onClick={() => setPlaying((v) => !v)}
+          >
+            {playing ? <Square /> : <Play />}
+          </HeaderButton>
+        )}
+        {spec.animate && !showProps && (
+          <select
+            value={speed}
+            aria-label="Speed"
+            title="Speed"
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            className="h-6 shrink-0 rounded bg-surface-sunken px-1 text-[11px] text-ink"
+          >
+            {[0.25, 0.5, 1, 2, 4].map((v) => (
+              <option key={v} value={v}>
+                {v}×
+              </option>
+            ))}
+          </select>
+        )}
         <HeaderButton title="Frame all (. or Home)" onClick={() => api.current?.frameAll()}>
           <FrameIcon />
         </HeaderButton>
@@ -472,7 +496,7 @@ export function PlotView({
             params={params}
             onParam={(id, v) => setParams({ ...params, [id]: v })}
             onResetParams={() => setParams(defaultParams(spec.params))}
-            t={t}
+            clock={<span className="font-mono text-[11px] text-ink tabular-nums">t = {t.toFixed(2)} s</span>}
             playing={playing}
             onPlay={() => setPlaying((v) => !v)}
             onResetTime={() => setT(0)}

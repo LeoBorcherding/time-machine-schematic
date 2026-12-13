@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import type { PlotRecord } from "@/agent/api";
 import { Copy, Download, FileCode, ImageIcon, RotateCcw, Star } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { InspectorSection } from "@/components/ui/inspector";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -24,12 +23,13 @@ import { COLORMAPS, cssColor, sampleColormap } from "../colormap";
 import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
-import { LookPanel } from "../look-panel";
+import { LookSections } from "../look-panel";
 import { OptionPicker } from "../option-picker";
 import { isLayerParam, paramLabel, paramOptions } from "../options";
 import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
+import { Section } from "../section";
 import { isGrid } from "../style";
 import { type LibraryEntry, parseKey } from "./library";
 
@@ -101,7 +101,7 @@ function ParamRow({
         {sym ? <Tex tex={`\\sym{${sym.id}}{${sym.tex}}`} colors={colors} /> : null}
         <label
           htmlFor={`param-${p.id}`}
-          className={cn("min-w-0 flex-1 truncate", sym ? "text-ink-muted" : "text-ink")}
+          className={cn("min-w-0 flex-1 break-words", sym ? "text-ink-muted" : "text-ink")}
         >
           {p.label}
         </label>
@@ -211,28 +211,13 @@ export function InspectorPane({
   };
 
   return (
-    <>
+    <div className="flex flex-col gap-1" data-inspector-sections>
       {paramDefs.filter(isLayerParam).map((p) => (
-        <InspectorSection key={`layers-${p.id}`} title="Layers">
+        <Section key={`layers-${p.id}`} id="layers" title="Layers">
           <OptionPicker p={p} value={params[p.id] ?? p.value} onChange={(v) => onParam(p.id, v)} vertical />
-        </InspectorSection>
+        </Section>
       ))}
-      <InspectorSection
-        title={
-          <span className="flex items-center">
-            Parameters
-            {anyChanged && (
-              <button
-                type="button"
-                onClick={onResetParams}
-                className="ml-auto text-[11px] text-accent hover:underline"
-              >
-                Reset all
-              </button>
-            )}
-          </span>
-        }
-      >
+      <Section id="parameters" title="Parameters" always onReset={anyChanged ? onResetParams : undefined}>
         {paramDefs.length === 0 ? (
           <p className="text-xs text-ink-muted">
             {entry.kind === "saved"
@@ -274,9 +259,9 @@ export function InspectorPane({
             {heavy.computed ? "Recompute" : "Compute"}
           </Button>
         )}
-      </InspectorSection>
+      </Section>
 
-      <InspectorSection title="View">
+      <Section id="view" title="View">
         {!spec ? (
           <p className="text-xs text-ink-muted">Nothing drawn yet.</p>
         ) : (
@@ -400,17 +385,11 @@ export function InspectorPane({
             )}
           </div>
         )}
-      </InspectorSection>
+      </Section>
 
-      {spec && (
-        <InspectorSection title={spec.dims === 3 ? "Scene, lighting and material" : "Scene"}>
-          <div className="-mx-2.5">
-            <LookPanel spec={spec} />
-          </div>
-        </InspectorSection>
-      )}
+      {spec && <LookSections spec={spec} />}
 
-      <InspectorSection title="Formula">
+      <Section id="formula" title="Formula">
         {math.formulas.length === 0 && math.symbols.length === 0 ? (
           <p className="text-xs text-ink-muted">No formula is attached to this plot.</p>
         ) : (
@@ -443,9 +422,9 @@ export function InspectorPane({
             </p>
           </div>
         )}
-      </InspectorSection>
+      </Section>
 
-      <InspectorSection title="Source">
+      <Section id="source" title="Source">
         <div className="flex flex-col gap-1.5 text-xs">
           {(spec?.provenance ?? entry.provenance) && (
             <ProvenanceBadge p={(spec?.provenance ?? entry.provenance)!} />
@@ -502,9 +481,9 @@ export function InspectorPane({
             </Link>
           )}
         </div>
-      </InspectorSection>
+      </Section>
 
-      <InspectorSection title="Export and save">
+      <Section id="export" title="Export and save">
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-3 gap-1">
             {(["png", "svg", "pdf"] as const).map((f) => (
@@ -564,7 +543,7 @@ export function InspectorPane({
             </Link>
           </div>
         </div>
-      </InspectorSection>
-    </>
+      </Section>
+    </div>
   );
 }

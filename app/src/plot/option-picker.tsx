@@ -1,4 +1,4 @@
-// A param that is a choice: a segmented control for up to 4 options, a dropdown for more.
+// A param that is a choice: a segmented control for up to 4 short options, a dropdown otherwise.
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { Param } from "./contract";
@@ -21,7 +21,9 @@ export function OptionPicker({
   const options = paramOptions(p) ?? [];
   const group = useRef<HTMLDivElement>(null);
   const label = paramLabel(p);
-  if (options.length > 4 && !vertical)
+  // Long names don't fit side by side ("Heavy sp…"), so they get a dropdown too; shorter ones wrap.
+  const long = options.reduce((n, o) => n + o.label.length, 0) > 40;
+  if ((options.length > 4 || long) && !vertical)
     return (
       <select
         aria-label={label}
@@ -87,7 +89,7 @@ export function OptionPicker({
             title={o.label}
             onClick={() => onChange(o.value)}
             className={cn(
-              "truncate rounded-[5px] px-1.5 py-0.5 text-[11px]",
+              "rounded-[5px] px-1.5 py-0.5 text-[11px] leading-tight break-words",
               vertical && "py-1 text-left text-xs",
               on ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-ink/6 hover:text-ink",
             )}

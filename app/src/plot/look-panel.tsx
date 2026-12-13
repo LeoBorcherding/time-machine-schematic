@@ -1,28 +1,9 @@
-// "Lighting" and "Material" sections for a 3D plot's side panel (PlotView's and the workspace's).
-import { RotateCcw } from "@/components/icons";
+// Display, Lighting and Material sections for a plot's side panel (PlotView's and the workspace's).
 import { cn } from "@/lib/utils";
 import { type Look, MATERIAL_PRESETS, type PlotSpec } from "./contract";
 import { usePlotLook } from "./look";
+import { Section } from "./section";
 import { type Background, useStage } from "./stage";
-
-function Title({ children, onReset }: { children: React.ReactNode; onReset: () => void }) {
-  return (
-    <div className="flex items-center pr-1.5">
-      <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-ink-muted uppercase">
-        {children}
-      </div>
-      <button
-        type="button"
-        title={`Reset ${String(children).toLowerCase()}`}
-        aria-label={`Reset ${String(children).toLowerCase()}`}
-        onClick={onReset}
-        className="ml-auto grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3.5"
-      >
-        <RotateCcw />
-      </button>
-    </div>
-  );
-}
 
 function Row({
   label,
@@ -49,7 +30,7 @@ function Row({
   return (
     <label className="flex flex-col gap-1 px-2.5 py-1">
       <span className="flex items-baseline gap-1.5 text-xs">
-        <span className="min-w-0 flex-1 truncate text-ink">{label}</span>
+        <span className="min-w-0 flex-1 text-ink">{label}</span>
         <span className="font-mono text-[11px] text-ink tabular-nums">
           {step >= 1 ? Math.round(value) : value.toFixed(2)}
           {unit}
@@ -155,18 +136,15 @@ function Switch({
   );
 }
 
-/** Background, box and surface grid: one setting for every plot. */
-function ScenePanel({ dims }: { dims: number }) {
+/** Background, shape only and surface grid: one setting for every plot. */
+function DisplayRows({ dims }: { dims: number }) {
   const { background, box, surfaceGrid, set } = useStage();
   const opts: [Background, string][] = [
     ["dark", "Black"],
     ["light", "White"],
   ];
   return (
-    <div data-scene-panel>
-      <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-ink-muted uppercase">
-        Scene
-      </div>
+    <>
       <div className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
         <span className="min-w-0 flex-1 text-ink">Background</span>
         <div className="flex gap-1">
@@ -199,97 +177,123 @@ function ScenePanel({ dims }: { dims: number }) {
           <Switch label="Grid lines on surfaces" on={surfaceGrid} onChange={(v) => set({ surfaceGrid: v })} />
         </>
       )}
-    </div>
+    </>
   );
 }
 
-/** Scene, Lighting and Material. Shared by every panel showing the same plot. */
-export function LookPanel({ spec }: { spec: Pick<PlotSpec, "id" | "look" | "dims"> }) {
+/**
+ * Display, Lighting and Material, each its own collapsible section. Shared by every panel showing
+ * the same plot. `panel` is PlotView's own side panel; without it the rows bleed into the
+ * inspector's padding.
+ */
+export function LookSections({
+  spec,
+  panel,
+}: {
+  spec: Pick<PlotSpec, "id" | "look" | "dims">;
+  panel?: boolean;
+}) {
   const { look, set, reset, saved, useForPlot, forgetForPlot } = usePlotLook(spec);
-  if (spec.dims !== 3) return <ScenePanel dims={spec.dims} />;
+  const resetDisplay = () => useStage.getState().set({ background: "dark", box: true, surfaceGrid: false });
+  const body = (c: React.ReactNode) => (panel ? c : <div className="-mx-2.5">{c}</div>);
+  const display = (
+    <Section id="display" title="Display" panel={panel} onReset={resetDisplay}>
+      {body(<DisplayRows dims={spec.dims} />)}
+    </Section>
+  );
+  if (spec.dims !== 3) return display;
   const light = (k: keyof Look["light"]) => (v: number) => set({ ...look, light: { ...look.light, [k]: v } });
   const mat = (k: keyof Look["material"]) => (v: number) =>
     set({ ...look, material: { ...look.material, [k]: v } });
   return (
-    <div data-look-panel>
-      <ScenePanel dims={3} />
-      <Title onReset={() => reset("light")}>Lighting</Title>
-      <div className="flex items-center gap-2 pr-2.5">
-        <div className="min-w-0 flex-1">
-          <Row label="Brightness" value={look.light.intensity} max={2} onChange={light("intensity")} />
-        </div>
-        <LightDial
-          azimuth={look.light.azimuth}
-          elevation={look.light.elevation}
-          onAzimuth={light("azimuth")}
-        />
-      </div>
-      <Row label="Softness" value={look.light.softness} onChange={light("softness")} />
-      <Row label="Ambient fill" value={look.light.ambient} onChange={light("ambient")} />
-      <Row
-        label="Direction"
-        value={look.light.azimuth}
-        max={360}
-        step={1}
-        unit="°"
-        onChange={light("azimuth")}
-      />
-      <Row
-        label="Height"
-        value={look.light.elevation}
-        min={0}
-        max={90}
-        step={1}
-        unit="°"
-        onChange={light("elevation")}
-      />
-
-      <Title onReset={() => reset("material")}>Material</Title>
-      <div className="flex flex-wrap gap-1 px-2.5 pb-1">
-        {Object.entries(MATERIAL_PRESETS).map(([name, m]) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={near(look.material, m)}
-            onClick={() => set({ ...look, material: { ...m } })}
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[11px]",
-              near(look.material, m)
-                ? "border-accent bg-accent text-accent-ink"
-                : "border-line bg-surface text-ink-muted hover:text-ink",
-            )}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      <Row
-        label="Grit ↔ Shine"
-        value={look.material.shine}
-        track={GRIT_TO_SHINE}
-        ends={["grit", "shine"]}
-        onChange={mat("shine")}
-      />
-      <Row label="Metal" value={look.material.metal} onChange={mat("metal")} />
-      <Row label="Glow" value={look.material.glow} onChange={mat("glow")} />
-      <Row label="Glass" value={look.material.glass} onChange={mat("glass")} />
-      <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5 text-[11px]">
-        {saved ? (
+    <>
+      {display}
+      <Section id="lighting" title="Lighting" panel={panel} onReset={() => reset("light")}>
+        {body(
           <>
-            <span className="text-ink-muted">Saved for this plot.</span>
-            <button type="button" className="text-accent hover:underline" onClick={forgetForPlot}>
-              Use my default
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="text-ink-muted">Your default for all 3D plots.</span>
-            <button type="button" className="text-accent hover:underline" onClick={useForPlot}>
-              Use for this plot
-            </button>
-          </>
+            <div className="flex items-center gap-2 pr-2.5">
+              <div className="min-w-0 flex-1">
+                <Row label="Brightness" value={look.light.intensity} max={2} onChange={light("intensity")} />
+              </div>
+              <LightDial
+                azimuth={look.light.azimuth}
+                elevation={look.light.elevation}
+                onAzimuth={light("azimuth")}
+              />
+            </div>
+            <Row label="Softness" value={look.light.softness} onChange={light("softness")} />
+            <Row label="Ambient fill" value={look.light.ambient} onChange={light("ambient")} />
+            <Row
+              label="Direction"
+              value={look.light.azimuth}
+              max={360}
+              step={1}
+              unit="°"
+              onChange={light("azimuth")}
+            />
+            <Row
+              label="Height"
+              value={look.light.elevation}
+              min={0}
+              max={90}
+              step={1}
+              unit="°"
+              onChange={light("elevation")}
+            />
+          </>,
         )}
-      </div>
-    </div>
+      </Section>
+      <Section id="material" title="Material" panel={panel} onReset={() => reset("material")}>
+        {body(
+          <>
+            <div className="flex flex-wrap gap-1 px-2.5 pb-1">
+              {Object.entries(MATERIAL_PRESETS).map(([name, m]) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={near(look.material, m)}
+                  onClick={() => set({ ...look, material: { ...m } })}
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[11px]",
+                    near(look.material, m)
+                      ? "border-accent bg-accent text-accent-ink"
+                      : "border-line bg-surface text-ink-muted hover:text-ink",
+                  )}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <Row
+              label="Grit ↔ Shine"
+              value={look.material.shine}
+              track={GRIT_TO_SHINE}
+              ends={["grit", "shine"]}
+              onChange={mat("shine")}
+            />
+            <Row label="Metal" value={look.material.metal} onChange={mat("metal")} />
+            <Row label="Glow" value={look.material.glow} onChange={mat("glow")} />
+            <Row label="Glass" value={look.material.glass} onChange={mat("glass")} />
+            <div className="flex flex-wrap items-center gap-x-2 px-2.5 pt-1 text-[11px]">
+              {saved ? (
+                <>
+                  <span className="text-ink-muted">Lighting and material saved for this plot.</span>
+                  <button type="button" className="text-accent hover:underline" onClick={forgetForPlot}>
+                    Use my default
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-ink-muted">Your default for all 3D plots.</span>
+                  <button type="button" className="text-accent hover:underline" onClick={useForPlot}>
+                    Use for this plot
+                  </button>
+                </>
+              )}
+            </div>
+          </>,
+        )}
+      </Section>
+    </>
   );
 }

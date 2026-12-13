@@ -6,11 +6,12 @@ import { Tex } from "@/symbols/tex";
 import { cssColor, sampleColormap } from "./colormap";
 import type { Param, PlotSpec, Series } from "./contract";
 import type { AxisKey, Scales } from "./data";
-import { LookPanel } from "./look-panel";
+import { LookSections } from "./look-panel";
 import type { PlotModel } from "./model";
 import { OptionPicker } from "./option-picker";
 import { paramLabel, paramOptions } from "./options";
 import { formatNumber } from "./scale";
+import { Section } from "./section";
 import { isGrid } from "./style";
 
 const KIND: Record<Series["kind"], string> = {
@@ -151,7 +152,7 @@ function ParamRow({
   if (paramOptions(p))
     return (
       <div className="flex flex-col gap-1 px-2.5 py-1.5">
-        <span className="truncate text-xs text-ink-muted">{paramLabel(p)}</span>
+        <span className="text-xs break-words text-ink-muted">{paramLabel(p)}</span>
         <OptionPicker p={p} value={value} onChange={onChange} />
       </div>
     );
@@ -163,7 +164,9 @@ function ParamRow({
     >
       <span className="flex items-baseline gap-1.5 text-xs">
         {sym ? <Tex tex={`\\sym{${sym.id}}{${sym.tex}}`} colors={colors} /> : null}
-        <span className={cn("min-w-0 flex-1 truncate", sym ? "text-ink-muted" : "text-ink")}>{p.label}</span>
+        <span className={cn("min-w-0 flex-1 break-words", sym ? "text-ink-muted" : "text-ink")}>
+          {p.label}
+        </span>
         <span className="font-mono text-[11px] text-ink tabular-nums">{formatNumber(value, step)}</span>
       </span>
       <input
@@ -187,7 +190,7 @@ export function Properties({
   params,
   onParam,
   onResetParams,
-  t,
+  clock,
   playing,
   onPlay,
   onResetTime,
@@ -201,7 +204,8 @@ export function Properties({
   params: Record<string, number>;
   onParam: (id: string, v: number) => void;
   onResetParams: () => void;
-  t: number;
+  /** The time readout; it ticks on its own so the panel doesn't re-render every frame. */
+  clock?: React.ReactNode;
   playing: boolean;
   onPlay: () => void;
   onResetTime: () => void;
@@ -215,18 +219,7 @@ export function Properties({
   return (
     <div className="flex h-full w-60 shrink-0 flex-col overflow-y-auto border-l border-line bg-surface/60">
       {spec.params?.length ? (
-        <>
-          <div className="flex items-center pr-1.5">
-            <PanelTitle>Parameters</PanelTitle>
-            <button
-              type="button"
-              title="Reset parameters"
-              onClick={onResetParams}
-              className="ml-auto grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3.5"
-            >
-              <RotateCcw />
-            </button>
-          </div>
+        <Section id="parameters" title="Parameters" always panel onReset={onResetParams}>
           {spec.params.map((p) => (
             <ParamRow
               key={p.id}
@@ -238,11 +231,10 @@ export function Properties({
               onChange={(v) => onParam(p.id, v)}
             />
           ))}
-        </>
+        </Section>
       ) : null}
       {spec.animate && (
-        <>
-          <PanelTitle>Animation</PanelTitle>
+        <Section id="animation" title="Animation" panel>
           <div className="flex items-center gap-1.5 px-2.5 pb-1.5">
             <button
               type="button"
@@ -260,9 +252,10 @@ export function Properties({
             >
               <RotateCcw />
             </button>
-            <span className="font-mono text-[11px] text-ink tabular-nums">t = {t.toFixed(2)} s</span>
+            {clock}
             <select
               value={speed}
+              aria-label="Speed"
               onChange={(e) => onSpeed(Number(e.target.value))}
               className="ml-auto rounded bg-surface-sunken px-1 py-0.5 text-[11px] text-ink"
             >
@@ -273,43 +266,48 @@ export function Properties({
               ))}
             </select>
           </div>
-        </>
+        </Section>
       )}
-      <PanelTitle>Axes</PanelTitle>
-      <div className="flex flex-col gap-1 px-2.5 pb-2">
-        {axes.map((k) => {
-          const a = spec.axes[k]!;
-          const sc = scales[k] ?? a.scale ?? "linear";
-          return (
-            <div key={k} className="flex items-center gap-2 text-xs">
-              <span className="w-3 font-mono text-ink-muted uppercase">{k}</span>
-              <span className="min-w-0 flex-1 truncate font-medium" style={{ color: model.axisColor[k] }}>
-                {a.label}
-              </span>
-              <div className="flex rounded-md bg-surface-sunken p-0.5 text-[10px]">
-                {(["linear", "log"] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => onScale(k, s)}
-                    className={cn(
-                      "rounded px-1.5 py-0.5",
-                      sc === s ? "bg-surface-raised text-ink shadow-sm" : "text-ink-muted hover:text-ink",
-                    )}
-                  >
-                    {s === "linear" ? "lin" : "log"}
-                  </button>
-                ))}
+      <Section id="view" title="View" panel>
+        <div className="flex flex-col gap-1 px-2.5">
+          {axes.map((k) => {
+            const a = spec.axes[k]!;
+            const sc = scales[k] ?? a.scale ?? "linear";
+            return (
+              <div key={k} className="flex items-center gap-2 text-xs">
+                <span className="w-3 font-mono text-ink-muted uppercase">{k}</span>
+                <span
+                  className="min-w-0 flex-1 break-words font-medium"
+                  style={{ color: model.axisColor[k] }}
+                >
+                  {a.label}
+                </span>
+                <div className="flex rounded-md bg-surface-sunken p-0.5 text-[10px]">
+                  {(["linear", "log"] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-label={`${k} axis ${s}`}
+                      aria-pressed={sc === s}
+                      onClick={() => onScale(k, s)}
+                      className={cn(
+                        "rounded px-1.5 py-0.5",
+                        sc === s ? "bg-surface-raised text-ink shadow-sm" : "text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      {s === "linear" ? "lin" : "log"}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-      <LookPanel spec={spec} />
+            );
+          })}
+        </div>
+      </Section>
+      <LookSections spec={spec} panel />
       {(spec.provenance || spec.byUser || spec.source || spec.note) && (
-        <>
-          <PanelTitle>Source</PanelTitle>
-          <div className="flex flex-col gap-1 px-2.5 pb-3 text-[11px] text-ink-muted">
+        <Section id="source" title="Source" panel>
+          <div className="flex flex-col gap-1 px-2.5 pb-1 text-[11px] text-ink-muted">
             {(spec.provenance || spec.byUser) && <ProvenanceBadge p={spec.provenance ?? "user"} />}
             {spec.source && (
               <span className="font-mono break-all">
@@ -319,7 +317,7 @@ export function Properties({
             )}
             {spec.note && <span>{spec.note}</span>}
           </div>
-        </>
+        </Section>
       )}
     </div>
   );

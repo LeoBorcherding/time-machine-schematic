@@ -146,8 +146,8 @@ function PlotPane({
       spec={spec}
       colors={colorsOf(entry.key)}
       fill
-      // Animated plots keep their own panel: it holds play, pause and speed.
-      noProperties={!spec.animate}
+      // The inspector holds every setting; play and pause sit in the plot's header.
+      noProperties
       outliner={spec.series.length > 1 ? undefined : false}
       workspaceLink={false}
       params={params ?? defaultParams(spec.params)}
