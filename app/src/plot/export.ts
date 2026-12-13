@@ -6,6 +6,7 @@ import { defaultNav, type Nav, navToArray, PlotEngine, resolveLook, unitBoxRadiu
 import { LIGHT, layout2D, type Theme } from "./layout2d";
 import { type PlotModel, plotModel } from "./model";
 import { toPDF } from "./pdf";
+import { useQuality } from "./quality";
 import { homeWindow, type Window2D } from "./view2d";
 
 export interface ExportOptions {
@@ -80,6 +81,8 @@ async function engineFigure(
       eng.wasm.set_window(win.x[0], win.x[1], win.y[0], win.y[1], !!o.window);
     }
     eng.wasm.set_box(o.box !== false);
+    const q = useQuality.getState();
+    eng.wasm.set_quality(true, q.lineWidth, q.lineGlow);
     eng.wasm.set_wireframe(!!o.wireframe);
     const shot = await eng.snapshot(true);
     const labels = eng.overlay().map((p) => (top && p.t === "text" ? { ...p, y: p.y + top } : p));

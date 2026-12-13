@@ -86,12 +86,33 @@ pub struct Core {
     pub look: scene::Look,
     /// The 3D box: edges, grid walls, ticks and axis titles.
     pub show_box: bool,
+    pub quality: Quality,
     layout: Option<Layout2D>,
     px: Option<PxScale>,
     packed_view: Option<[f64; 4]>,
     /// Premultiplied clear color.
     pub clear: [f64; 4],
     pub stats: Stats,
+}
+
+/// Render quality: antialiasing, and how thick and glowing the plotted lines are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quality {
+    pub aa: bool,
+    /// Multiplies every series line's width.
+    pub line_width: f32,
+    /// 0..1: a soft halo around series lines.
+    pub line_glow: f32,
+}
+
+impl Default for Quality {
+    fn default() -> Self {
+        Quality {
+            aa: true,
+            line_width: 1.0,
+            line_glow: 0.0,
+        }
+    }
 }
 
 fn v4(c: [f32; 3], a: f32) -> [f32; 4] {
@@ -257,6 +278,7 @@ impl Core {
             contours: 0,
             look: scene::Look::default(),
             show_box: true,
+            quality: Quality::default(),
             layout: None,
             px: None,
             packed_view: None,
@@ -850,6 +872,10 @@ impl Core {
             for (role, b) in &mut e.batches {
                 let (pipe, mut u) = style(*role, m.dims, color, &m.theme, hot, dim);
                 u.ids[0] = i as u32 + 1;
+                if matches!(role, Role::Line { .. } | Role::Shaft) {
+                    u.p[0][0] *= self.quality.line_width;
+                    u.p[1][0] = self.quality.line_glow;
+                }
                 if let (Some((a, b6)), Pipe::Line | Pipe::Point) = (tint, pipe) {
                     (u.p[5], u.p[6]) = (a, b6);
                 }
@@ -1195,14 +1221,16 @@ impl Core {
         }
     }
 
-    /// Draws the scene into `target` (a single-sample view of `format`), through 4x MSAA.
+    /// Draws the scene into `target` (a single-sample view of `format`), through 4x MSAA unless
+    /// antialiasing is off.
     pub fn render(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) {
         self.prepare();
         let (w, h) = self.size_px();
-        if !self.targets.as_ref().is_some_and(|t| t.matches(w, h, format, SAMPLES)) {
-            self.targets = Some(Targets::new(&self.gpu, w, h, format, SAMPLES));
+        let samples = if self.quality.aa { SAMPLES } else { 1 };
+        if !self.targets.as_ref().is_some_and(|t| t.matches(w, h, format, samples)) {
+            self.targets = Some(Targets::new(&self.gpu, w, h, format, samples));
         }
-        let pipes = self.gpu.pipelines(format, SAMPLES, false);
+        let pipes = self.gpu.pipelines(format, samples, false);
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         self.encode(&mut enc, self.targets.as_ref().unwrap(), target, &pipes, false);
         self.gpu.queue.submit([enc.finish()]);

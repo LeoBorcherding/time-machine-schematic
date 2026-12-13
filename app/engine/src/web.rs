@@ -356,6 +356,14 @@ impl Engine {
     pub fn set_box(&self, on: bool) {
         self.inner.borrow_mut().core.show_box = on;
     }
+    /// Antialiasing, series line width multiplier and line glow (0..1).
+    pub fn set_quality(&self, aa: bool, line_width: f64, line_glow: f64) {
+        self.inner.borrow_mut().core.quality = crate::core::Quality {
+            aa,
+            line_width: line_width.clamp(0.25, 4.0) as f32,
+            line_glow: line_glow.clamp(0.0, 1.0) as f32,
+        };
+    }
     /// The look as [intensity, softness, ambient, azimuth, elevation, shine, metal, glow, glass].
     /// Only uniforms change; no geometry is re-sent.
     pub fn set_look(&self, v: &[f64]) {

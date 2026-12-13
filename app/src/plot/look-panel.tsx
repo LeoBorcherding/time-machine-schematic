@@ -2,6 +2,7 @@
 import { cn } from "@/lib/utils";
 import { type Look, MATERIAL_PRESETS, type PlotSpec } from "./contract";
 import { usePlotLook } from "./look";
+import { presetOf, QUALITY_PRESETS, type QualityPreset, useQuality } from "./quality";
 import { Section } from "./section";
 import { type Background, useStage } from "./stage";
 
@@ -181,8 +182,71 @@ function DisplayRows({ dims }: { dims: number }) {
   );
 }
 
+const PRESET_NAMES: [QualityPreset, string][] = [
+  ["fast", "Fast"],
+  ["balanced", "Balanced"],
+  ["pretty", "Pretty"],
+];
+
+/** Antialiasing, resolution and line drawing: one setting for every plot. */
+function QualityRows() {
+  const q = useQuality();
+  const preset = presetOf(q);
+  return (
+    <>
+      <div className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
+        <span className="min-w-0 flex-1 text-ink">Preset</span>
+        <div className="flex gap-1">
+          {PRESET_NAMES.map(([k, name]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={preset === k}
+              onClick={() => q.set(QUALITY_PRESETS[k])}
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[11px]",
+                preset === k
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-line bg-surface text-ink-muted hover:text-ink",
+              )}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Switch
+        label="Antialiasing"
+        hint="Smooth edges (4x multisampling)."
+        on={q.aa}
+        onChange={(aa) => q.set({ aa })}
+      />
+      <Row
+        label="Resolution"
+        value={q.resScale}
+        min={0.5}
+        max={2}
+        step={0.25}
+        unit="×"
+        ends={["faster", "sharper"]}
+        onChange={(resScale) => q.set({ resScale })}
+      />
+      <Row
+        label="Line thickness"
+        value={q.lineWidth}
+        min={0.5}
+        max={3}
+        step={0.05}
+        unit="×"
+        onChange={(lineWidth) => q.set({ lineWidth })}
+      />
+      <Row label="Line glow" value={q.lineGlow} onChange={(lineGlow) => q.set({ lineGlow })} />
+    </>
+  );
+}
+
 /**
- * Display, Lighting and Material, each its own collapsible section. Shared by every panel showing
+ * Display, Lighting, Material and Render quality, each its own collapsible section. Shared by every panel showing
  * the same plot. `panel` is PlotView's own side panel; without it the rows bleed into the
  * inspector's padding.
  */
@@ -201,7 +265,23 @@ export function LookSections({
       {body(<DisplayRows dims={spec.dims} />)}
     </Section>
   );
-  if (spec.dims !== 3) return display;
+  const quality = (
+    <Section
+      id="quality"
+      title="Render quality"
+      panel={panel}
+      onReset={() => useQuality.getState().set(QUALITY_PRESETS.balanced)}
+    >
+      {body(<QualityRows />)}
+    </Section>
+  );
+  if (spec.dims !== 3)
+    return (
+      <>
+        {display}
+        {quality}
+      </>
+    );
   const light = (k: keyof Look["light"]) => (v: number) => set({ ...look, light: { ...look.light, [k]: v } });
   const mat = (k: keyof Look["material"]) => (v: number) =>
     set({ ...look, material: { ...look.material, [k]: v } });
@@ -294,6 +374,7 @@ export function LookSections({
           </>,
         )}
       </Section>
+      {quality}
     </>
   );
 }

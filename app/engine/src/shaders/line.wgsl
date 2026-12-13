@@ -2,6 +2,7 @@
 // in the fragment stage, with dashes measured along the line.
 //
 // p0 = width (px), dash on, dash off (0 = solid; same units as the instance distances), depth bias
+// p1 = glow (0..1)
 
 struct V {
   @builtin(position) clip: vec4<f32>,
@@ -52,7 +53,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   }
   let nrm = vec2<f32>(-dir.y, dir.x);
   let hw = D.p0.x * G.viewport.z * 0.5 + G.viewport.w;
-  let ext = hw + 1.0;
+  let ext = hw + 1.0 + glow_px(hw);
   let end = f32(vi & 1u);
   let side = f32(vi >> 1u) * 2.0 - 1.0;
   let along = mix(-ext, len + ext, end);
@@ -69,22 +70,48 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   return o;
 }
 
-fn coverage(v: V) -> f32 {
-  let along = v.local.x;
-  let off = vec2<f32>(max(max(-along, along - v.local.z), 0.0), v.local.y);
-  var a = clamp(v.local.w - length(off) + 0.5, 0.0, 1.0);
+// How far past the stroke the glow reaches (px).
+fn glow_px(hw: f32) -> f32 {
+  return D.p1.x * (hw * 2.5 + 5.0 * G.viewport.z);
+}
+
+fn dash(v: V) -> f32 {
   let period = D.p0.y + D.p0.z;
   if (D.p0.z > 0.0 && period > 0.0) {
     let m = v.dist - floor(v.dist / period) * period;
     let fw = max(fwidth(v.dist), 1.0e-6);
-    a *= clamp((D.p0.y - m) / fw + 0.5, 0.0, 1.0) * clamp(m / fw + 0.5, 0.0, 1.0);
+    return clamp((D.p0.y - m) / fw + 0.5, 0.0, 1.0) * clamp(m / fw + 0.5, 0.0, 1.0);
   }
-  return a;
+  return 1.0;
+}
+
+// Distance (px) from the stroke's edge; negative inside.
+fn edge(v: V) -> f32 {
+  let along = v.local.x;
+  let off = vec2<f32>(max(max(-along, along - v.local.z), 0.0), v.local.y);
+  return length(off) - v.local.w;
+}
+
+fn coverage(v: V) -> f32 {
+  return clamp(0.5 - edge(v), 0.0, 1.0) * dash(v);
+}
+
+fn coverage_glow(v: V) -> f32 {
+  let d = edge(v);
+  var a = clamp(0.5 - d, 0.0, 1.0);
+  let r = glow_px(v.local.w);
+  // The halo only runs alongside the segment: round ends would stack up at every joint.
+  let inside = v.local.x >= 0.0 && v.local.x <= v.local.z;
+  if (r > 0.0 && inside) {
+    let t = clamp((abs(v.local.y) - v.local.w) / r, 0.0, 1.0);
+    a = max(a, 0.5 * D.p1.x * (1.0 - t) * (1.0 - t));
+  }
+  return a * dash(v);
 }
 
 @fragment
 fn fs(v: V) -> @location(0) vec4<f32> {
-  let a = coverage(v) * D.color.a;
+  let a = coverage_glow(v) * D.color.a;
   if (a < 0.004) {
     discard;
   }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Backend, PlotEngine } from "./engine";
+import { renderDpr, useQuality } from "./quality";
 
 /** Smoothed frame timing of the plot drawn most recently (ms). */
 export const perf = { frame: 0, draw: 0, build: 0, last: 0 };
@@ -46,7 +47,7 @@ export function useEngine(o: {
       if (!eng || r.width < 1 || r.height < 1) return;
       size.w = r.width;
       size.h = r.height;
-      size.dpr = Math.min(2, window.devicePixelRatio || 1);
+      size.dpr = renderDpr(useQuality.getState());
       eng.resize(size.w, size.h, size.dpr);
       dirty.current = true;
     };
@@ -70,6 +71,12 @@ export function useEngine(o: {
         console.error("plot engine: frame failed", e);
       }
     };
+    const applyQuality = () => {
+      const q = useQuality.getState();
+      eng?.wasm.set_quality(q.aa, q.lineWidth, q.lineGlow);
+      resize();
+    };
+    const unsubQuality = useQuality.subscribe(applyQuality);
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     const io =
@@ -94,7 +101,7 @@ export function useEngine(o: {
         eng = e;
         engine.current = e;
         cb.current.onBackend?.(e.backend);
-        resize();
+        applyQuality();
         cb.current.onReady?.(e);
         setReady((n) => n + 1);
         loop();
@@ -108,6 +115,7 @@ export function useEngine(o: {
     return () => {
       dead = true;
       cancelAnimationFrame(raf);
+      unsubQuality();
       ro.disconnect();
       io?.disconnect();
       engine.current = null;
