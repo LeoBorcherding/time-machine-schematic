@@ -45,8 +45,23 @@ export function GlobalShortcuts({ routes }: { routes: string[] }) {
     const run: Record<ShortcutId, () => unknown> = {
       "toggle-sidebar": () => useSettings.getState().toggleSidebar(),
       "toggle-inspector": () => {
+        // A maximized plot covers the inspector, so it shows its own Properties instead.
+        const big = document.querySelector<HTMLElement>(
+          '[data-plot-maximized] [data-shortcut="plot-properties"]',
+        );
+        if (big) return void big.click();
         if (useInspector.getState().count === 0) return false;
         useSettings.getState().toggleInspector();
+      },
+      "toggle-library": () => {
+        const el = document.querySelector<HTMLElement>('[data-shortcut="toggle-library"]');
+        if (!el) return false;
+        // Under a maximized plot: restore it and make sure the library shows.
+        const big = document.querySelector<HTMLElement>(
+          '[data-plot-maximized] [data-shortcut="plot-maximize"]',
+        );
+        big?.click();
+        if (!big || el.getAttribute("aria-pressed") !== "true") el.click();
       },
       settings: () => void router.navigate({ to: "/settings" }),
       shortcuts: () => useShortcutsDialog.getState().setOpen(!useShortcutsDialog.getState().open),

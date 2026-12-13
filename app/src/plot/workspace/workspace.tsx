@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import type { PlotRecord } from "@/agent/api";
-import { PanelLeft, Pencil, Pin, X } from "@/components/icons";
+import { PanelLeft, PanelRight, Pencil, Pin, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Inspector } from "@/components/ui/inspector";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { shortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { legacyPlot } from "@/research/core";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
+import { useSettings } from "@/stores/settings";
 import type { PlotSpec } from "../contract";
 import { defaultParams, resolveSeries, type Scales, withAxisRange } from "../data";
 import type { Nav } from "../engine";
@@ -532,6 +535,8 @@ export function PlotWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const inspectorOpen = useSettings((s) => s.inspectorOpen);
+  const toggleInspector = useSettings((s) => s.toggleInspector);
   const group = groups.find((g) => g.id === focused?.group);
   const record: PlotRecord | undefined =
     focused?.kind === "agent" ? agent.find((r) => r.id === parseKey(focused.key).id) : undefined;
@@ -575,16 +580,16 @@ export function PlotWorkspace({
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2.5">
-          <button
-            type="button"
-            title={ws.libraryOpen ? "Hide the library" : "Show the library"}
-            aria-label={ws.libraryOpen ? "Hide the library" : "Show the library"}
+          <IconButton
+            size="sm"
+            className="shrink-0"
+            label={ws.libraryOpen ? "Hide the library" : "Show the library"}
+            shortcut={shortcutKeys("toggle-library")}
             aria-pressed={ws.libraryOpen}
+            data-shortcut="toggle-library"
+            icon={<PanelLeft />}
             onClick={() => ws.set({ libraryOpen: !ws.libraryOpen })}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-ink/8 hover:text-ink [&_svg]:size-4"
-          >
-            <PanelLeft />
-          </button>
+          />
           {focused && (
             <div className="flex min-w-0 items-baseline gap-2">
               <h1 className="truncate text-sm font-semibold">
@@ -667,6 +672,15 @@ export function PlotWorkspace({
             </Button>
           )}
           <ShortcutsHelp open={help} onOpenChange={setHelp} />
+          <IconButton
+            size="sm"
+            className="shrink-0"
+            label={inspectorOpen ? "Hide the inspector" : "Show the inspector"}
+            shortcut={shortcutKeys("toggle-inspector")}
+            aria-pressed={inspectorOpen}
+            icon={<PanelRight />}
+            onClick={toggleInspector}
+          />
         </div>
         {formula && !comparing && (
           <FormulaBar

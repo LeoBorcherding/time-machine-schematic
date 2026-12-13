@@ -4,6 +4,7 @@ import { drawCanvas } from "./draw";
 import type { Pick, PlotEngine } from "./engine";
 import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
+import { usePathDraw } from "./path-draw";
 import { formatNumber, type Lin, mapFrom, mapTo } from "./scale";
 import { isGrid } from "./style";
 import { type Animator, useEngine, useModelFeed } from "./use-engine";
@@ -225,8 +226,24 @@ export function View2D({
     return () => el.removeEventListener("wheel", wheel);
   });
 
+  const drawing = usePathDraw((s) => s.id === model.spec.id);
+  const lastClick = useRef({ x: 0, y: 0, t: 0 });
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
+    const f = frame.current;
+    if (drawing && e.button === 0 && f) {
+      // Analyze → Draw: each click adds a vertex in data coordinates (the double-click's second press doesn't).
+      e.preventDefault();
+      wrap.current?.focus({ preventScroll: true });
+      const [px, py] = local(e);
+      const r = f.rect;
+      const c = lastClick.current;
+      const again = Math.hypot(px - c.x, py - c.y) < 5 && e.timeStamp - c.t < 500;
+      lastClick.current = { x: px, y: py, t: e.timeStamp };
+      if (!again && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h)
+        usePathDraw.getState().add([mapFrom(f.xm, px), mapFrom(f.ym, py)]);
+      return;
+    }
     e.preventDefault();
     wrap.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -324,6 +341,7 @@ export function View2D({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a plot viewport is a pointer + keyboard surface
       tabIndex={0}
       role="application"
+      data-drawing-path={drawing || undefined}
       aria-label="2D plot. Drag to pan, scroll to zoom at the cursor, alt-scroll zooms y only, period or Home resets."
       className="relative h-full w-full cursor-crosshair touch-none overflow-hidden outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/50"
       onPointerDown={onPointerDown}
@@ -335,12 +353,22 @@ export function View2D({
         onHoverSeries?.(null);
       }}
       onKeyDown={(e) => {
+        if (drawing && (e.key === "Enter" || e.key === "Escape")) {
+          e.preventDefault();
+          e.stopPropagation();
+          const d = usePathDraw.getState();
+          if (e.key === "Enter") d.finish();
+          else d.cancel();
+          return;
+        }
+        // ⌘/⌥ combos are the app's (panel toggles), as in the 3D view.
+        if (e.altKey || e.metaKey) return;
         if (engine.current?.wasm.key(e.code, e.ctrlKey, performance.now())) {
           e.preventDefault();
           touch();
         }
       }}
-      onDoubleClick={home}
+      onDoubleClick={() => (drawing ? usePathDraw.getState().finish() : home())}
     >
       <canvas key={forceWebGL ? "gl" : "gpu"} ref={canvas} className="absolute inset-0 h-full w-full" />
       <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full" />

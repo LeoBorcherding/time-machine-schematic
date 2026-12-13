@@ -142,7 +142,10 @@ export function PlotView({
   const [showPropsState, setShowProps] = useState(
     propertiesDefault ?? !!(spec.params?.length || spec.animate),
   );
-  const showProps = showPropsState && !noProperties;
+  const [maximized, setMaximized] = useState(false);
+  // The workspace's inspector is hidden under a maximized plot, so the plot shows its own panel.
+  const hasProps = !noProperties || maximized;
+  const showProps = showPropsState && hasProps;
   const background = useStage((s) => s.background);
   const theme = stageTheme(background);
   const stageBox = useStage((s) => s.box);
@@ -150,7 +153,6 @@ export function PlotView({
   const [backend, setBackend] = useState<Backend | "failed" | null>(null);
   const [navText, setNavText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [maximized, setMaximized] = useState(false);
   const [h, setH] = useState<number | string>(() => {
     const saved = Number(localStorage.getItem(`tm-plot-h:${spec.id}`));
     return saved > 0 ? saved : height;
@@ -188,7 +190,10 @@ export function PlotView({
     const m = plotModel(spec, { params, t: tt, scales, hidden, symbolColors });
     perf.build += (performance.now() - t0 - perf.build) * 0.1;
     m.series = withColorPrefs(m.series, colormap, prefs.cRange);
-    if (marks.length) m.series = [...m.series, ...marks];
+    if (marks.length) {
+      m.series = [...m.series, ...marks];
+      m.seriesColor = [...m.seriesColor, ...marks.map((s) => ("color" in s && s.color) || "#f5c542")];
+    }
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
     // A window that follows time (axisRange) has to move, so it never grows-only.
     if (spec.animate && !spec.axisRange && ext.current?.key === key)
@@ -361,7 +366,7 @@ export function PlotView({
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if ((e.key === "n" || e.key === "N") && !noProperties) {
+    if ((e.key === "n" || e.key === "N") && hasProps) {
       e.preventDefault();
       setShowProps((v) => !v);
     } else if (e.key === "t" || e.key === "T") {
@@ -386,10 +391,12 @@ export function PlotView({
       onKeyDown={onKeyDown}
       className={cn(
         "tm-plot @container relative flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface-raised",
-        maximized && "fixed inset-0 z-50 rounded-none border-0",
+        // Below the title bar, so the window's controls and drag band stay usable.
+        maximized && "fixed inset-x-0 top-(--titlebar-h) bottom-0 z-50 rounded-none border-0",
         className,
       )}
-      style={{ height: maximized ? "100vh" : fill ? "100%" : h }}
+      data-plot-maximized={maximized || undefined}
+      style={{ height: maximized ? "auto" : fill ? "100%" : h }}
     >
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-1.5 text-xs">
         <HeaderButton active={showOutliner} title="Outliner (T)" onClick={() => setShowOutliner((v) => !v)}>
@@ -475,13 +482,19 @@ export function PlotView({
         </HeaderButton>
         <HeaderButton
           active={maximized}
+          shortcut="plot-maximize"
           title={maximized ? "Restore (Ctrl+Space or Esc)" : "Maximize (Ctrl+Space)"}
           onClick={() => setMaximized((v) => !v)}
         >
           {maximized ? <RestoreIcon /> : <MaximizeIcon />}
         </HeaderButton>
-        {!noProperties && (
-          <HeaderButton active={showProps} title="Properties (N)" onClick={() => setShowProps((v) => !v)}>
+        {hasProps && (
+          <HeaderButton
+            active={showProps}
+            shortcut="plot-properties"
+            title="Properties (N)"
+            onClick={() => setShowProps((v) => !v)}
+          >
             <PanelRight />
           </HeaderButton>
         )}
@@ -594,9 +607,12 @@ function HeaderButton({
   active,
   title,
   onClick,
+  shortcut,
   children,
 }: {
   active?: boolean;
+  /** Lets an app-wide shortcut find this button. */
+  shortcut?: string;
   title: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -608,6 +624,7 @@ function HeaderButton({
       aria-label={title}
       aria-pressed={active}
       data-active={active}
+      data-shortcut={shortcut}
       onClick={onClick}
       className={HB}
     >

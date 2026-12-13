@@ -12,6 +12,7 @@ import { isMac } from "@/components/ui/kbd";
 export type ShortcutId =
   | "toggle-sidebar"
   | "toggle-inspector"
+  | "toggle-library"
   | "settings"
   | "shortcuts"
   | "find"
@@ -60,6 +61,13 @@ export const SHORTCUTS: Shortcut[] = [
     group: "View",
     mac: ["alt+cmd+i", "alt+cmd+b"],
     other: ["ctrl+alt+b"],
+  },
+  {
+    id: "toggle-library",
+    label: "Show or hide the plot library",
+    group: "View",
+    mac: ["alt+cmd+l"],
+    other: ["ctrl+alt+l"],
   },
   { id: "fullscreen", label: "Full screen", group: "View", mac: ["ctrl+cmd+f"], other: ["f11"] },
   { id: "zoom-in", label: "Zoom in", group: "View", mac: ["cmd+="], other: ["ctrl+="], native: true },

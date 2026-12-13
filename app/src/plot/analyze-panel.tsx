@@ -1,6 +1,6 @@
 // The "Analyze" section: numbers read off whatever series is drawn (extrema, zeros, pole
 // candidates, integrals, derivatives, limits), marked on the plot and listed for copying.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Copy, X } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,7 @@ import {
 } from "./analyze";
 import type { PlotSpec, Series } from "./contract";
 import type { PlotModel } from "./model";
+import { formatPath, usePathDraw } from "./path-draw";
 import { Section } from "./section";
 
 /** What a mounted plot lets the Analyze section read, by spec id. */
@@ -113,6 +114,9 @@ export function AnalyzeSection({
   const t = list[Math.min(pick, list.length - 1)];
   const marks = useMarks(id);
   const pad = panel ? "px-2.5" : "";
+  const drawing = usePathDraw((s) => s.id === id);
+  const drawn = usePathDraw((s) => (s.id === id ? s.pts : null));
+  const done = usePathDraw((s) => s.done);
 
   // Marks sit on the surface in 3D (z = value) and in the plane in 2D.
   const pts = (label: string, ps: { x: number; y: number; v?: number }[], size = 6): Series => ({
@@ -359,6 +363,38 @@ export function AnalyzeSection({
     },
   };
 
+  // A clicked-out path fills the path field as it grows and runs ∫ f ds when finished.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follows the drawn points only
+  useEffect(() => {
+    if (!drawn) return;
+    setPath(formatPath(drawn));
+    if (drawn.length)
+      add([
+        {
+          kind: "line",
+          label: "analysis: path",
+          color: "#f5c542",
+          x: drawn.map((q) => q[0]),
+          y: drawn.map((q) => q[1]),
+        },
+        pts(
+          "path points",
+          drawn.map(([x, y]) => ({ x, y })),
+          5,
+        ),
+      ]);
+  }, [drawn]);
+  const pending = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per finished path
+  useEffect(() => {
+    if (!pending.current) return;
+    pending.current = false;
+    if (parsePath(path).length >= 2) run.lineInt();
+  }, [done]);
+  useEffect(() => {
+    if (!drawing && !usePathDraw.getState().pts.length) pending.current = false;
+  }, [drawing]);
+
   return (
     <Section id="analyze" title="Analyze" panel={panel} defaultClosed>
       <div className={cn("flex flex-col gap-2 text-xs", pad)} data-analyze-section>
@@ -415,10 +451,36 @@ export function AnalyzeSection({
                   onChange={(e) => setPath(e.target.value)}
                   className={cn(INPUT, "flex-1")}
                 />
+                {t.dims === 2 && (
+                  <button
+                    type="button"
+                    className={cn(BTN, drawing && "border-accent text-accent")}
+                    aria-pressed={drawing}
+                    title="Click points on the plot; double-click or Enter finishes, Esc cancels"
+                    onClick={() => {
+                      const d = usePathDraw.getState();
+                      if (drawing) {
+                        pending.current = d.pts.length >= 2;
+                        d.finish();
+                      } else {
+                        pending.current = true;
+                        d.start(id);
+                      }
+                    }}
+                  >
+                    {drawing ? "Done" : "Draw"}
+                  </button>
+                )}
                 <button type="button" className={BTN} onClick={run.lineInt}>
                   ∫ f ds
                 </button>
               </div>
+            )}
+            {drawing && (
+              <p className="text-[10px] text-accent">
+                Click points on the plot ({drawn?.length ?? 0} so far). Double-click or Enter finishes, Esc
+                cancels.
+              </p>
             )}
             <div className="flex items-center gap-1">
               <input

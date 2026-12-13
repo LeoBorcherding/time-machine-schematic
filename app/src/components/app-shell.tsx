@@ -118,7 +118,8 @@ export function AppShell() {
         data-tauri-drag-region
         className="absolute inset-x-0 top-0 z-sticky flex h-(--titlebar-h) justify-end"
       >
-        {hasInspector && (
+        {/* The Plot workspace has both panel toggles in its own toolbar, below this band. */}
+        {hasInspector && !plotPage && (
           <IconButton
             size="sm"
             className="my-auto mr-2"
@@ -192,7 +193,7 @@ export function AppShell() {
         </SidebarFooter>
       </Sidebar>
       <div className="flex min-w-0 flex-1 flex-col pt-(--titlebar-h)">
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className={cn("min-h-0 min-w-0 flex-1", plotPage ? "overflow-hidden" : "overflow-y-auto")}>
           <Outlet />
         </main>
       </div>
