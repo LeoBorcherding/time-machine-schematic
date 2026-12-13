@@ -40,6 +40,8 @@ export interface PlotDef {
   animate?: boolean;
   /** Axis ranges that follow the sliders or the clock, as his own scrolling windows do (PlotSpec.axisRange). */
   axisRange?: PlotSpec["axisRange"];
+  /** "equal": one metre is the same length on both axes, as his canvases draw it (PlotSpec.aspect). */
+  aspect?: PlotSpec["aspect"];
   /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
   extraScripts?: string[];
   /**
