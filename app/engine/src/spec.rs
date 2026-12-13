@@ -162,6 +162,8 @@ pub struct PlotJson {
     pub formulas: Vec<FormulaJson>,
     /// The plot's default look (any field may be left out).
     pub look: Option<Look>,
+    /// "equal": one data unit on x as long as one on y (2D).
+    pub aspect: Option<String>,
     pub render: RenderJson,
 }
 
@@ -509,6 +511,7 @@ impl PlotJson {
             },
             axis_color,
             x_range: self.axes.x.range.is_some(),
+            equal: self.aspect.as_deref() == Some("equal"),
             y_range: self.axes.y.range.is_some(),
             hidden: r.hidden.clone(),
             hovered: None,

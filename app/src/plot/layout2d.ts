@@ -1,6 +1,6 @@
 import { GREY } from "@/symbols/contract";
-import { colormapRGBA, cssColor, sampleColormap } from "./colormap";
-import type { PlotSpec, Series } from "./contract";
+import { colormapRGBA, cssColor, DIVERGING, sampleColormap } from "./colormap";
+import type { PlotSpec, Scale, Series } from "./contract";
 import { type AxisKey, gridRange, type Scales } from "./data";
 import { type Prim, SANS } from "./draw";
 import { axisTitle, type Lin, mapTo, ticks } from "./scale";
@@ -22,7 +22,7 @@ export const LIGHT: Theme = {
 };
 
 export interface Layout2DInput {
-  spec: Pick<PlotSpec, "title" | "axes" | "dims">;
+  spec: Pick<PlotSpec, "title" | "axes" | "dims" | "aspect">;
   series: Series[];
   seriesColor: string[];
   axisColor: Partial<Record<AxisKey, string>>;
@@ -69,6 +69,23 @@ function arrowHead(x0: number, y0: number, x1: number, y1: number, size: number)
   ];
 }
 
+/** The largest centred box inside `r` with the window's aspect (in working space), as in labels.rs. */
+export function letterbox(
+  r: { x: number; y: number; w: number; h: number },
+  vx: [number, number],
+  vy: [number, number],
+  scaleX?: Scale,
+  scaleY?: Scale,
+) {
+  const span = (v: [number, number], s?: Scale) =>
+    s === "log" ? Math.abs(Math.log10(v[1]) - Math.log10(v[0])) : Math.abs(v[1] - v[0]);
+  const sx = span(vx, scaleX);
+  const sy = span(vy, scaleY);
+  if (!(sx > 0 && sy > 0 && Number.isFinite(sx) && Number.isFinite(sy))) return r;
+  const k = Math.min(r.w / sx, r.h / sy);
+  return { x: r.x + (r.w - sx * k) / 2, y: r.y + (r.h - sy * k) / 2, w: sx * k, h: sy * k };
+}
+
 export function layout2D(inp: Layout2DInput): Layout2D {
   const { spec, series, theme: th, width: W, height: H } = inp;
   const sx = inp.scales.x ?? spec.axes.x.scale;
@@ -81,7 +98,8 @@ export function layout2D(inp: Layout2DInput): Layout2D {
   const left = Math.ceil(yLabelW + 34);
   const right = hasBar ? 78 : 18;
   const bottom = 44;
-  const rect = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
+  let rect = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
+  if (spec.aspect === "equal") rect = letterbox(rect, inp.view.x, inp.view.y, sx, sy);
   // A reversed axis runs high to low: swap the pixel ends.
   const [rx, ry] = [!!inp.spec.axes.x.reverse, !!inp.spec.axes.y.reverse];
   const [x0, x1] = rx ? [rect.x + rect.w, rect.x] : [rect.x, rect.x + rect.w];
@@ -328,7 +346,8 @@ export function layout2D(inp: Layout2DInput): Layout2D {
   P.push({
     t: "text",
     x: rect.x + rect.w / 2,
-    y: H - 8,
+    // Under the plot area, which a letterbox can lift off the panel's bottom edge.
+    y: rect.y + rect.h + bottom - 8,
     s: axisTitle(spec.axes.x),
     size: 12,
     weight: 600,
@@ -338,7 +357,7 @@ export function layout2D(inp: Layout2DInput): Layout2D {
   });
   P.push({
     t: "text",
-    x: 14,
+    x: rect.x - left + 14,
     y: rect.y + rect.h / 2,
     s: axisTitle(spec.axes.y),
     size: 12,
@@ -455,7 +474,7 @@ function colorRange(
 ): [number, number] {
   if (fixed && Number.isFinite(fixed[0]) && Number.isFinite(fixed[1]) && fixed[0] !== fixed[1])
     return [Math.min(...fixed), Math.max(...fixed)];
-  if (cmap === "magenta-green") {
+  if (cmap && DIVERGING.has(cmap)) {
     const m = Math.max(Math.abs(data[0]), Math.abs(data[1]), 1e-30);
     return [-m, m];
   }

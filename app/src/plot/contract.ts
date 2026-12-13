@@ -155,6 +155,11 @@ export interface PlotSpec {
   build?: (p: Record<string, number>, t: number) => Series[];
   animate?: boolean;
   /**
+   * "equal": in 2D one data unit on x is as long as one on y; the plot area letterboxes instead
+   * of stretching (round rings stay round). Additive, optional.
+   */
+  aspect?: "equal";
+  /**
    * Axis ranges that follow the sliders or the clock (his scrolling windows). Wins over
    * `axes.*.range` where it returns a value. Additive, optional.
    */

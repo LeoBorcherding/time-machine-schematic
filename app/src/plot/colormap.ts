@@ -25,8 +25,14 @@ export const COLORMAPS: Record<string, RGB[]> = {
   "field-gravity": table("603612 de9238 ffecb2"),
   "field-magnetic": table("102a74 34aaec dcf8ff"),
   "field-stacks": table("28185c 8c5ce6 ffd696"),
+  // Austin's signed wave colours, lab/toolkit.js:260: P + (col − P)·0.9|v| with P = #0c1929 at zero,
+  // #79c8fb for v > 0 and #ffd18c for v < 0. Linear in |v| each side, so three stops are exact.
+  "wave-blue-gold": table("e7bf82 0c1929 6eb6e6"),
   turbo: table("30123b 4662d7 36aaf9 1ae4b6 72fe5e c8ef34 faba39 f66b19 ca2a04 7a0403 7a0403"),
 };
+
+/** Maps whose middle means zero: an unfixed range is made symmetric about it. */
+export const DIVERGING = new Set(["magenta-green", "wave-blue-gold"]);
 
 export function colormapNames(): string[] {
   return Object.keys(COLORMAPS);

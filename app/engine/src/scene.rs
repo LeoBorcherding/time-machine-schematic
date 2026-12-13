@@ -203,6 +203,8 @@ pub struct Meta {
     /// The spec pins this axis with a `range`, so the 2D home window does not pad it.
     pub x_range: bool,
     pub y_range: bool,
+    /// 2D: one data unit on x is as long as one on y; the plot area letterboxes to keep it.
+    pub equal: bool,
     pub hidden: Vec<usize>,
     pub hovered: Option<usize>,
     pub series: Vec<SeriesMeta>,
@@ -237,6 +239,7 @@ impl Default for Meta {
             axis_color: PerAxis::default(),
             x_range: false,
             y_range: false,
+            equal: false,
             hidden: Vec::new(),
             hovered: None,
             series: Vec::new(),

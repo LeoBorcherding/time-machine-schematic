@@ -141,6 +141,7 @@ export class PlotEngine {
       titles: m.titles,
       axisColor: m.axisColor,
       xRange: !!m.spec.axes.x.range,
+      equal: m.spec.aspect === "equal",
       yRange: !!m.spec.axes.y.range,
       hidden: [...o.hidden],
       hovered: o.hovered,

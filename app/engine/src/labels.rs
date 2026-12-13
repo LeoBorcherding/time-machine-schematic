@@ -180,6 +180,21 @@ fn stroke(pts: Vec<f64>, color: &str, width: f64) -> Prim {
     }
 }
 
+/// The largest centred box inside `r` with the window's aspect, so x and y units are equally long.
+pub fn letterbox(r: Rect, sx: f64, sy: f64) -> Rect {
+    if !(sx > 0.0 && sy > 0.0 && sx.is_finite() && sy.is_finite()) {
+        return r;
+    }
+    let k = (r.w / sx).min(r.h / sy);
+    let (w, h) = (sx * k, sy * k);
+    Rect {
+        x: r.x + (r.w - w) / 2.0,
+        y: r.y + (r.h - h) / 2.0,
+        w,
+        h,
+    }
+}
+
 /// The 2D figure around the data: margins, frame, ticks, titles, colorbar, legend. `ranges[i]` is
 /// the value range of grid series i (None for other kinds).
 pub fn layout_2d(m: &Meta, ranges: &[Option<(f32, f32)>], win: &Window2D, w: f64, h: f64) -> Layout2D {
@@ -198,12 +213,15 @@ pub fn layout_2d(m: &Meta, ranges: &[Option<(f32, f32)>], win: &Window2D, w: f64
     let left = (y_label_w + 34.0).ceil();
     let right = if bar.is_some() { 78.0 } else { 18.0 };
     let bottom = 44.0;
-    let rect = Rect {
+    let mut rect = Rect {
         x: left,
         y: top,
         w: (w - left - right).max(10.0),
         h: (h - top - bottom).max(10.0),
     };
+    if m.equal {
+        rect = letterbox(rect, (win.x[1] - win.x[0]).abs(), (win.y[1] - win.y[0]).abs());
+    }
     let (rx, ry) = (m.reverse.x, m.reverse.y);
     let to_px = |v: f64| {
         let f = (v - win.x[0]) / (win.x[1] - win.x[0]);
@@ -277,7 +295,8 @@ pub fn layout_2d(m: &Meta, ranges: &[Option<(f32, f32)>], win: &Window2D, w: f64
     if let Some(t) = m.titles.x.as_deref() {
         let c = m.axis_color.x.as_deref().unwrap_or(&th.ink);
         p.push(
-            text(rect.x + rect.w / 2.0, h - 8.0, t, 12.0, c)
+            // Under the plot area, which a letterbox can lift off the panel's bottom edge.
+            text(rect.x + rect.w / 2.0, rect.y + rect.h + bottom - 8.0, t, 12.0, c)
                 .anchor("middle")
                 .baseline("bottom")
                 .bold(),
@@ -286,7 +305,7 @@ pub fn layout_2d(m: &Meta, ranges: &[Option<(f32, f32)>], win: &Window2D, w: f64
     if let Some(t) = m.titles.y.as_deref() {
         let c = m.axis_color.y.as_deref().unwrap_or(&th.ink);
         p.push(
-            text(14.0, rect.y + rect.h / 2.0, t, 12.0, c)
+            text(rect.x - left + 14.0, rect.y + rect.h / 2.0, t, 12.0, c)
                 .anchor("middle")
                 .baseline("middle")
                 .bold()
@@ -701,6 +720,27 @@ mod tests {
             p.iter()
                 .any(|q| matches!(q, Prim::Text { rot: Some(r), s, .. } if *r == -90.0 && s == "height"))
         );
+    }
+
+    #[test]
+    fn equal_aspect_letterboxes_the_plot_area() {
+        let mut m = meta();
+        m.equal = true;
+        let win = Window2D {
+            x: [-55.0, 55.0],
+            y: [-55.0, 55.0],
+        };
+        let l = layout_2d(&m, &[], &win, 900.0, 600.0);
+        assert!((l.rect.w - l.rect.h).abs() < 1e-9, "{:?}", l.rect);
+        let wide = Window2D {
+            x: [0.0, 42.0],
+            y: [0.0, 26.0],
+        };
+        let l = layout_2d(&m, &[], &wide, 900.0, 900.0);
+        assert!((l.rect.w / l.rect.h - 42.0 / 26.0).abs() < 1e-9);
+        m.equal = false;
+        let l = layout_2d(&m, &[], &win, 900.0, 600.0);
+        assert!(l.rect.w > l.rect.h + 100.0);
     }
 
     #[test]
