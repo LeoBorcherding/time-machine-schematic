@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Play, RotateCcw, Square } from "@/components
 import { cn } from "@/lib/utils";
 import { COLORMAPS, cssColor, sampleColormap } from "./colormap";
 import type { Param, PlotSpec } from "./contract";
+import { ICON_BTN, LABEL, NUM_FIELD, Segmented, Slider, VALUE } from "./controls";
 import type { AxisKey, Extent, Scales } from "./data";
 import { OptionPicker } from "./option-picker";
 import { type Range, stepPlot, usePlaying, usePlotPrefs } from "./prefs";
@@ -43,11 +44,11 @@ function RangeInputs({
     const b = hi.trim() === "" ? Number(placeholder[1]) : Number(hi);
     if (Number.isFinite(a) && Number.isFinite(b) && a !== b) onCommit([a, b]);
   };
-  const cls =
-    "h-6 min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 text-right font-mono text-[11px] text-ink tabular-nums placeholder:text-ink-muted/60 focus-visible:outline-2 focus-visible:outline-accent";
+  // Unset, the boxes show what is drawn now (muted) so the range is readable at a glance.
+  const cls = cn(NUM_FIELD, "w-0 flex-1 placeholder:text-ink-muted");
   const key = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && e.currentTarget.blur();
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
       <input
         aria-label={`${label} min`}
         inputMode="decimal"
@@ -58,7 +59,7 @@ function RangeInputs({
         onKeyDown={key}
         className={cls}
       />
-      <span className="text-[10px] text-ink-muted">to</span>
+      <span className="text-xs text-ink-muted">to</span>
       <input
         aria-label={`${label} max`}
         inputMode="decimal"
@@ -129,10 +130,10 @@ export function GraphSection({
           : undefined
       }
     >
-      <div className={cn("flex flex-col gap-2 text-xs", pad)} data-graph-section>
+      <div className={cn("flex flex-col gap-4 text-sm", pad)} data-graph-section>
         {detail ? (
-          <div className="flex flex-col gap-1">
-            <span className="text-ink-muted">Resolution (samples of his function)</span>
+          <div className="flex flex-col gap-1.5">
+            <span className={LABEL}>Resolution (samples of his function)</span>
             <OptionPicker
               p={detail}
               value={params[detail.id] ?? detail.value}
@@ -146,7 +147,7 @@ export function GraphSection({
           >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-ink">Smooth between samples</span>
-              <span className="text-[10px] leading-tight text-ink-muted">
+              <span className="text-xs leading-tight text-ink-muted">
                 Interpolates the drawn colors; no new values are computed.
               </span>
             </span>
@@ -154,12 +155,130 @@ export function GraphSection({
               type="checkbox"
               checked={!!prefs.smooth}
               onChange={(e) => patch({ smooth: e.target.checked || undefined })}
-              className="accent-[var(--accent)]"
+              className="size-4 accent-[var(--accent)]"
             />
           </label>
         ) : null}
 
-        <div className="flex flex-col gap-1.5">
+        {spec.animate && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title={playing ? "Pause (space)" : "Play (space)"}
+                aria-label={playing ? "Pause" : "Play"}
+                onClick={() => setPlaying(spec.id, !playing)}
+                className={cn(ICON_BTN, "bg-surface-sunken text-ink")}
+              >
+                {playing ? <Square /> : <Play />}
+              </button>
+              <button
+                type="button"
+                title="One frame back"
+                aria-label="Step back"
+                onClick={() => stepPlot(spec.id, -1)}
+                className={ICON_BTN}
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                type="button"
+                title="One frame forward"
+                aria-label="Step forward"
+                onClick={() => stepPlot(spec.id, 1)}
+                className={ICON_BTN}
+              >
+                <ChevronRight />
+              </button>
+              {onResetTime && (
+                <button
+                  type="button"
+                  title="Back to t = 0"
+                  aria-label="Back to t = 0"
+                  onClick={onResetTime}
+                  className={ICON_BTN}
+                >
+                  <RotateCcw />
+                </button>
+              )}
+              <span className="ml-auto">{clock}</span>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="flex items-baseline">
+                <span className="flex-1 text-ink">Speed</span>
+                <span className={VALUE}>{small(speed)}×</span>
+              </span>
+              <Slider
+                aria-label="Speed"
+                min={Math.log(SPEED_MIN)}
+                max={Math.log(SPEED_MAX)}
+                step={0.01}
+                value={Math.log(speed)}
+                onChange={(lv) => {
+                  const v = Math.exp(lv);
+                  // Snap near 1× so the normal speed is easy to land on.
+                  patch({ speed: Math.abs(v - 1) < 0.04 ? undefined : Number(v.toPrecision(2)) });
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {colored && (
+          <div className="flex flex-col gap-1.5">
+            <span className={LABEL}>Colormap</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                aria-pressed={!colormap}
+                onClick={() => onColormap(undefined)}
+                className="h-9 rounded-control border border-line bg-surface px-1 text-[13px] text-ink hover:bg-surface-sunken aria-pressed:border-accent aria-pressed:text-accent"
+              >
+                Plot's own
+              </button>
+              {Object.keys(COLORMAPS).map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  title={name}
+                  aria-label={`Colormap ${name}`}
+                  aria-pressed={colormap === name}
+                  onClick={() => onColormap(name)}
+                  className={cn(
+                    "h-9 rounded-control border",
+                    colormap === name ? "border-accent ring-2 ring-accent" : "border-line",
+                  )}
+                  style={{
+                    background: `linear-gradient(90deg,${[0, 0.25, 0.5, 0.75, 1]
+                      .map((t) => cssColor(sampleColormap(name, t)))
+                      .join(",")})`,
+                  }}
+                />
+              ))}
+            </div>
+            <span className={cn(LABEL, "mt-1.5")}>Color range</span>
+            <div className="flex items-center gap-1">
+              <RangeInputs
+                label="Color range"
+                value={prefs.cRange}
+                placeholder={["auto", "auto"]}
+                onCommit={(v) => patch({ cRange: v })}
+              />
+              <button
+                type="button"
+                title="Color range from the data"
+                aria-label="Reset color range"
+                disabled={!prefs.cRange}
+                onClick={() => patch({ cRange: undefined })}
+                className={ICON_BTN}
+              >
+                <RotateCcw />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3">
           {axes.map((k) => {
             const a = spec.axes[k]!;
             const sc = scales[k] ?? a.scale ?? "linear";
@@ -167,29 +286,21 @@ export function GraphSection({
             const ph: [string, string] = e ? [small(shown(k, e[0])), small(shown(k, e[1]))] : ["min", "max"];
             const r = prefs.range?.[k];
             return (
-              <div key={k} className="flex flex-col gap-1">
+              <div key={k} className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
                   <span className="w-3 font-mono text-ink-muted uppercase">{k}</span>
                   <span className="min-w-0 flex-1 break-words font-medium" style={{ color: axisColor?.[k] }}>
                     {a.label}
                   </span>
-                  <div className="flex rounded-md bg-surface-sunken p-0.5 text-[10px]">
-                    {(["linear", "log"] as const).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        aria-label={`${k} axis ${s}`}
-                        aria-pressed={sc === s}
-                        onClick={() => onScale(k, s)}
-                        className={cn(
-                          "rounded px-1.5 py-0.5",
-                          sc === s ? "bg-surface-raised text-ink shadow-sm" : "text-ink-muted hover:text-ink",
-                        )}
-                      >
-                        {s === "linear" ? "lin" : "log"}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    label={`${k} axis`}
+                    value={sc}
+                    onChange={(s) => onScale(k, s)}
+                    options={[
+                      { value: "linear", label: "lin", title: "Linear scale" },
+                      { value: "log", label: "log", title: "Log scale" },
+                    ]}
+                  />
                 </div>
                 <div className="flex items-center gap-1 pl-5">
                   <RangeInputs
@@ -204,7 +315,7 @@ export function GraphSection({
                     aria-label={`Reset ${k} range`}
                     disabled={!r}
                     onClick={() => patch({ range: { ...prefs.range, [k]: undefined } })}
-                    className="grid size-6 shrink-0 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink disabled:opacity-30 [&_svg]:size-3"
+                    className={ICON_BTN}
                   >
                     <RotateCcw />
                   </button>
@@ -213,127 +324,6 @@ export function GraphSection({
             );
           })}
         </div>
-
-        {spec.animate && (
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title={playing ? "Pause (space)" : "Play (space)"}
-                aria-label={playing ? "Pause" : "Play"}
-                onClick={() => setPlaying(spec.id, !playing)}
-                className="grid size-7 place-items-center rounded-md bg-surface-sunken text-ink hover:bg-ink/10 [&_svg]:size-3.5"
-              >
-                {playing ? <Square /> : <Play />}
-              </button>
-              <button
-                type="button"
-                title="One frame back"
-                aria-label="Step back"
-                onClick={() => stepPlot(spec.id, -1)}
-                className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-ink/10 [&_svg]:size-3.5"
-              >
-                <ChevronLeft />
-              </button>
-              <button
-                type="button"
-                title="One frame forward"
-                aria-label="Step forward"
-                onClick={() => stepPlot(spec.id, 1)}
-                className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-ink/10 [&_svg]:size-3.5"
-              >
-                <ChevronRight />
-              </button>
-              {onResetTime && (
-                <button
-                  type="button"
-                  title="Back to t = 0"
-                  aria-label="Back to t = 0"
-                  onClick={onResetTime}
-                  className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-ink/10 [&_svg]:size-3.5"
-                >
-                  <RotateCcw />
-                </button>
-              )}
-              <span className="ml-auto">{clock}</span>
-            </div>
-            <label className="flex flex-col gap-1">
-              <span className="flex items-baseline">
-                <span className="flex-1 text-ink">Speed</span>
-                <span className="font-mono text-[11px] text-ink tabular-nums">{small(speed)}×</span>
-              </span>
-              <input
-                type="range"
-                aria-label="Speed"
-                min={Math.log(SPEED_MIN)}
-                max={Math.log(SPEED_MAX)}
-                step={0.01}
-                value={Math.log(speed)}
-                onChange={(e) => {
-                  const v = Math.exp(Number(e.target.value));
-                  // Snap near 1× so the normal speed is easy to land on.
-                  patch({ speed: Math.abs(v - 1) < 0.04 ? undefined : Number(v.toPrecision(2)) });
-                }}
-                className="h-1.5 w-full cursor-pointer"
-                style={{ accentColor: "var(--accent)" }}
-              />
-            </label>
-          </div>
-        )}
-
-        {colored && (
-          <div className="flex flex-col gap-1">
-            <span className="text-ink-muted">Colormap</span>
-            <div className="grid grid-cols-4 gap-1">
-              <button
-                type="button"
-                aria-pressed={!colormap}
-                onClick={() => onColormap(undefined)}
-                className="rounded-md border border-line bg-surface px-1 py-0.5 text-[11px] text-ink hover:bg-surface-sunken aria-pressed:border-accent aria-pressed:text-accent"
-              >
-                Plot's own
-              </button>
-              {Object.keys(COLORMAPS).map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  title={name}
-                  aria-label={`Colormap ${name}`}
-                  aria-pressed={colormap === name}
-                  onClick={() => onColormap(name)}
-                  className={cn(
-                    "h-6 rounded-md border",
-                    colormap === name ? "border-accent ring-1 ring-accent" : "border-line",
-                  )}
-                  style={{
-                    background: `linear-gradient(90deg,${[0, 0.25, 0.5, 0.75, 1]
-                      .map((t) => cssColor(sampleColormap(name, t)))
-                      .join(",")})`,
-                  }}
-                />
-              ))}
-            </div>
-            <span className="text-ink-muted">Color range</span>
-            <div className="flex items-center gap-1">
-              <RangeInputs
-                label="Color range"
-                value={prefs.cRange}
-                placeholder={["auto", "auto"]}
-                onCommit={(v) => patch({ cRange: v })}
-              />
-              <button
-                type="button"
-                title="Color range from the data"
-                aria-label="Reset color range"
-                disabled={!prefs.cRange}
-                onClick={() => patch({ cRange: undefined })}
-                className="grid size-6 shrink-0 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink disabled:opacity-30 [&_svg]:size-3"
-              >
-                <RotateCcw />
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </Section>
   );

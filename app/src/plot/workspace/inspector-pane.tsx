@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import type { PlotRecord } from "@/agent/api";
 import { Copy, Download, FileCode, ImageIcon, RotateCcw, Star } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import {
@@ -21,6 +20,7 @@ import { SymbolKey } from "@/symbols/key";
 import { Tex } from "@/symbols/tex";
 import { AnalyzeSection } from "../analyze-panel";
 import type { Param, PlotSpec } from "../contract";
+import { ICON_BTN, LABEL, NUM_FIELD, Segmented as Seg, Slider } from "../controls";
 import type { AxisKey, Extent, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
 import { GraphSection, isDetail } from "../graph-panel";
@@ -85,19 +85,19 @@ function ParamRow({
   const changed = Math.abs(value - p.value) > step / 1e6;
   if (paramOptions(p))
     return (
-      <div className="flex flex-col gap-1">
-        <span className="text-xs text-ink-muted">{paramLabel(p)}</span>
+      <div className="flex flex-col gap-1.5">
+        <span className={LABEL}>{paramLabel(p)}</span>
         <OptionPicker p={p} value={value} onChange={onChange} />
       </div>
     );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hover links the slider to its symbol in the plot
     <div
-      className="flex flex-col gap-1"
+      className="flex flex-col gap-0.5"
       onMouseEnter={() => p.sym && setSym(p.sym)}
       onMouseLeave={() => p.sym && setSym(null)}
     >
-      <div className="flex items-center gap-1.5 text-xs">
+      <div className="flex items-center gap-1.5 text-sm">
         {sym ? <Tex tex={`\\sym{${sym.id}}{${sym.tex}}`} colors={colors} /> : null}
         <label
           htmlFor={`param-${p.id}`}
@@ -111,7 +111,7 @@ function ParamRow({
             title={`Back to ${formatNumber(p.value, step)}`}
             aria-label={`Reset ${p.label}`}
             onClick={() => onChange(p.value)}
-            className="grid size-5 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3"
+            className={cn(ICON_BTN, "size-7 [&_svg]:size-3.5")}
           >
             <RotateCcw />
           </button>
@@ -127,19 +127,17 @@ function ParamRow({
             const v = Number(e.target.value);
             if (e.target.value !== "" && Number.isFinite(v)) onChange(clamp(v));
           }}
-          className="h-6 w-24 rounded-md border border-line bg-surface px-1.5 text-right font-mono text-[11px] text-ink tabular-nums focus-visible:outline-2 focus-visible:outline-accent"
+          className={cn(NUM_FIELD, "w-24 px-2")}
         />
       </div>
-      <input
+      <Slider
         id={`param-${p.id}`}
-        type="range"
         min={p.min}
         max={p.max}
         step={step}
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-1.5 w-full cursor-pointer"
-        style={{ accentColor: (p.sym && colors[p.sym]) || "var(--accent)" }}
+        onChange={onChange}
+        color={(p.sym && colors[p.sym]) || undefined}
       />
     </div>
   );
@@ -147,7 +145,7 @@ function ParamRow({
 
 const PRESETS: ViewName[] = ["front", "right", "top", "back", "left", "bottom"];
 const small =
-  "rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink hover:bg-surface-sunken disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent";
+  "h-9 rounded-control border border-line bg-surface px-2.5 text-[13px] text-ink hover:bg-surface-sunken disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent";
 
 /**
  * The right pane: everything about the focused plot. Parameters (his function's own inputs), View,
@@ -212,33 +210,16 @@ export function InspectorPane({
   };
 
   return (
-    <div className="flex flex-col gap-1" data-inspector-sections>
-      {allParams.filter(isLayerParam).map((p) => (
-        <Section key={`layers-${p.id}`} id="layers" title="Layers">
-          <OptionPicker p={p} value={params[p.id] ?? p.value} onChange={(v) => onParam(p.id, v)} vertical />
-        </Section>
-      ))}
-      {spec && (
-        <GraphSection
-          spec={spec}
-          params={params}
-          onParam={onParam}
-          scales={scales}
-          onScale={onScale}
-          extent={extent}
-          colormap={colormap}
-          onColormap={onColormap}
-        />
-      )}
+    <div className="flex flex-col gap-2" data-inspector-sections>
       <Section id="parameters" title="Parameters" always onReset={anyChanged ? onResetParams : undefined}>
         {paramDefs.length === 0 ? (
-          <p className="text-xs text-ink-muted">
+          <p className="text-sm text-ink-muted">
             {entry.kind === "saved"
               ? "A saved plot is a snapshot: its sliders were baked in when it was saved."
               : "This plot has no sliders."}
           </p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             {paramDefs.map((p) => (
               <ParamRow
                 key={p.id}
@@ -273,6 +254,23 @@ export function InspectorPane({
           </Button>
         )}
       </Section>
+      {spec && (
+        <GraphSection
+          spec={spec}
+          params={params}
+          onParam={onParam}
+          scales={scales}
+          onScale={onScale}
+          extent={extent}
+          colormap={colormap}
+          onColormap={onColormap}
+        />
+      )}
+      {allParams.filter(isLayerParam).map((p) => (
+        <Section key={`layers-${p.id}`} id="layers" title="Layers">
+          <OptionPicker p={p} value={params[p.id] ?? p.value} onChange={(v) => onParam(p.id, v)} vertical />
+        </Section>
+      ))}
 
       {spec && <AnalyzeSection spec={spec} />}
 
@@ -283,7 +281,7 @@ export function InspectorPane({
           <div className="flex flex-col gap-2.5">
             {spec.dims === 3 ? (
               <>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-3 gap-1.5">
                   {PRESETS.map((v) => (
                     <button
                       key={v}
@@ -298,11 +296,10 @@ export function InspectorPane({
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
-                  <SegmentedControl
-                    size="sm"
-                    aria-label="Projection"
+                  <Seg
+                    label="Projection"
                     value={nav?.ortho ? "ortho" : "persp"}
-                    onValueChange={(v) => {
+                    onChange={(v) => {
                       if ((v === "ortho") !== !!nav?.ortho) handle.current?.toggleOrtho();
                     }}
                     options={[

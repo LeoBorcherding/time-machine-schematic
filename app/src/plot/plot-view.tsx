@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Download, Gauge, PanelLeft, PanelRight, Play, Square, Star } from "@/components/icons";
+import { createPortal } from "react-dom";
+import { Download, Gauge, Play, Square, Star } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
   MenuItem,
+  MenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { plotDefById } from "@/research/plots";
@@ -14,6 +16,7 @@ import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
 import { AnalyzeSection, liveChanged, registerLive, useMarks } from "./analyze-panel";
 import type { PlotSpec } from "./contract";
+import { EdgeTab, PanelGlyph } from "./controls";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
@@ -79,6 +82,10 @@ export function PlotView({
   onNav: onNavProp,
   onWindow,
   headerExtra,
+  actionsHost,
+  summaryHost,
+  onExtent,
+  onLibrary,
 }: {
   spec: PlotSpec;
   height?: number | string;
@@ -111,6 +118,17 @@ export function PlotView({
   onWindow?: (w: Window2D) => void;
   /** Extra header buttons, before the export menu. */
   headerExtra?: React.ReactNode;
+  /**
+   * The page's own toolbar: the option summary and the plot's buttons go there instead of a second
+   * header row (the page shows the title). Ignored while maximized, when the plot has its own row.
+   */
+  actionsHost?: HTMLElement | null;
+  /** Where the option summary goes when hosted ("1 · Single chamber · ..."). */
+  summaryHost?: HTMLElement | null;
+  /** What is drawn now, for the page's range boxes. */
+  onExtent?: (e: Extent) => void;
+  /** Reopens the page's library: a maximized plot shows a tab for it on its left edge. */
+  onLibrary?: () => void;
 }) {
   const { prefs, patch: patchPrefs } = usePlotPrefs(specIn.id);
   // The user's axis ranges from the Graph section are part of the spec everything below sees.
@@ -208,6 +226,9 @@ export function PlotView({
     () => build(clock.current.t),
     [spec, params, t, scales, hidden, symbolColors, colormap, prefs.cRange, marks],
   );
+  const extentKey = JSON.stringify(model.extent);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: report when the drawn extent changes
+  useEffect(() => onExtent?.(model.extent), [extentKey]);
   const animator = useRef<Animator | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
@@ -384,6 +405,99 @@ export function PlotView({
     onNavProp?.(n);
   };
 
+  const hosted = !!actionsHost && !maximized;
+  const summaryText = optionSummary(spec.params, params);
+  const summary = summaryText ? (
+    <span
+      className="min-w-0 shrink-[2] truncate text-[13px] text-ink-muted"
+      title={summaryText}
+      data-option-summary
+    >
+      {summaryText}
+    </span>
+  ) : null;
+  const outlinerToggle =
+    outlinerDefault === false && !showOutliner ? null : (
+      <HeaderButton
+        active={showOutliner}
+        title="Outliner: show, hide and solo series (T)"
+        onClick={() => setShowOutliner((v) => !v)}
+      >
+        <OutlinerIcon />
+      </HeaderButton>
+    );
+  const actions = (
+    <>
+      {hosted && outlinerToggle}
+      {spec.animate && (
+        <HeaderButton
+          active={playing}
+          title={playing ? "Pause (space)" : "Play (space)"}
+          onClick={togglePlay}
+        >
+          {playing ? <Square /> : <Play />}
+        </HeaderButton>
+      )}
+      <HeaderButton title="Frame all (. or Home)" onClick={() => api.current?.frameAll()}>
+        <FrameIcon />
+      </HeaderButton>
+      {headerExtra}
+      {link && (
+        <Link
+          to="/plot"
+          search={{ id: link, p: encodeParams(params, spec.params) }}
+          onClick={() => link.startsWith("adhoc:") && stashSpec(spec)}
+          title="Open in Plot workspace"
+          aria-label="Open in Plot workspace"
+          className={HB}
+        >
+          <Gauge />
+        </Link>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button type="button" title="Export or save" aria-label="Export or save" className={HB}>
+              <Download />
+            </button>
+          }
+        />
+        <DropdownMenuContent align="end">
+          {(["png", "svg", "pdf"] as const).map((f) => (
+            <MenuItem key={f} onClick={() => void doExport(f)} disabled={busy != null}>
+              Export {f.toUpperCase()}
+              {spec.dims === 3 && f !== "png" ? (
+                <span className="ml-auto pl-4 text-[10px] opacity-60">vector labels</span>
+              ) : null}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem icon={<Star />} onClick={() => void doSave()} disabled={busy != null}>
+            Save to plot library
+          </MenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <HeaderButton
+        active={maximized}
+        shortcut="plot-maximize"
+        title={maximized ? "Restore (Ctrl+Space or Esc)" : "Maximize (Ctrl+Space)"}
+        onClick={() => setMaximized((v) => !v)}
+      >
+        {maximized ? <RestoreIcon /> : <MaximizeIcon />}
+      </HeaderButton>
+      {hasProps && (
+        <HeaderButton
+          active={showProps}
+          shortcut="plot-properties"
+          title={showProps ? "Hide properties (N)" : "Show properties (N)"}
+          onClick={() => setShowProps((v) => !v)}
+        >
+          <PanelGlyph side="right" open={showProps} />
+        </HeaderButton>
+      )}
+    </>
+  );
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: panel shortcuts (N, T, space) for the plot
     <div
@@ -398,109 +512,40 @@ export function PlotView({
       data-plot-maximized={maximized || undefined}
       style={{ height: maximized ? "auto" : fill ? "100%" : h }}
     >
-      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-1.5 text-xs">
-        <HeaderButton active={showOutliner} title="Outliner (T)" onClick={() => setShowOutliner((v) => !v)}>
-          <PanelLeft />
-        </HeaderButton>
-        <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
-        {optionSummary(spec.params, params) && (
-          <span className="min-w-0 shrink truncate text-ink-muted" data-option-summary>
-            {optionSummary(spec.params, params)}
+      {hosted ? (
+        <>
+          {summaryHost && summary && createPortal(summary, summaryHost)}
+          {createPortal(actions, actionsHost)}
+        </>
+      ) : (
+        <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-1.5 text-sm">
+          {outlinerToggle}
+          <span className="min-w-0 shrink truncate font-semibold text-ink" title={spec.title}>
+            {spec.title}
           </span>
-        )}
-        {(spec.provenance || spec.byUser) && (
-          <span className="hidden shrink-0 @lg:inline-flex">
-            <ProvenanceBadge p={spec.provenance ?? "user"} />
-          </span>
-        )}
-        <span className="ml-auto" />
-        {spec.dims === 3 && (
-          <>
-            <span className="hidden font-mono text-[10px] whitespace-nowrap text-ink-muted @xl:inline">
-              {navText || "User Perspective"}
+          {(spec.provenance || spec.byUser) && (
+            <span className="hidden shrink-0 @lg:inline-flex">
+              <ProvenanceBadge p={spec.provenance ?? "user"} />
             </span>
-            {backend && (
-              <span
-                className={cn(
-                  "rounded px-1 py-px font-mono text-[9px]",
-                  backend === "failed" ? "bg-bad/15 text-bad" : "bg-surface-sunken text-ink-muted",
-                )}
-                title="Renderer backend"
-              >
-                {backend === "failed" ? "no GPU" : backend}
-                {backend !== "failed" && <FrameStats />}
-              </span>
-            )}
-          </>
-        )}
-        {spec.animate && (
-          <HeaderButton
-            active={playing}
-            title={playing ? "Pause (space)" : "Play (space)"}
-            onClick={togglePlay}
-          >
-            {playing ? <Square /> : <Play />}
-          </HeaderButton>
-        )}
-        <HeaderButton title="Frame all (. or Home)" onClick={() => api.current?.frameAll()}>
-          <FrameIcon />
-        </HeaderButton>
-        {headerExtra}
-        {link && (
-          <Link
-            to="/plot"
-            search={{ id: link, p: encodeParams(params, spec.params) }}
-            onClick={() => link.startsWith("adhoc:") && stashSpec(spec)}
-            title="Open in Plot workspace"
-            aria-label="Open in Plot workspace"
-            className={HB}
-          >
-            <Gauge />
-          </Link>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <button type="button" title="Export" className={HB}>
-                <Download />
-              </button>
-            }
-          />
-          <DropdownMenuContent align="end">
-            {(["png", "svg", "pdf"] as const).map((f) => (
-              <MenuItem key={f} onClick={() => void doExport(f)} disabled={busy != null}>
-                Export {f.toUpperCase()}
-                {spec.dims === 3 && f !== "png" ? (
-                  <span className="ml-auto pl-4 text-[10px] opacity-60">vector labels</span>
-                ) : null}
-              </MenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <HeaderButton title="Save to plot library" onClick={() => void doSave()}>
-          <Star />
-        </HeaderButton>
-        <HeaderButton
-          active={maximized}
-          shortcut="plot-maximize"
-          title={maximized ? "Restore (Ctrl+Space or Esc)" : "Maximize (Ctrl+Space)"}
-          onClick={() => setMaximized((v) => !v)}
-        >
-          {maximized ? <RestoreIcon /> : <MaximizeIcon />}
-        </HeaderButton>
-        {hasProps && (
-          <HeaderButton
-            active={showProps}
-            shortcut="plot-properties"
-            title="Properties (N)"
-            onClick={() => setShowProps((v) => !v)}
-          >
-            <PanelRight />
-          </HeaderButton>
-        )}
-      </div>
+          )}
+          {summary}
+          <span className="ml-auto" />
+          {actions}
+        </div>
+      )}
       <FormulaStrip spec={spec} colors={model.symbolColors} />
       <div className="relative flex min-h-0 flex-1">
+        {maximized && onLibrary && (
+          <EdgeTab
+            side="left"
+            label="Library"
+            hint="Restore and show the library"
+            onClick={() => {
+              setMaximized(false);
+              onLibrary();
+            }}
+          />
+        )}
         {showOutliner && (
           <Outliner
             model={model}
@@ -553,12 +598,35 @@ export function PlotView({
               }}
             />
           )}
+          {spec.dims === 3 && (
+            <div
+              className="pointer-events-none absolute top-2 left-2 z-[1] flex items-center gap-2 rounded-control bg-surface-raised/80 px-2 py-1 font-mono text-[11px] whitespace-nowrap text-ink-muted backdrop-blur"
+              data-readout
+            >
+              <span>{navText || "User Perspective"}</span>
+              {backend && <span aria-hidden="true">·</span>}
+              {backend && (
+                <span className={cn(backend === "failed" && "text-bad")} title="Renderer backend">
+                  {backend === "failed" ? "no GPU" : backend}
+                  {backend !== "failed" && <FrameStats />}
+                </span>
+              )}
+            </div>
+          )}
           {busy && (
             <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-surface-raised/90 px-2 py-0.5 text-[11px] text-ink-muted">
               {busy === "save" ? "Saving…" : `Exporting ${busy.toUpperCase()}…`}
             </div>
           )}
         </div>
+        {maximized && hasProps && !showProps && (
+          <EdgeTab
+            side="right"
+            label="Properties"
+            hint="Show properties (N)"
+            onClick={() => setShowProps(true)}
+          />
+        )}
         {showProps && (
           <Properties
             spec={spec}
@@ -602,7 +670,7 @@ export function PlotView({
 }
 
 const HB =
-  "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-ink/8 hover:text-ink data-[active=true]:text-ink [&_svg]:size-4";
+  "grid size-9 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-ink/8 hover:text-ink data-[active=true]:bg-ink/8 data-[active=true]:text-ink [&_svg]:size-[18px]";
 function HeaderButton({
   active,
   title,
@@ -632,6 +700,20 @@ function HeaderButton({
     </button>
   );
 }
+const OutlinerIcon = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M2 3.5h2M6.5 3.5H14M4 8h2M8.5 8H14M4 12.5h2M8.5 12.5H14M3 3.5v9" />
+  </svg>
+);
 const FrameIcon = () => (
   <svg
     width="16"

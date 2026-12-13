@@ -38,10 +38,10 @@ export function Section({
   const flag = useSections((s) => s.closed[id]);
   const toggle = useSections((s) => s.toggle);
   const open = always || !(flag ?? defaultClosed ?? false);
-  const head = "text-[10px] font-semibold tracking-wider text-ink-muted uppercase";
+  const head = "text-[11px] font-semibold tracking-wider text-ink-muted uppercase";
   return (
     <section data-section={id} data-open={open} className="flex flex-col">
-      <div className={cn("flex min-h-7 items-center", panel && "pr-1.5 pl-1")}>
+      <div className={cn("flex min-h-9 items-center", panel && "pr-1.5 pl-1")}>
         {always ? (
           <h3 className={cn(head, "py-1.5", panel && "pl-1.5")}>{title}</h3>
         ) : (
@@ -51,7 +51,7 @@ export function Section({
             onClick={() => toggle(id)}
             className={cn(
               head,
-              "flex min-w-0 flex-1 items-center gap-1 rounded py-1.5 text-left hover:text-ink [&_svg]:size-3",
+              "flex min-w-0 flex-1 items-center gap-1.5 rounded py-2 text-left hover:text-ink [&_svg]:size-3.5",
             )}
           >
             <ChevronRight className={cn("shrink-0 transition-transform", open && "rotate-90")} />
@@ -64,13 +64,13 @@ export function Section({
             title={`Reset ${title.toLowerCase()}`}
             aria-label={`Reset ${title.toLowerCase()}`}
             onClick={onReset}
-            className="ml-auto grid size-6 shrink-0 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3.5"
+            className="ml-auto grid size-8 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-4"
           >
             <RotateCcw />
           </button>
         )}
       </div>
-      {open && <div className="flex flex-col pb-2">{children}</div>}
+      {open && <div className="flex flex-col pb-3">{children}</div>}
     </section>
   );
 }
