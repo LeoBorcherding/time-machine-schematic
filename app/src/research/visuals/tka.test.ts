@@ -336,12 +336,14 @@ describe("tka plots build from his functions", () => {
   for (const d of defs.filter((v) => !v.slowSeconds || slow))
     it(`${d.id} returns finite series`, { timeout: 60_000 }, () => {
       // The browser fetches viewer.js only for defs that list `his`; a def that reads "his:" without it fails there.
-      const g = (d.his?.length
-        ? get
-        : (n: string) => {
-            if (n.startsWith("his:")) throw new Error(`${d.id} reads ${n} but lists no his`);
-            return get(n);
-          }) as typeof get;
+      const g = (
+        d.his?.length
+          ? get
+          : (n: string) => {
+              if (n.startsWith("his:")) throw new Error(`${d.id} reads ${n} but lists no his`);
+              return get(n);
+            }
+      ) as typeof get;
       const t0 = performance.now();
       const spec = makeSpec(d, g);
       const first = performance.now() - t0;
