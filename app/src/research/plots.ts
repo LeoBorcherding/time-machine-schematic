@@ -4,7 +4,7 @@
 // chosen here.
 import type { PlotSpec, Series } from "@/plot/contract";
 
-import { type Any, type LabGetter, lin, line, log, type PlotDef } from "./plot-def";
+import { type Any, detailed, type LabGetter, lin, line, log, type PlotDef, RESOLUTION } from "./plot-def";
 import { visualPlotDefs } from "./plots-visuals";
 
 export type { LabGetter, PlotDef } from "./plot-def";
@@ -48,11 +48,14 @@ const baseDefs: PlotDef[] = [
     title: "A moving clock's deficit",
     topics: ["two-clocks", "rule-1"],
     source: { file: "lab/model.js", lines: [21, 21] },
-    calls: "fieldLab.deficit(β)",
+    calls: "fieldLab.deficit(β) (sampled at detail × the base count)",
     formulas: ["code-deficit"],
+    params: [RESOLUTION],
     axes: { x: { label: "speed β = v/c", sym: "beta" }, y: { label: "deficit δ", sym: "dlt", scale: "log" } },
-    series: (get) => [
-      line("δ(β)", log(1e-4, 0.999, 240), (b) => get<Any>("fieldLab").deficit(b), { sym: "dlt" }),
+    series: (get, p) => [
+      line("δ(β)", log(1e-4, 0.999, detailed(p, 240)), (b) => get<Any>("fieldLab").deficit(b), {
+        sym: "dlt",
+      }),
     ],
   },
   {
@@ -60,7 +63,7 @@ const baseDefs: PlotDef[] = [
     title: "A clock orbiting a spinning black hole",
     topics: ["black-hole-clocks", "ring-array"],
     source: { file: "lab/orbit-model.js", lines: [26, 80] },
-    calls: "orbitLab.kerr(r, spin, inclination, 1.98847e40).meanLoss",
+    calls: "orbitLab.kerr(r, spin, inclination, 1.98847e40).meanLoss (sampled at detail × the base count)",
     params: [
       { id: "spin", sym: "spin", label: "spin a", min: 0, max: 0.998, step: 0.001, value: 0.6 },
       {
@@ -72,6 +75,7 @@ const baseDefs: PlotDef[] = [
         step: 0.01,
         value: 0.2,
       },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "orbit radius (GM/c²)", sym: "r", scale: "log" },
@@ -80,7 +84,7 @@ const baseDefs: PlotDef[] = [
     note: "Mass 1.98847e40 kg (10¹⁰ Suns), the Level 8 default in levelEight.setup. Unstable orbits are drawn dashed.",
     series: (get, p) => {
       const O = get<Any>("orbitLab");
-      const rs = log(1.5, 60, 200);
+      const rs = log(1.5, 60, detailed(p, 200));
       const stable = line(
         "stable",
         rs,
@@ -108,16 +112,18 @@ const baseDefs: PlotDef[] = [
     title: "A steady wave leaves a small mean lag",
     topics: ["rule-2"],
     source: { file: "lab/emitted-pulse.js", lines: [112, 122] },
-    calls: "emittedPulse.model({geometry:'single',…,coupling:'square'}).steadyLag(A)",
+    calls:
+      "emittedPulse.model({geometry:'single',…,coupling:'square'}).steadyLag(A) (sampled at detail × the base count)",
     formulas: ["code-steady-lag", "paper-eq5"],
+    params: [RESOLUTION],
     axes: { x: { label: "wave amplitude A", sym: "A" }, y: { label: "mean clock lag", sym: "Lam" } },
     note: "Linear coupling returns 0 for every A (his steadyLag).",
-    series: (get) => {
+    series: (get, p) => {
       const m = pulse(get, "single", 50e6, "square");
       const lin0 = pulse(get, "single", 50e6, "linear");
       return [
-        line("square-root coupling", lin(0, 0.5, 101), (a) => m.steadyLag(a), { sym: "Lam" }),
-        line("linear coupling", lin(0, 0.5, 11), (a) => lin0.steadyLag(a), { dashed: true }),
+        line("square-root coupling", lin(0, 0.5, detailed(p, 101)), (a) => m.steadyLag(a), { sym: "Lam" }),
+        line("linear coupling", lin(0, 0.5, detailed(p, 11)), (a) => lin0.steadyLag(a), { dashed: true }),
       ];
     },
   },
@@ -126,14 +132,15 @@ const baseDefs: PlotDef[] = [
     title: "Rectification by an oscillating mass",
     topics: ["rule-2", "wells-and-waves"],
     source: { file: "lab/temporal-research.js", lines: [121, 125] },
-    calls: "temporalResearch.rectification([e…])",
+    calls: "temporalResearch.rectification([e…]) (sampled at detail × the base count)",
     formulas: ["code-rectification"],
+    params: [RESOLUTION],
     axes: {
       x: { label: "swing ratio e = A/R₀", sym: "ecc" },
       y: { label: "gain over GM/(c²R₀)", scale: "log" },
     },
-    series: (get) => {
-      const rows: Any[] = get<Any>("temporalResearch").rectification(lin(0.01, 0.95, 95));
+    series: (get, p) => {
+      const rows: Any[] = get<Any>("temporalResearch").rectification(lin(0.01, 0.95, detailed(p, 95)));
       return [
         { kind: "line", label: "meanGain", x: rows.map((r) => r.e), y: rows.map((r) => r.meanGain) },
         {
@@ -151,13 +158,14 @@ const baseDefs: PlotDef[] = [
     title: "Instantaneous lag vs wave value",
     topics: ["rule-2", "hyper-time-cube"],
     source: { file: "lab/emitted-pulse.js", lines: [121, 122] },
-    calls: "emittedPulse.model(…).lag(ψ), .nonlinearLag(ψ)",
+    calls: "emittedPulse.model(…).lag(ψ), .nonlinearLag(ψ) (sampled at detail × the base count)",
     formulas: ["code-lag"],
+    params: [RESOLUTION],
     axes: { x: { label: "wave value ψ", sym: "psi" }, y: { label: "lag", sym: "Lam" } },
-    series: (get) => {
+    series: (get, p) => {
       const sq = pulse(get, "single", 50e6, "square");
       const li = pulse(get, "single", 50e6, "linear");
-      const xs = lin(-0.5, 0.5, 201);
+      const xs = lin(-0.5, 0.5, detailed(p, 201));
       return [
         line("square-root lag", xs, (v) => sq.lag(v), { sym: "Lam" }),
         line("linear lag", xs, (v) => li.lag(v), { dashed: true }),
@@ -171,15 +179,16 @@ const baseDefs: PlotDef[] = [
     title: "Chamber mass increase with drive speed",
     topics: ["time-chamber"],
     source: { file: "lab/model.js", lines: [22, 24] },
-    calls: "fieldLab.load(β, source)",
+    calls: "fieldLab.load(β, source) (sampled at detail × the base count)",
     formulas: ["code-load"],
+    params: [RESOLUTION],
     axes: {
       x: { label: "drive speed β", sym: "beta" },
       y: { label: "fractional mass increase ε", sym: "eload", scale: "log" },
     },
-    series: (get) => {
+    series: (get, p) => {
       const L = get<Any>("fieldLab");
-      const xs = log(1e-3, 0.75, 160);
+      const xs = log(1e-3, 0.75, detailed(p, 160));
       return ["all", "spheres", "magnets"].map((s) => line(s, xs, (b) => L.load(b, s)));
     },
   },
@@ -188,10 +197,12 @@ const baseDefs: PlotDef[] = [
     title: "Clock lag across one Time Chamber",
     topics: ["time-chamber"],
     source: { file: "lab/model.js", lines: [225, 316] },
-    calls: "fieldLab.gravity(configuration(1, β), snapshot(c, phase), x, 0, 0)",
+    calls:
+      "fieldLab.gravity(configuration(1, β), snapshot(c, phase), x, 0, 0) (sampled at detail × the base count)",
     params: [
       { id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 },
       { id: "phase", label: "phase", min: 0, max: 1, step: 0.01, value: 0 },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "distance from the center x", sym: "r", unit: "m" },
@@ -202,7 +213,9 @@ const baseDefs: PlotDef[] = [
       const c = L.configuration(1, p.beta);
       const sc = L.snapshot(c, p.phase);
       return [
-        line("lag along x", lin(c.magnetRadius, 3, 300), (x) => L.gravity(c, sc, x, 0, 0), { sym: "Lam" }),
+        line("lag along x", lin(c.magnetRadius, 3, detailed(p, 300)), (x) => L.gravity(c, sc, x, 0, 0), {
+          sym: "Lam",
+        }),
       ];
     },
   },
@@ -211,9 +224,13 @@ const baseDefs: PlotDef[] = [
     title: "Clock lag from a magnet's field energy",
     topics: ["magnetic-sources", "time-chamber"],
     source: { file: "lab/model.js", lines: [333, 341] },
-    calls: "fieldLab.dipoleLag({p:[0,0,0], r:.05, axis:[0,0,1]}, x, y, z, tesla)",
+    calls:
+      "fieldLab.dipoleLag({p:[0,0,0], r:.05, axis:[0,0,1]}, x, y, z, tesla) (sampled at detail × the base count)",
     formulas: ["code-dipole"],
-    params: [{ id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 }],
+    params: [
+      { id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 },
+      RESOLUTION,
+    ],
     axes: {
       x: { label: "distance r", sym: "r", unit: "m", scale: "log" },
       y: { label: "lag Λ", sym: "Lam", scale: "log" },
@@ -221,7 +238,7 @@ const baseDefs: PlotDef[] = [
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const d = { p: [0, 0, 0], r: 0.05, axis: [0, 0, 1] };
-      const rs = log(0.05, 5, 200);
+      const rs = log(0.05, 5, detailed(p, 200));
       return [
         line("along the axis", rs, (r) => L.dipoleLag(d, 0, 0, r, p.tesla), { sym: "Lam" }),
         line("in the equator", rs, (r) => L.dipoleLag(d, r, 0, 0, p.tesla), { dashed: true }),
@@ -234,8 +251,11 @@ const baseDefs: PlotDef[] = [
     topics: ["magnetic-sources"],
     source: { file: "lab/temporal-sources.js", lines: [171, 242] },
     calls:
-      "temporalSources.terms(build(configuration(1,0), null, 0, defaultSpin(), tesla), null, [x,0,0]).own",
-    params: [{ id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 }],
+      "temporalSources.terms(build(configuration(1,0), null, 0, defaultSpin(), tesla), null, [x,0,0]).own (sampled at detail × the base count)",
+    params: [
+      { id: "tesla", sym: "Bt", label: "pole field B (T)", min: 0, max: 10, step: 0.1, value: 1 },
+      RESOLUTION,
+    ],
     axes: {
       x: { label: "distance x", sym: "r", unit: "m", scale: "log" },
       y: { label: "own lag", sym: "Lam", scale: "log" },
@@ -243,7 +263,9 @@ const baseDefs: PlotDef[] = [
     series: (get, p) => {
       const T = get<Any>("temporalSources");
       const set = T.build(get<Any>("fieldLab").configuration(1, 0), null, 0, T.defaultSpin(), p.tesla);
-      return [line("own", log(0.06, 5, 160), (x) => T.terms(set, null, [x, 0, 0]).own, { sym: "Lam" })];
+      return [
+        line("own", log(0.06, 5, detailed(p, 160)), (x) => T.terms(set, null, [x, 0, 0]).own, { sym: "Lam" }),
+      ];
     },
   },
   {
@@ -251,11 +273,12 @@ const baseDefs: PlotDef[] = [
     title: "Breathing of the cube network (levels 2–3)",
     topics: ["time-cube"],
     source: { file: "lab/model.js", lines: [126, 129] },
-    calls: "fieldLab.breathing(t)",
+    calls: "fieldLab.breathing(t) (sampled at detail × the base count)",
+    params: [RESOLUTION],
     axes: { x: { label: "time t", sym: "t", unit: "s" }, y: { label: "length", unit: "m" } },
-    series: (get) => {
+    series: (get, p) => {
       const L = get<Any>("fieldLab");
-      const ts = lin(0, 5, 200);
+      const ts = lin(0, 5, detailed(p, 200));
       return ["A", "B", "L"].map((k) => line(k, ts, (t) => L.breathing(t)[k]));
     },
   },
@@ -264,14 +287,18 @@ const baseDefs: PlotDef[] = [
     title: "Clock lag through a Time Planet",
     topics: ["time-planet"],
     source: { file: "lab/model.js", lines: [225, 316] },
-    calls: "fieldLab.gravity(configuration(4, β), snapshot(c, 0), r, 0, 0)",
-    params: [{ id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 }],
+    calls:
+      "fieldLab.gravity(configuration(4, β), snapshot(c, 0), r, 0, 0) (sampled at detail × the base count)",
+    params: [
+      { id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 },
+      RESOLUTION,
+    ],
     axes: { x: { label: "radius r", sym: "r", unit: "m" }, y: { label: "clock lag Λ", sym: "Lam" } },
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(4, p.beta);
       const sc = L.snapshot(c, 0);
-      return [line("lag", lin(0, 1e7, 200), (r) => L.gravity(c, sc, r, 0, 0), { sym: "Lam" })];
+      return [line("lag", lin(0, 1e7, detailed(p, 200)), (r) => L.gravity(c, sc, r, 0, 0), { sym: "Lam" })];
     },
   },
   // Orbits
@@ -280,16 +307,17 @@ const baseDefs: PlotDef[] = [
     title: "Gravitational-wave strain of the Time Pair",
     topics: ["time-pair", "wells-and-waves"],
     source: { file: "lab/model.js", lines: [397, 402] },
-    calls: "fieldLab.radiativeBinary(configuration(5, 0), D)",
+    calls: "fieldLab.radiativeBinary(configuration(5, 0), D) (sampled at detail × the base count)",
     formulas: ["code-binary"],
+    params: [RESOLUTION],
     axes: {
       x: { label: "distance D", sym: "Dist", unit: "m", scale: "log" },
       y: { label: "strain h", sym: "h", scale: "log" },
     },
-    series: (get) => {
+    series: (get, p) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(5, 0);
-      return [line("h", log(2.6e13, 1e18, 160), (d) => L.radiativeBinary(c, d), { sym: "h" })];
+      return [line("h", log(2.6e13, 1e18, detailed(p, 160)), (d) => L.radiativeBinary(c, d), { sym: "h" })];
     },
   },
   {
@@ -297,9 +325,12 @@ const baseDefs: PlotDef[] = [
     title: "Mean clock lag around the seven-planet ring",
     topics: ["time-ring"],
     source: { file: "lab/model.js", lines: [378, 395] },
-    calls: "fieldLab.distantRing(configuration(6, β), r).mean",
+    calls: "fieldLab.distantRing(configuration(6, β), r).mean (sampled at detail × the base count)",
     formulas: ["code-ring"],
-    params: [{ id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 }],
+    params: [
+      { id: "beta", sym: "beta", label: "drive speed β", min: 0, max: 0.75, step: 0.01, value: 0 },
+      RESOLUTION,
+    ],
     axes: {
       x: { label: "distance from the center r", sym: "r", unit: "m", scale: "log" },
       y: { label: "mean lag", sym: "Lam" },
@@ -307,7 +338,7 @@ const baseDefs: PlotDef[] = [
     series: (get, p) => {
       const L = get<Any>("fieldLab");
       const c = L.configuration(6, p.beta);
-      return [line("mean", log(6e7, 3e9, 200), (r) => L.distantRing(c, r).mean, { sym: "Lam" })];
+      return [line("mean", log(6e7, 3e9, detailed(p, 200)), (r) => L.distantRing(c, r).mean, { sym: "Lam" })];
     },
   },
   {
@@ -315,14 +346,15 @@ const baseDefs: PlotDef[] = [
     title: "The ring's temporal wave seen by a held clock",
     topics: ["time-ring", "wells-and-waves"],
     source: { file: "lab/model.js", lines: [378, 395] },
-    calls: "fieldLab.distantRing(configuration(6, 0), r).delta(φ)",
+    calls: "fieldLab.distantRing(configuration(6, 0), r).delta(φ) (sampled at detail × the base count)",
     params: [
       { id: "r", sym: "r", label: "clock distance r (m)", min: 3.2e8, max: 1.2e9, step: 1e6, value: 6e8 },
+      RESOLUTION,
     ],
     axes: { x: { label: "angle φ", unit: "rad" }, y: { label: "lag swing δΛ", sym: "Lam" } },
     series: (get, p) => {
       const d = get<Any>("fieldLab").distantRing(get<Any>("fieldLab").configuration(6, 0), p.r);
-      return [line("δ(φ)", lin(0, 2 * Math.PI, 361), (a) => d.delta(a), { sym: "Lam" })];
+      return [line("δ(φ)", lin(0, 2 * Math.PI, detailed(p, 361)), (a) => d.delta(a), { sym: "Lam" })];
     },
   },
   {
@@ -350,12 +382,13 @@ const baseDefs: PlotDef[] = [
     title: "The galaxy around the Level 8 formation",
     topics: ["ring-array"],
     source: { file: "lab/level8-model.js", lines: [194, 197] },
-    calls: "levelEight.galaxy(r_kpc)",
+    calls: "levelEight.galaxy(r_kpc) (sampled at detail × the base count)",
     formulas: ["code-galaxy"],
+    params: [RESOLUTION],
     axes: { x: { label: "radius", unit: "kpc" }, y: { label: "clock lag", sym: "Lam", scale: "log" } },
-    series: (get) => {
+    series: (get, p) => {
       const E = get<Any>("levelEight");
-      const rs = lin(0, 100, 201);
+      const rs = lin(0, 100, detailed(p, 201));
       return [
         line("potential", rs, (r) => E.galaxy(r).potential),
         line("motion", rs, (r) => E.galaxy(r).motion, { dashed: true }),
@@ -367,11 +400,13 @@ const baseDefs: PlotDef[] = [
     title: "Einstein cluster of cubes (level 9)",
     topics: ["held-structures"],
     source: { file: "lab/clock-designs.js", lines: [206, 242] },
-    calls: "clockDesigns.cubeCluster({size, cavity}).loss(r), .riderLoss(r)",
+    calls:
+      "clockDesigns.cubeCluster({size, cavity}).loss(r), .riderLoss(r) (sampled at detail × the base count)",
     formulas: ["code-lapse-ode"],
     params: [
       { id: "size", label: "size (outer / core radius)", min: 1, max: 1000, step: 1, value: 10 },
       { id: "cavity", label: "cavity radius (m)", min: 100, max: 1e5, step: 100, value: 1000 },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
@@ -379,7 +414,7 @@ const baseDefs: PlotDef[] = [
     },
     series: (get, p) => {
       const c = get<Any>("clockDesigns").cubeCluster({ size: p.size, cavity: p.cavity });
-      const rs = log(p.cavity, 3 * c.R, 200);
+      const rs = log(p.cavity, 3 * c.R, detailed(p, 200));
       return [
         line("held clock", rs, (r) => c.loss(r), { sym: "Lam" }),
         line("rider", rs, (r) => c.riderLoss(r), { dashed: true }),
@@ -441,16 +476,18 @@ const baseDefs: PlotDef[] = [
     title: "One Temporal Emitter's pulse at a probe",
     topics: ["hyper-time-cube"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 125] },
-    calls: "emittedPulse.model({geometry:'single', timing:'focus', frequency}).at([x,0,0]).sample(t[, true])",
+    calls:
+      "emittedPulse.model({geometry:'single', timing:'focus', frequency}).at([x,0,0]).sample(t[, true]) (sampled at detail × the base count)",
     params: [
       { id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 },
       { id: "x", sym: "r", label: "probe distance (m)", min: 2, max: 42, step: 1, value: 24 },
+      RESOLUTION,
     ],
     axes: { x: { label: "time t", sym: "t", unit: "s" }, y: { label: "wave ψ", sym: "psi" } },
     series: (get, p) => {
       const a = pulse(get, "single", p.frequency).at([p.x, 0, 0]);
       if (!a) return [];
-      const ts = lin(a.earliest - 1e-8, a.latest + 1e-8, 500);
+      const ts = lin(a.earliest - 1e-8, a.latest + 1e-8, detailed(p, 500));
       return [
         line("ψ(t)", ts, (t) => a.sample(t), { sym: "psi" }),
         line("envelope", ts, (t) => a.sample(t, true), { dashed: true }),
@@ -464,16 +501,17 @@ const baseDefs: PlotDef[] = [
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [43, 125] },
     calls:
-      "emittedPulse.model({geometry:'dish'|'disk'|'rings', timing:'focus', frequency}).at([24,0,0]).sample(t, true)",
+      "emittedPulse.model({geometry:'dish'|'disk'|'rings', timing:'focus', frequency}).at([24,0,0]).sample(t, true) (sampled at detail × the base count)",
     formulas: ["paper-eq15"],
     params: [
       { id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 },
+      RESOLUTION,
     ],
     axes: { x: { label: "time t", sym: "t", unit: "s" }, y: { label: "envelope |ψ|", sym: "psi" } },
     series: (get, p) =>
       ["dish", "disk", "rings"].map((g) => {
         const a = pulse(get, g, p.frequency).at([24, 0, 0]);
-        return line(g, a ? lin(0, a.latest + 2e-8, 500) : [], (t) => a?.sample(t, true));
+        return line(g, a ? lin(0, a.latest + 2e-8, detailed(p, 500)) : [], (t) => a?.sample(t, true));
       }),
   },
   {
@@ -481,18 +519,27 @@ const baseDefs: PlotDef[] = [
     title: "Steady beam along the axis and across the focus",
     topics: ["temporal-laser", "eight-lasers"],
     source: { file: "lab/emitted-pulse.js", lines: [93, 111] },
-    calls: "emittedPulse.model({geometry:'dish', timing:'focus', frequency}).steady([x,y,0])",
+    calls:
+      "emittedPulse.model({geometry:'dish', timing:'focus', frequency}).steady([x,y,0]) (sampled at detail × the base count)",
     params: [
       { id: "frequency", sym: "f", label: "frequency (Hz)", min: 25e6, max: 100e6, step: 1e6, value: 50e6 },
+      RESOLUTION,
     ],
     axes: { x: { label: "position", unit: "m" }, y: { label: "steady |ψ|", sym: "psi" } },
     series: (get, p) => {
       const m = pulse(get, "dish", p.frequency);
       return [
-        line("along the axis (x)", lin(-20, 60, 321), (x) => m.steady([x, 0, 0]), { sym: "psi" }),
-        line("across the focus (y − 0, at x = 24)", lin(-12, 12, 241), (y) => m.steady([24, y, 0]), {
-          dashed: true,
+        line("along the axis (x)", lin(-20, 60, detailed(p, 641)), (x) => m.steady([x, 0, 0]), {
+          sym: "psi",
         }),
+        line(
+          "across the focus (y − 0, at x = 24)",
+          lin(-12, 12, detailed(p, 481)),
+          (y) => m.steady([24, y, 0]),
+          {
+            dashed: true,
+          },
+        ),
       ];
     },
   },
@@ -610,10 +657,12 @@ const baseDefs: PlotDef[] = [
     title: "Level 14 radiation shells: the clock-rate staircase",
     topics: ["time-stasis-chamber", "load-bearing-crystal"],
     source: { file: "lab/stasis-shells.js", lines: [44, 100] },
-    calls: "stasisShells.create(preset, innerRadius, C, G).frame(.25).rateAt(r)",
+    calls:
+      "stasisShells.create(preset, innerRadius, C, G).frame(.25).rateAt(r) (sampled at detail × the base count)",
     formulas: ["code-shell"],
     params: [
       { id: "innerRadius", sym: "r", label: "inner radius (m)", min: 1, max: 10000, step: 1, value: 1 },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
@@ -626,7 +675,7 @@ const baseDefs: PlotDef[] = [
       return ["nested", "compact", "radiation"].map((name) => {
         const m = S.create(name, p.innerRadius, L.C, L.G);
         const f = m.frame(0.25);
-        return line(name, log(p.innerRadius / 2, m.radius * 4, 300), (r) => f.rateAt(r));
+        return line(name, log(p.innerRadius / 2, m.radius * 4, detailed(p, 300)), (r) => f.rateAt(r));
       });
     },
   },
@@ -636,9 +685,9 @@ const baseDefs: PlotDef[] = [
     title: "Clock rate through the assembled Time Stasis Chamber",
     topics: ["time-stasis-chamber", "stored-waves", "room-wall", "outer-wall", "stasis-core"],
     source: { file: "lab/calm-chamber.js", lines: [34, 61] },
-    calls: "calmChamber.create(part).rateAt(r, fill)",
+    calls: "calmChamber.create(part).rateAt(r, fill) (sampled at detail × the base count)",
     formulas: ["code-calm-exterior"],
-    params: [{ id: "fill", sym: "fill", label: "fill", min: 0, max: 1, step: 0.01, value: 1 }],
+    params: [{ id: "fill", sym: "fill", label: "fill", min: 0, max: 1, step: 0.01, value: 1 }, RESOLUTION],
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
       y: { label: "clock rate", sym: "nu", scale: "log" },
@@ -646,7 +695,7 @@ const baseDefs: PlotDef[] = [
     note: "Every rate here is his exact static GR solve, exported by studies/calm_export.py into calm-chamber-data.js. Single parts do not depend on fill.",
     series: (get, p) => {
       const C = get<Any>("calmChamber");
-      const rs = log(0.3, 3000, 300);
+      const rs = log(0.3, 3000, detailed(p, 300));
       const all = C.create("calm-all");
       return [
         line("whole chamber", rs, (r) => all.rateAt(r, p.fill), { sym: "nu" }),
@@ -662,11 +711,13 @@ const baseDefs: PlotDef[] = [
     title: "Filling: the room clock as the store fills",
     topics: ["fill", "clock-result"],
     source: { file: "lab/calm-chamber.js", lines: [43, 61] },
-    calls: "calmChamber.create('calm-all').rateAt(0, fillAt(t)), .elapsed(0, t)",
+    calls:
+      "calmChamber.create('calm-all').rateAt(0, fillAt(t)), .elapsed(0, t) (sampled at detail × the base count)",
+    params: [RESOLUTION],
     axes: { x: { label: "far-away time t", sym: "t", unit: "s" }, y: { label: "value" } },
-    series: (get) => {
+    series: (get, p) => {
       const all = get<Any>("calmChamber").create("calm-all");
-      const ts = lin(0, all.period, 200);
+      const ts = lin(0, all.period, detailed(p, 200));
       return [
         line("room clock rate", ts, (t) => all.rateAt(0, all.fillAt(t)), { sym: "nu" }),
         line("room clock elapsed (s)", ts, (t) => all.elapsed(0, t), { dashed: true }),
@@ -678,17 +729,18 @@ const baseDefs: PlotDef[] = [
     title: "Stored wave energy between the walls",
     topics: ["stored-waves"],
     source: { file: "lab/calm-chamber.js", lines: [61, 62] },
-    calls: "calmChamber.create('calm-all').energyAt(r)",
+    calls: "calmChamber.create('calm-all').energyAt(r) (sampled at detail × the base count)",
+    params: [RESOLUTION],
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
       y: { label: "wave energy density", sym: "uE", unit: "J/m³", scale: "log" },
     },
-    series: (get) => {
+    series: (get, p) => {
       const all = get<Any>("calmChamber").create("calm-all");
       return [
         line(
           "energy",
-          log(5, 3000, 300),
+          log(5, 3000, detailed(p, 300)),
           (r) => {
             const e = all.energyAt(r);
             return e > 0 ? e : null;

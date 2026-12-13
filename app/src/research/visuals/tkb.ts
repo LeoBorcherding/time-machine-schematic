@@ -897,6 +897,17 @@ function kitSheet(get: LabGetter, layers: number, tuning: number, d: number) {
   return { sites, inc, sol: get<Any>("createTemporalCrystal")().solve(sites, k, tuning, inc) };
 }
 
+/** His radii with k − 1 log-spaced radii between each pair (½: every other one of his). */
+function between(radii: number[], k: number): number[] {
+  if (k < 1) return radii.filter((_, i) => i % 2 === 0 || i === radii.length - 1);
+  const n = Math.max(1, Math.round(k));
+  return radii.flatMap((r, i) => {
+    const next = radii[i + 1];
+    if (next == null) return [r];
+    return Array.from({ length: n }, (_, j) => (j === 0 ? r : r * (next / r) ** (j / n)));
+  });
+}
+
 export const CALM_PARTS = [
   "calm-core",
   "calm-wall",
@@ -914,25 +925,26 @@ function calmProfile(part: string, index: number): PlotDef {
     topics: ["time-stasis-chamber", "fill"],
     source: { file: "lab/calm-chamber.js", lines: [42, 62] },
     calls:
-      "calmChamber.create(part).rateAt(r, fillAt(t)) over calmChamberData.radii and at calmChamber.probes",
-    params: [{ ...PART, value: index }],
+      "calmChamber.create(part).rateAt(r, fillAt(t)) over calmChamberData.radii (detail − 1 log-spaced radii added between each pair) and at calmChamber.probes",
+    params: [{ ...PART, value: index }, RESOLUTION],
     animate: true,
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
       y: { label: "clock rate of a held clock", sym: "nu", unit: "s/s", scale: "log" },
     },
-    note: "What his cutaway colours: the rate of a clock held at each radius, for the part chosen in his Component menu, with his six probe clocks. Only the whole chamber and the lasers fill over time: Play runs his period once in his 9.5 s, and a still is his phase 0, as his Component menu opens it. The dot shells, wave streaks, laser beams and the passenger figure of his picture are drawings.",
+    note: "What his cutaway colours: the rate of a clock held at each radius (his tabulated radii at 1× Resolution; finer adds radii between them), for the part chosen in his Component menu, with his six probe clocks. Only the whole chamber and the lasers fill over time: Play runs his period once in his 9.5 s, and a still is his phase 0, as his Component menu opens it. The dot shells, wave streaks, laser beams and the passenger figure of his picture are drawings.",
     series: (get, p, t) => {
       const M = calmModel(get, p);
       const radii: number[] = get<Any>("calmChamberData").radii;
       const fill: number = M.fillAt(once(t) * M.period);
+      const curve = between(radii, p.detail ?? 1);
       return [
         {
           kind: "line",
           sym: "nu",
           label: `${M.name} · ${M.short}${M.part === "calm-all" || M.part === "calm-lasers" ? ` · fill ${Math.round(100 * fill)}%` : ""}`,
-          x: radii,
-          y: radii.map((r) => M.rateAt(r, fill)),
+          x: curve,
+          y: curve.map((r) => M.rateAt(r, fill)),
         },
         ...M.probes.map(
           (q: Any): Series => ({
@@ -1140,38 +1152,123 @@ function crossSection(
   };
 }
 
+/** His Level 15 part 1 configuration (viewer.js:124): the Level 1 chamber with the sync pattern. */
+const chargeChamber = (get: LabGetter): Any =>
+  memo(get, "tkb-charge-chamber", () => ({ ...lab(get).configuration(1, 0, false, "all"), pattern: "sync" }));
+/**
+ * His view's clock (readState, frameState; viewer.js:159-161, 624-626, 2671): phase runs 0 → 1 in 9.5 s
+ * and time = phase · period, where period is the 5 s cycle or four magnet spins (2 s), the shorter.
+ */
+export const chamberTime = (get: LabGetter, t: number) => {
+  const cfg = chargeChamber(get);
+  const period = Math.min(cfg.period, 4 / get<Any>("temporalSources").defaultSpin(cfg));
+  return ((Math.max(0, t) / 9.5) % 1) * period;
+};
+/** His body tones and trail colours (viewer.js:913, 924). */
+const TONE = { core: "#ffe5b2", body: "#ded3b9", magnet: "#bcecff" };
+const TRAIL = { body: "#e2c48c", magnet: "#67bbec" };
+
 export const defs: PlotDef[] = [
   {
     id: "l15-chamber-scene",
     title: "1 · New base Time Chamber · charged sphere pairs breathing in sync",
     topics: ["breathing-chamber", "temporal-charge"],
     source: { file: "lab/model.js", lines: [43, 70] },
-    calls: "fieldLab.chamberLocal(t, fieldLab.research.s, 'sync')",
+    calls:
+      "cfg = {...fieldLab.configuration(1, 0, false, 'all'), pattern: 'sync'}; fieldLab.chamberLocal(time, fieldLab.research.s, 'sync') at time = phase · min(cfg.period, 4 / temporalSources.defaultSpin(cfg)); trails fieldLab.snapshot(cfg, phase − 0.45 s · (1 − i/steps), true) for 144·detail steps (his 36 among them); envelope fieldLab.chamberFrame(time, cfg.scale) at 72·detail points; springs and breath rings his paintChargeChamber(list, f)",
+    params: [RESOLUTION],
+    his: ["paintChargeChamber"],
     dims: 3,
     animate: true,
-    axes: { x: metres("x", [-2.4, 2.4]), y: metres("y", [-2.4, 2.4]), z: metres("z", [-2.4, 2.4]) },
-    note: "The ten solids of his Level 1 chamber with the three sphere pairs breathing in step, as Level 15's first part sets it (viewer.js:123). Time runs in his chamber seconds. Dot sizes are not to scale.",
-    series: (get, _p, t) => {
+    axes: { x: metres("x", [-3.2, 3.2]), y: metres("y", [-3.2, 3.2]), z: metres("z", [-3.2, 3.2]) },
+    note: "The ten solids of his Level 1 chamber with the three sphere pairs breathing in step, as Level 15's first part sets it (viewer.js:123). Play runs his view's loop: one 2 s window of chamber time (his period, the shorter of the 5 s chamber cycle and four magnet spins) every 9.5 s. Trails are his Level 1 trails, the last 0.45 s of motion (viewer.js:906-913); the three dashed circles are his clearance envelope turning with the chamber; the coil springs and the two expanding breath rings are his paintChargeChamber, drawn at his view's scale. Dot sizes are not to scale.",
+    series: (get, p, t) => {
       const L = lab(get);
-      const parts: Any[] = L.chamberLocal(t, L.research.s, "sync");
+      const cfg = chargeChamber(get);
+      const period = Math.min(cfg.period, 4 / get<Any>("temporalSources").defaultSpin(cfg));
+      const time = chamberTime(get, t);
+      const parts: Any[] = L.chamberLocal(time, L.research.s, "sync");
       const of = (type: string) => parts.filter((q) => q.type === type);
       const reach = Math.hypot(...(of("body")[0].p as number[]));
+      const phase = (((time / cfg.period) % 1) + 1) % 1;
+      // His trails (viewer.js:907-913): snapshots over the last 0.45 s; his 36 steps at Level 1 are every
+      // fourth of these 144, so the trail bends smoothly through his points.
+      const steps = detailed(p, 145) - 1;
+      const span = 0.45 / cfg.period;
+      const frames = Array.from(
+        { length: steps + 1 },
+        (_, i) => L.snapshot(cfg, phase - span * (1 - i / steps), true).bodies as Any[],
+      );
+      const trail = (type: string): Any[] =>
+        (frames[0] as Any[]).flatMap((b, i) =>
+          b.type === type ? [...frames.map((fr) => fr[i].p), [Number.NaN, Number.NaN, Number.NaN]] : [],
+        );
+      // His clearance envelope (viewer.js:915-921), turning with the chamber.
+      const Q = L.chamberFrame(phase * cfg.period, cfg.scale);
+      const m = detailed(p, 73) - 1;
+      const envelope: Any[] = (
+        [
+          [
+            [1, 0, 0],
+            [0, 1, 0],
+          ],
+          [
+            [0, 1, 0],
+            [0, 0, 1],
+          ],
+          [
+            [0, 0, 1],
+            [1, 0, 0],
+          ],
+        ] as number[][][]
+      ).flatMap(([a, b]) => {
+        const u = Q(a);
+        const v = Q(b);
+        return [
+          ...Array.from({ length: m + 1 }, (_, i) => {
+            const c = Math.cos((TAU * i) / m);
+            const d = Math.sin((TAU * i) / m);
+            return [0, 1, 2].map((k) => cfg.envelope * (c * u[k] + d * v[k]));
+          }),
+          [Number.NaN, Number.NaN, Number.NaN],
+        ];
+      });
+      // His Level 15 overlay (viewer.js:2223-2244) on a list that records his segments.
+      const springs: Any[] = [];
+      const rings: Any[] = [];
+      const side = 1.06 * Math.max(cfg.extent, Math.min(1.35 * cfg.extent, cfg.near));
+      get<(list: Any, f: Any) => void>("his:paintChargeChamber")(
+        {
+          seg: (a: Any, b: Any, rgb: number[]) =>
+            (rgb[0] === 145 ? springs : rings).push(a, b, [Number.NaN, Number.NaN, Number.NaN]),
+          custom: () => {},
+        },
+        { bodies: { bodies: parts }, project: (q: Any) => q, gravityPhase: phase, side },
+      );
       return [
         pts(
-          `${of("body").length} mass spheres · ${reach.toFixed(3)} m from the centre`,
+          `${of("body").length} mass spheres · ${reach.toFixed(3)} m from the centre · chamber time ${time.toFixed(3)} s of his ${period} s window`,
           of("body").map((q) => q.p),
-          { size: 7 },
+          { size: 7, color: TONE.body },
         ),
         pts(
           `${of("magnet").length} Orbit Magnets`,
           of("magnet").map((q) => q.p),
-          { size: 4 },
+          { size: 4, color: TONE.magnet },
         ),
         pts(
           "Core Magnet",
           of("core").map((q) => q.p),
-          { size: 4 },
+          { size: 4, color: TONE.core },
         ),
+        path("Sphere trails, last 0.45 s", trail("body"), { color: TRAIL.body }),
+        path("Orbit Magnet trails, last 0.45 s", trail("magnet"), { color: TRAIL.magnet }),
+        path(`Clearance envelope, radius ${cfg.envelope.toFixed(3)} m`, envelope, {
+          color: "#96b6ce",
+          dashed: true,
+        }),
+        path("Core Magnet volume spring to each sphere", springs, { color: "#91dcff" }),
+        path("Breath rings (drawn to the scene's scale)", rings, { color: "#78c8ff" }),
       ];
     },
   },
@@ -1208,15 +1305,15 @@ export const defs: PlotDef[] = [
     title: "Chamber beam clock-rate trace",
     topics: ["hyper-time-cube"],
     source: { file: "lab/chamber-beam.js", lines: [44, 60] },
-    calls: `${icosaCalls("", "sample(probes[i].p, true)")}; emittedPulse.timeline(periodSeconds, count, probes).read(i, time).lag`,
-    params: ICOSA_PARAMS,
+    calls: `${icosaCalls("", "sample(probes[i].p, true)")} at 960·detail + 1 times in his window (his 120 steps among them); emittedPulse.timeline(periodSeconds, count, probes).read(i, time).lag`,
+    params: [...ICOSA_PARAMS, RESOLUTION],
     animate: true,
     his: ["sci", "beamTime|beamView"],
     axes: {
       x: { label: "time in his 50 s run", sym: "t", unit: "s" },
       y: { label: "drive on − drive off clock rate", sym: "Lam" },
     },
-    note: "His wave-trace window (viewer.js:2312-2322): min(5, 3/f) seconds around the cursor, 120 steps. The accumulated lag is his timeline's trapezoid sum over the run, built with his own step count (viewer.js:2555-2556).",
+    note: "His wave-trace window (viewer.js:2312-2322): min(5, 3/f) seconds around the cursor, sampled eight times as finely as his 120 steps (his steps among them): his 120 steps alias the clocks' fast swing, about 140 turning points in the 5 s window. The samples sit on a grid fixed in time, so the trace scrolls instead of re-solving. The accumulated lag is his timeline's trapezoid sum over the run, built with his own step count (viewer.js:2555-2556).",
     series: (get, p, t) => {
       const sel = beamSel(get, p, {});
       const S = study(get);
@@ -1224,13 +1321,25 @@ export const defs: PlotDef[] = [
       const time = beamTime(get, sel, t);
       const span = Math.min(5, 3 / sel.selected.frequencyHz);
       const start = Math.max(0, Math.min(time - span / 2, period - span));
-      const ts = lin(start, start + span, 121);
+      const n = detailed(p, 961);
       const sample = (u: number): number[] => {
         const g = beamFrame(get, sel, u);
         return g.probes.map((q: Any) => g.sample(q.p, true) ?? 0);
       };
-      const rows = ts.map(sample);
       const key = [sel.lengthScale, sel.control, sel.channel, sel.selected.frequencyHz].join("/");
+      // His window's steps, on a grid fixed in time so a playing window only solves the steps it gains.
+      const step = span / (n - 1);
+      const k0 = Math.floor(start / step + 1e-9);
+      const ts = Array.from({ length: n }, (_, i) => (k0 + i) * step);
+      const cache = slot(get, "near-rows", `${key}/${step}`, () => new Map<number, number[]>());
+      const rows = ts.map((u, i) => {
+        const hit = cache.get(k0 + i);
+        if (hit) return hit;
+        const r = sample(u);
+        cache.set(k0 + i, r);
+        return r;
+      });
+      if (cache.size > 8 * n) for (const k of [...cache.keys()]) if (k < k0 || k >= k0 + n) cache.delete(k);
       const tl = slot(get, "near-timeline", key, () => {
         const count = Math.ceil(period * Math.max(48, 16 * sel.selected.frequencyHz));
         const tlm = get<Any>("emittedPulse").timeline(period, count, [{}, {}]);
@@ -1359,18 +1468,18 @@ export const defs: PlotDef[] = [
     title: "Chamber beam clock-rate trace · one pulse at five clocks",
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [52, 149] },
-    calls: `m = ${BEAM_CALL}; m.lag(m.at(probe.p).sample(t)); accumulated = m.at(probe.p).integral(t) + emittedPulse.timeline(m.period, 1536, m.probes) of m.nonlinearLag(…).read(i, t).lag`,
-    params: beamParams(0, 0),
+    calls: `m = ${BEAM_CALL}; m.lag(m.at(probe.p).sample(t)) at 256·detail + 1 times over the period; accumulated = m.at(probe.p).integral(t) + emittedPulse.timeline(m.period, 1536, m.probes) of m.nonlinearLag(…).read(i, t).lag`,
+    params: [...beamParams(0, 0), RESOLUTION],
     animate: true,
     his: ["sci"],
     axes: {
       x: { label: "time since firing", sym: "t", unit: "ns" },
       y: { label: "instantaneous fractional lag", sym: "Lam" },
     },
-    note: "His five receiver clocks over one period, with his own timeline (viewer.js:2555-2569). The focus/off-axis figure is the squared ratio of the two peak envelopes his timeline loop collects. The accumulated lag is what his clock cards print: his exact integral of the linear part plus his timeline of the non-linear excess (square-root coupling). Play runs the period once in his 9.5 s; a still is his phase 0.",
+    note: "His five receiver clocks over one period (256 steps at 1× Resolution), with his own timeline (viewer.js:2555-2569). The focus/off-axis figure is the squared ratio of the two peak envelopes his timeline loop collects. The accumulated lag is what his clock cards print: his exact integral of the linear part plus his timeline of the non-linear excess (square-root coupling). Play runs the period once in his 9.5 s; a still is his phase 0.",
     series: (get, p, t) => {
       const m = beamModel(get, p);
-      const s = slot(get, "pulse-trace", beamKey(p), () => {
+      const s = slot(get, "pulse-trace", `${beamKey(p)}/${p.detail}`, () => {
         const paths: Any[] = m.probes.map((q: Any) => m.at(q.p));
         const count = 1536;
         const tl = get<Any>("emittedPulse").timeline(m.period, count, m.probes);
@@ -1387,7 +1496,7 @@ export const defs: PlotDef[] = [
           excess.advance((u: number) => paths.map((a) => m.nonlinearLag(a.sample(u))), count + 1);
         const integrated = (i: number, u: number): number =>
           paths[i].integral(u) + (excess.read(i, u)?.lag ?? 0);
-        const ts = lin(0, m.period, 257);
+        const ts = lin(0, m.period, detailed(p, 257));
         const ys = paths.map((a) => ts.map((u) => m.lag(a.sample(u)) as number));
         return {
           paths,
@@ -1770,10 +1879,11 @@ export const defs: PlotDef[] = [
     topics: ["time-stasis-chamber"],
     source: { file: "lab/stasis-shells.js", lines: [69, 100] },
     calls:
-      "stasisShells.create(preset, innerRadius, fieldLab.C, fieldLab.G).frame(i/180).rate, .frame(phase).elapsed, .mean, .period",
+      "stasisShells.create(preset, innerRadius, fieldLab.C, fieldLab.G).frame(i/(180·detail)).rate, .frame(phase).elapsed, .mean, .period",
     params: [
       choice("preset", "Shell arrangement", LABELS["stasis-shell-preset"], 0),
       { id: "innerRadius", sym: "r", label: "inner radius (m)", min: 1, max: 10000, step: 1, value: 1 },
+      RESOLUTION,
     ],
     animate: true,
     axes: {
@@ -1781,18 +1891,19 @@ export const defs: PlotDef[] = [
       y: { label: "center clock rate", sym: "nu", unit: "s/s" },
     },
     his: ["duration"],
-    note: "His 181 samples over one period (viewer.js:2153-2170), from 0 s to his period (one hour for the stationary arrangements, one breath of a few milliseconds for the breathing one), with his 0.01 target and a cursor at the phase. Play runs the period once in his 9.5 s; a still is his phase 0.",
+    note: "His 181 samples over one period at 1× Resolution (viewer.js:2153-2170), from 0 s to his period (one hour for the stationary arrangements, one breath of a few milliseconds for the breathing one), with his 0.01 target and a cursor at the phase. Play runs the period once in his 9.5 s; a still is his phase 0.",
     series: (get, p, t) => {
       const L = lab(get);
       const name = pick(OPTIONS["stasis-shell-preset"], p.preset);
-      const m = slot(get, "shell-trace", `${name}/${p.innerRadius}`, () => {
+      const n = detailed(p, 181);
+      const m = slot(get, "shell-trace", `${name}/${p.innerRadius}/${n}`, () => {
         const model = get<Any>("stasisShells").create(
           name,
           Math.max(1, Math.min(10000, p.innerRadius)),
           L.C,
           L.G,
         );
-        return { model, rates: Array.from({ length: 181 }, (_, i) => model.frame(i / 180).rate as number) };
+        return { model, rates: Array.from({ length: n }, (_, i) => model.frame(i / (n - 1)).rate as number) };
       });
       const phase = once(t);
       const now = m.model.frame(phase);
@@ -1805,7 +1916,7 @@ export const defs: PlotDef[] = [
           kind: "line",
           sym: "nu",
           label: `Center clock rate ${now.rate.toPrecision(5)} s/s · cycle mean ${m.model.mean.toPrecision(5)} s/s · 0 s to ${duration(T)}`,
-          x: lin(0, 1, 181).map((f) => f * T),
+          x: lin(0, 1, n).map((f) => f * T),
           y: m.rates,
         },
         {
@@ -1825,11 +1936,12 @@ export const defs: PlotDef[] = [
     topics: ["temporal-balance"],
     source: { file: "lab/stasis-focus.js", lines: [50, 72] },
     calls:
-      "stasisFocus.create({focus: 10^L, zone, storage: storage ms / 1000}, fieldLab.C, fieldLab.G).{samples, rateAt(r), mean, compactness, radius, energy, mass, steering, carrier, power, stable}",
+      "stasisFocus.create({focus: 10^L, zone, storage: storage ms / 1000}, fieldLab.C, fieldLab.G).{samples, rateAt(r) at 60·detail radii outside, mean, compactness, radius, energy, mass, steering, carrier, power, stable}",
     params: [
       { id: "L", sym: "L", label: "focus, log₁₀", min: 0, max: 14, step: 0.01, value: 7.78 },
       { id: "zone", label: "uniform zone (m)", min: 0.1, max: 100, step: 0.1, value: 1 },
       { id: "storage", label: "storage (ms)", min: 0.01, max: 100000, step: 0.01, value: 5.15 },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
@@ -1856,7 +1968,7 @@ export const defs: PlotDef[] = [
         },
         line(
           `outside · radius ${sci(F.radius)} m · energy ${sci(F.energy)} J (${sci(F.mass)} kg) · power ${sci(F.power)} W · steering time ${sci(F.steering)} s · carrier ${sci(F.carrier)} Hz`,
-          log(F.radius, 30 * F.radius, 60),
+          log(F.radius, 30 * F.radius, detailed(p, 60)),
           (r) => F.rateAt(r),
           { dashed: true },
         ),
@@ -1871,19 +1983,19 @@ export const defs: PlotDef[] = [
     topics: ["fill", "time-stasis-chamber"],
     source: { file: "lab/calm-chamber.js", lines: [43, 60] },
     calls:
-      "calmChamber.create(part).rateAt(probes[probe].r, fillAt(T·i/160)) for the passenger and the selected probe, .elapsed(0, t), .period",
-    params: [PART, choice("probe", "Clock (his click on a probe)", CALM_PROBE_LABELS, 0)],
+      "calmChamber.create(part).rateAt(probes[probe].r, fillAt(T·i/(160·detail))) for the passenger and the selected probe, .elapsed(0, t), .period",
+    params: [PART, choice("probe", "Clock (his click on a probe)", CALM_PROBE_LABELS, 0), RESOLUTION],
     animate: true,
     his: ["duration"],
     axes: {
       x: { label: "far-away time", sym: "t", unit: "s" },
       y: { label: "clock rate", sym: "nu", unit: "s/s", scale: "log", range: [0.005, 1] },
     },
-    note: "His wave-trace tab for the calm chamber (viewer.js:2134-2151): 161 samples over one period for the passenger and, when another probe is selected, that probe; rates under 0.005 s/s sit on his axis floor. Play runs the period once in his 9.5 s and a still is his phase 0. Single parts do not change in time, so their lines are flat. The passenger's elapsed time (his clock card) is his own integral.",
+    note: "His wave-trace tab for the calm chamber (viewer.js:2134-2151): 161 samples over one period (1× Resolution) for the passenger and, when another probe is selected, that probe; rates under 0.005 s/s sit on his axis floor. Play runs the period once in his 9.5 s and a still is his phase 0. Single parts do not change in time, so their lines are flat. The passenger's elapsed time (his clock card) is his own integral.",
     series: (get, p, t) => {
       const M = calmModel(get, p);
       const T: number = M.period;
-      const ts = lin(0, T, 161);
+      const ts = lin(0, T, detailed(p, 161));
       const now = once(t) * T;
       const fill: number = M.fillAt(now);
       const sel = pick<Any>(M.probes, p.probe);
@@ -1918,7 +2030,7 @@ export const defs: PlotDef[] = [
     topics: ["temporal-reflector"],
     source: { file: "lab/toolkit.js", lines: [232, 257] },
     calls:
-      "createTemporalCrystal().solve(13 × 13 sites per layer (layers) at spacing d, 2π·50e6/c, tuning, plane wave).field([x, d/2, z])",
+      "createTemporalCrystal().solve(13 × 13 sites per layer (layers) at spacing d, 2π·50e6/c, tuning, plane wave).field([x, d/2, z]) at the centres of his 168 × 104 cells × detail",
     params: [
       {
         id: "layers",
@@ -1931,16 +2043,18 @@ export const defs: PlotDef[] = [
       },
       { id: "tuning", label: "Chamber tuning", min: -3, max: 3, step: 0.02, value: -1.2 },
       choice("spacing", "Spacing", ["3 m · half a wavelength", "4.5 m", "2 m"], 0),
+      // his grid is already fine; past 2× a re-solve costs seconds
+      { ...RESOLUTION, max: 2, options: RESOLUTION.options?.filter((o) => o.value <= 2) },
     ],
     animate: true,
     axes: { x: metres("x (wave travels →)", [-21, 21]), y: metres("z", [-13, 13]) },
-    note: "His toolkit's own scene (toolkit.js:242-250): the same sites, wave number, tuning, incident wave and slice, at the centres of his 168 × 104 cells, on his fixed colour scale ±1.6; frames only turn the phase, on his 1.6 s cycle. Chambers are drawn where his picture draws them (every site, |z| ≤ 13 m). The labels give |ψ| at the points his two readouts average (behind the last sheet, and the echo in front); the percentages themselves and the Tune to resonance search are worked out inline in his toolkit and are not repeated.",
+    note: "His toolkit's own scene (toolkit.js:242-250): the same sites, wave number, tuning, incident wave and slice, at the centres of his 168 × 104 cells (1× Resolution; 2× halves them), on his fixed colour scale ±1.6; frames only turn the phase, on his 1.6 s cycle. Chambers are drawn where his picture draws them (every site, |z| ≤ 13 m). The labels give |ψ| at the points his two readouts average (behind the last sheet, and the echo in front); the percentages themselves and the Tune to resonance search are worked out inline in his toolkit and are not repeated.",
     series: (get, p, t) => {
       const layers = Math.max(1, Math.min(3, Math.round(p.layers)));
       const d = Number(pick(KIT_SPACING, p.spacing));
-      const nx = 168; // GW, GH (toolkit.js:240)
-      const ny = 104;
-      const s = slot(get, "kit", `${layers}/${p.tuning}/${d}`, () => {
+      const nx = Math.round(168 * (p.detail ?? 1)); // GW, GH (toolkit.js:240)
+      const ny = Math.round(104 * (p.detail ?? 1));
+      const s = slot(get, "kit", `${layers}/${p.tuning}/${d}/${nx}`, () => {
         const { sites, inc, sol } = kitSheet(get, layers, p.tuning, d);
         const re = new Float32Array(nx * ny);
         const im = new Float32Array(nx * ny);
@@ -2172,10 +2286,13 @@ export const visuals: Visual[] = [
     {
       shows:
         "A 3D waterfall with two lanes (inside clock, outside clock): drive-on minus drive-off clock rate against time in a window of min(5, 3/f) seconds around the cursor, 120 steps, a zero line per lane, a cursor, and a note with the shared ± scale and the window's times. Same controls as the icosahedron scene.",
-      live: "The same two traces on one pair of axes (rate against seconds), the same window and step count, a cursor and a zero line; labels give each clock's rate now and its accumulated lag from his timeline, and the cursor label his note (shared scale and window times in his formats). Same four menus and defaults.",
+      live: "The same two traces on one pair of axes (rate against seconds), the same window sampled eight times as finely as his 120 steps (Resolution sets it), a cursor and a zero line; labels give each clock's rate now and its accumulated lag from his timeline, and the cursor label his note (shared scale and window times in his formats). Same four menus and defaults.",
       differences: [
         cos("Two lanes of a 3D waterfall are drawn as two lines on shared flat axes."),
         cos("Each label adds the accumulated lag, which the original shows on the clock cards."),
+        cos(
+          "Sampled at 960 steps (his 120 among them): his 120 steps alias the clocks' fast swing (about 140 turning points in the window), so his trace looks coarser than his function is.",
+        ),
         PLAY,
       ],
     },
@@ -2514,23 +2631,27 @@ export const visuals: Visual[] = [
     {
       shows:
         "The Level 1 chamber scene (Core Magnet, three Orbit Magnets, six spheres, its clock-lag field and probe clocks) with the three sphere pairs breathing in step, zig-zag springs from core to spheres, a glow and two expanding rings; a rider card with peak speed 0.26c and loss 62.6 s per hour. Controls: the Level 1 controls. The toolkit's first three steps circle the Core Magnet, the Orbit Magnets or the spheres.",
-      live: "The chamber's ten solids in 3D (metres) from his chamber function with the pattern fixed at sync, moving in his chamber seconds; the label gives the spheres' distance from the centre.",
+      live: "The chamber's ten solids in 3D (metres) from his chamber function with the pattern fixed at sync, on his view's clock (his 2 s window every 9.5 s), in his body tones; his 0.45 s trails, his turning clearance envelope, and his paintChargeChamber's coil springs and two expanding breath rings. The label gives the spheres' distance from the centre and the chamber time. Resolution sets the trail and envelope sampling.",
       differences: [
         miss(
           "Geometry only: the clock-lag field and probe clocks of the Level 1 scene are on the Level 1 plots.",
         ),
-        miss("The springs, glow and expanding rings are not drawn."),
+        miss("The spheres' glow at full breathing speed is not drawn."),
+        cos(
+          "Trails and breath rings are drawn at full strength; his fade with age (the engine has no line opacity here). Trails are sampled four times as densely as his 36 steps, through his points.",
+        ),
         miss("The rider card (0.26c, 62.6 s per hour) is not shown."),
         miss("The toolkit steps' highlight circles are not drawn."),
         miss("The Level 1 controls (speed, sources, probe distance) are not offered."),
         cos("Solids are dots of three sizes, not spheres to scale."),
       ],
       reason:
-        "The springs and wave rings are drawings. The rider card's numbers are formed inside his Level 1 render (viewer.js:171-177), which paints the page.",
+        "The glow is a canvas fill with no geometry. The rider card's numbers are formed inside his Level 1 render (viewer.js:171-177), which paints the page.",
     },
     [
       "lab/model.js:43 fieldLab.chamberLocal(t, s, 'sync')",
-      "lab/viewer.js:2223 paintChargeChamber (overlay)",
+      "lab/viewer.js:2223 paintChargeChamber (springs and breath rings, run unmodified)",
+      "lab/viewer.js:906 Level 1 trails (fieldLab.snapshot over the last 0.45 s), :915 clearance envelope (fieldLab.chamberFrame)",
     ],
     ["l15-chamber-scene"],
   ),

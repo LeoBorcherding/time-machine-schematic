@@ -66,8 +66,15 @@ function check(d: PlotDef, series: Series[]) {
       expect(s.x.length, `${d.id} ${s.label}`).toBeGreaterThan(0);
       expect(s.x.length).toBe(s.y.length);
       if (s.z) expect(s.z.length).toBe(s.x.length);
-      let ok = true;
-      for (const v of [...s.x, ...s.y, ...(s.z ?? [])]) ok &&= Number.isFinite(v);
+      // a line may break into runs at NaN (the engine starts a new run there); points may not
+      const xs = [...s.x];
+      const ys = [...s.y];
+      const zs = [...(s.z ?? [])];
+      const good = (i: number) =>
+        Number.isFinite(xs[i]) && Number.isFinite(ys[i]) && (!zs.length || Number.isFinite(zs[i]));
+      const gap = (i: number) =>
+        Number.isNaN(xs[i]) && Number.isNaN(ys[i]) && (!zs.length || Number.isNaN(zs[i]));
+      const ok = xs.every((_, i) => good(i) || (s.kind === "line" && gap(i))) && xs.some((_, i) => good(i));
       expect(ok, `${d.id} ${s.label}`).toBe(true);
     } else if (s.kind === "heatmap" || s.kind === "surface") {
       const v = s.kind === "heatmap" ? s.v : s.z;
@@ -312,9 +319,10 @@ describe("tkb covers every toolkit demo of levels 12-15", () => {
     expect(defaultParams(def("l14-shell-trace"))).toEqual({
       preset: index("stasis-shell-preset"),
       innerRadius: 1,
+      detail: 1,
     });
-    expect(defaultParams(def("l14-focus"))).toEqual({ L: 7.78, zone: 1, storage: 5.15 });
-    expect(defaultParams(def("kit-reflector"))).toEqual({ layers: 1, tuning: -1.2, spacing: 0 });
+    expect(defaultParams(def("l14-focus"))).toEqual({ L: 7.78, zone: 1, storage: 5.15, detail: 1 });
+    expect(defaultParams(def("kit-reflector"))).toEqual({ layers: 1, tuning: -1.2, spacing: 0, detail: 1 });
     expect(study.readings.length).toBe(54);
     expect(study.readings[15].frequencyHz).toBe(0.32);
     for (const v of ["3", "4.5", "2"]) expect(kitSrc).toContain(`<option value="${v}"`);
@@ -507,9 +515,9 @@ describe("tkb plotted values are his numbers", () => {
     const series = at("l12-near-trace");
     const inside = xy(series[0]);
     const outside = xy(series[1]);
-    expect(inside.x.length).toBe(121);
-    expect((inside.x[120] as number) - (inside.x[0] as number)).toBeCloseTo(5, 12);
-    for (const i of [0, 37, 120]) {
+    expect(inside.x.length).toBe(961);
+    expect((inside.x[960] as number) - (inside.x[0] as number)).toBeCloseTo(5, 12);
+    for (const i of [0, 37, 296, 960]) {
       const f = g("chamberBeam").frame(lab, study, sel, inside.x[i]);
       expect(inside.y[i]).toBe(f.sample(f.probes[0].p, true));
       expect(outside.y[i]).toBe(f.sample(f.probes[1].p, true));
@@ -526,16 +534,26 @@ describe("tkb plotted values are his numbers", () => {
     expect(inside.label).toContain("accumulated 0.000e+0 s");
     const later = xy(at("l12-near-trace", 6.3)[0]);
     expect(later.label).toContain(`accumulated ${tl.read(0, pace(6.3)).lag.toExponential(3)} s`);
-    for (const i of [3, 60, 119]) {
+    for (const i of [3, 60, 481, 959]) {
       const f = g("chamberBeam").frame(lab, study, sel, later.x[i]);
       expect(later.y[i]).toBe(f.sample(f.probes[0].p, true));
     }
   });
 
   it("base chamber: his ten solids with the pairs in step", () => {
-    for (const t of [0, 0.125, 1.7, 3.3]) {
+    // His view's clock: phase 0 → 1 in 9.5 s over his 2 s window (min of the 5 s cycle and 4 spins).
+    const cfg = { ...lab.configuration(1, 0, false, "all"), pattern: "sync" };
+    expect(Math.min(cfg.period, 4 / g("temporalSources").defaultSpin(cfg))).toBe(2);
+    for (const [play, near] of [
+      [0, 0],
+      [0.59375, 0.125],
+      [8.075, 1.7],
+      [9.5 + 2.375, 0.5],
+    ] as const) {
+      const t = ((play / 9.5) % 1) * 2;
+      expect(t).toBeCloseTo(near, 12);
       const parts = lab.chamberLocal(t, lab.research.s, "sync");
-      const series = at("l15-chamber-scene", t);
+      const series = at("l15-chamber-scene", play);
       const bodies = xy(series[0]);
       const want = parts.filter((q: Any) => q.type === "body");
       expect(bodies.x.length).toBe(6);
@@ -548,6 +566,16 @@ describe("tkb plotted values are his numbers", () => {
       for (const r of radii) expect(r).toBeCloseTo(radii[0], 9);
       if (t === 0) expect(radii[0]).toBeCloseTo(2, 9);
       if (t === 0.125) expect(radii[0]).toBeCloseTo(1.997, 3);
+      // trails end on his snapshot now and start 0.45 s back; the springs are his paintChargeChamber's
+      const spheres = xy(labelled(series, "Sphere trails"));
+      [spheres.x[144], spheres.y[144], spheres.z[144]].forEach(
+        (v, k) => void expect(v).toBeCloseTo(want[0].p[k], 12),
+      );
+      const back = lab
+        .chamberLocal(t - 0.45, lab.research.s, "sync")
+        .filter((q: Any) => q.type === "body")[0].p;
+      [spheres.x[0], spheres.y[0], spheres.z[0]].forEach((v, k) => void expect(v).toBeCloseTo(back[k], 12));
+      expect(xy(labelled(series, "volume spring")).x.length).toBe(6 * 22 * 3);
     }
   });
 

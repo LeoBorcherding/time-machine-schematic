@@ -460,29 +460,34 @@ describe("tka plots build from his functions", () => {
     timeout: 60_000,
   }, () => {
     const counts = [10, 80, 4480, 0, 2, 8, 13, 24, 216, 88, 264];
-    for (let level = 1; level <= 11; level++) {
-      const t = 1.7;
-      const series = build("toolkit-level-scene", { level }, t);
-      checkSeries(`scene L${level}`, series);
-      const c = defaults(level);
-      const period = c.kind === "chamber" ? Math.min(c.period, 4 / T.defaultSpin(c)) : c.period;
-      const bodies: { p: number[]; type: string }[] = R.frame(c, ((t / 9.5) % 1) * period).bodies;
-      expect(bodies.length).toBe(counts[level - 1]);
-      const drawn = series
-        .filter(
-          (s) =>
-            s.kind === "points" && /^\d+ (heavy|central|orbiting e|planet|Level 6|orbiting u)/.test(s.label),
-        )
-        .map(lp);
-      expect(drawn.reduce((n, s) => n + s.x.length, 0)).toBe(bodies.length);
-      const type = bodies[0]?.type;
-      if (type) {
-        const first = drawn[0];
-        const b = bodies.find((q) => q.type === type);
-        expect(first?.x[0]).toBe((b?.p[0] ?? 0) / sideOf(c));
-        expect(first?.z[0]).toBe((b?.p[2] ?? 0) / sideOf(c));
+    for (let level = 1; level <= 11; level++)
+      for (const t of [1.7, 0.4, 6.2, 9.5 + 3.1]) {
+        const series = build("toolkit-level-scene", { level }, t);
+        checkSeries(`scene L${level}`, series);
+        const c = defaults(level);
+        const period = c.kind === "chamber" ? Math.min(c.period, 4 / T.defaultSpin(c)) : c.period;
+        const bodies: { p: number[]; type: string }[] = R.frame(c, ((t / 9.5) % 1) * period).bodies;
+        expect(bodies.length).toBe(counts[level - 1]);
+        const drawn = series
+          .filter(
+            (s) =>
+              s.kind === "points" &&
+              /^\d+ (heavy|central|orbiting e|planet|Level 6|orbiting u)/.test(s.label),
+          )
+          .map(lp);
+        expect(drawn.reduce((n, s) => n + s.x.length, 0)).toBe(bodies.length);
+        const type = bodies[0]?.type;
+        if (type) {
+          const first = drawn[0];
+          const b = bodies.find((q) => q.type === type);
+          expect(first?.x[0]).toBe((b?.p[0] ?? 0) / sideOf(c));
+          expect(first?.z[0]).toBe((b?.p[2] ?? 0) / sideOf(c));
+          // every drawn body of that kind, not just the first, sits at his frame's position
+          const all = bodies.filter((q) => q.type === type);
+          expect(first?.x).toEqual(all.map((q) => (q.p[0] ?? 0) / sideOf(c)));
+          expect(first?.y).toEqual(all.map((q) => (q.p[1] ?? 0) / sideOf(c)));
+        }
       }
-    }
     // printed on his page: Level 4 cavity 3.453 µs/h and nearby 2.308 µs/h; Level 9 2,250 s/h; Level 10 2,517 s/h
     expect(labelled(build("toolkit-level-scene", { level: 4 }), "Inner cavity surface").label).toContain(
       "3.453 µs/h",
@@ -885,8 +890,14 @@ describe("tka plots build from his functions", () => {
       if (lines?.kind !== "line" || moments?.kind !== "line") throw new Error(`L${level}: no lines`);
       const wl = want.filter((w) => !white(w));
       const wm = want.filter(white);
-      expect(lines.x.length).toBe(3 * wl.length);
       expect(moments.x.length).toBe(3 * wm.length);
+      // the joined runs, back into his segments: each finite pair is one, coloured at its end
+      const segs: { k: number; i: number }[] = [];
+      for (let i = 1; i < lines.x.length; i++)
+        if (Number.isFinite(lines.x[i - 1] as number) && Number.isFinite(lines.x[i] as number))
+          segs.push({ k: segs.length, i });
+      expect(segs.length).toBe(wl.length);
+      expect(lines.x.length).toBeLessThan(2 * wl.length);
       // his line counts: 58 at level 1, 146 at level 2, 96 at level 3
       expect(lines.label).toContain(`${[58, 146, 96][level - 1]} field lines`);
       const step = Math.max(1, Math.floor(wl.length / 25));
@@ -894,12 +905,13 @@ describe("tka plots build from his functions", () => {
         const w = wl[k] as number[];
         // his colour for the segment, back out of the engine's field-magnetic map at our c
         expect(lines.colormap).toBe("field-magnetic");
-        const rgb = sampleColormap("field-magnetic", lines.c?.[3 * k] as number);
+        const j = (segs[k] as { i: number }).i;
+        const rgb = sampleColormap("field-magnetic", lines.c?.[j] as number);
         for (const i of [0, 1, 2])
           expect(Math.abs((rgb[i] as number) * 255 - (w[6 + i] as number))).toBeLessThanOrEqual(2);
-        expect(lines.x[3 * k]).toBe((w[0] as number) / f.side);
-        expect(lines.y[3 * k + 1]).toBe((w[4] as number) / f.side);
-        expect(lines.z?.[3 * k + 1]).toBe((w[5] as number) / f.side);
+        expect(lines.x[j - 1]).toBe((w[0] as number) / f.side);
+        expect(lines.y[j]).toBe((w[4] as number) / f.side);
+        expect(lines.z?.[j]).toBe((w[5] as number) / f.side);
       }
     }
     // 24 segments of the level 1 lines run along his field at their midpoint (his midpoint rule)
@@ -919,13 +931,15 @@ describe("tka plots build from his functions", () => {
     );
     if (lines?.kind !== "line") throw new Error("no lines");
     const side = sideOf(c);
-    const n = lines.x.length / 3;
+    const ends: number[] = [];
+    for (let i = 1; i < lines.x.length; i++)
+      if (Number.isFinite(lines.x[i - 1] as number) && Number.isFinite(lines.x[i] as number)) ends.push(i);
+    const n = ends.length;
     let checked = 0;
     for (let k = 0; k < n && checked < 24; k += Math.floor(n / 24)) {
-      const a = [lines.x[3 * k], lines.y[3 * k], lines.z?.[3 * k]].map((v) => (v as number) * side);
-      const b = [lines.x[3 * k + 1], lines.y[3 * k + 1], lines.z?.[3 * k + 1]].map(
-        (v) => (v as number) * side,
-      );
+      const j = ends[k] as number;
+      const a = [lines.x[j - 1], lines.y[j - 1], lines.z?.[j - 1]].map((v) => (v as number) * side);
+      const b = [lines.x[j], lines.y[j], lines.z?.[j]].map((v) => (v as number) * side);
       const d = b.map((v, i) => v - (a[i] as number));
       const len = Math.hypot(...d);
       const ba = fieldAt(a);
@@ -1086,9 +1100,9 @@ describe("tka plots build from his functions", () => {
         at.forEach((i, k) => {
           const w = want[n]?.[k] as number;
           // the lane is his δD scaled to its own largest |δD|, so ratios to the largest sample match
-          if (top) expect(l?.x[i]).toBe((period * i) / 256);
-          if (!top) expect(l?.y[i]).toBe(0);
-          else expect(Math.sign(l?.y[i] ?? 0)).toBe(Math.sign(w));
+          if (top) expect(l?.x[2 * i]).toBe((period * i) / 256);
+          if (!top) expect(l?.y[2 * i]).toBe(0);
+          else expect(Math.sign(l?.y[2 * i] ?? 0)).toBe(Math.sign(w));
         });
       });
       const mean = page(`clockLoss(data.${key})`);
