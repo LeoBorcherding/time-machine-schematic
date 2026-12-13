@@ -2,6 +2,7 @@
 // The expected demo list is derived from his files (time_machine.html, lab/viewer.js,
 // lab/toolkit.js); the plots run against his unmodified lab scripts in a node vm.
 import { describe, expect, it } from "vitest";
+import { sampleColormap } from "@/plot/colormap";
 import type { Series } from "@/plot/contract";
 import { hisClosure, hisProgram, hisText, topLevel } from "../his-source";
 import { nodeLab, nodePage, readRepoFile } from "../lab-node";
@@ -815,6 +816,11 @@ describe("tka plots build from his functions", () => {
       const step = Math.max(1, Math.floor(wl.length / 25));
       for (let k = 0; k < wl.length; k += step) {
         const w = wl[k] as number[];
+        // his colour for the segment, back out of the engine's field-magnetic map at our c
+        expect(lines.colormap).toBe("field-magnetic");
+        const rgb = sampleColormap("field-magnetic", lines.c?.[3 * k] as number);
+        for (const i of [0, 1, 2])
+          expect(Math.abs((rgb[i] as number) * 255 - (w[6 + i] as number))).toBeLessThanOrEqual(2);
         expect(lines.x[3 * k]).toBe((w[0] as number) / f.side);
         expect(lines.y[3 * k + 1]).toBe((w[4] as number) / f.side);
         expect(lines.z?.[3 * k + 1]).toBe((w[5] as number) / f.side);

@@ -1276,15 +1276,23 @@ export const defs: PlotDef[] = [
         }
         const fmt = (v: number) =>
           v >= 1e-3 ? `${get<(v: number) => string>("his:rounded")(v)} T` : `${v.toExponential(1)} T`;
-        out.push({
-          ...segLine(
+        // His paintLines hands each segment mix(palettes.magnetic, .35 + .65t) (viewer.js:826); find that
+        // position by running his own mix, so the engine's field-magnetic map paints his exact colour.
+        const at = memo(get, "tka-magnetic-mix", () => {
+          const mix = get<(stops: Any, t: number) => number[]>("his:mix");
+          const stops = get<Any>("his:palettes").magnetic;
+          const m = new Map<string, number>();
+          for (let k = 4000; k >= 0; k--) m.set(mix(stops, k / 4000).join(), k / 4000);
+          return m;
+        });
+        out.push(
+          segLine(
             `${norm.lines} field lines · Field strength: ${fmt(norm.min)} … ${fmt(norm.max)}`,
-            lines,
+            lines.map((s) => ({ ...s, v: Array.isArray(s.v) ? (at.get(s.v.join()) ?? Number.NaN) : s.v })),
             side,
             "field-magnetic",
           ),
-          c: undefined,
-        } as Series);
+        );
         if (arrows.length)
           out.push({
             ...segLine("Magnetic moments", arrows, side, "field-magnetic"),
@@ -2172,12 +2180,6 @@ const FIELD_DIFFS: Difference[] = [
   C("The loop is played in 48 steps (each step's grid is built once)."),
   M("Bodies, guide curves and probe markers are not drawn on the layer plots (they are on the level scene)."),
   M("The legend's colour bar is not drawn; its title and range are in the label."),
-  M(
-    "Seen in the side-by-side shots (shots/field-compare-*.png): the engine does not yet draw the per-segment colour (`c`) of his lattice and contour segments or the heat map's `contours`, so his contour lines show in one colour and his sign colours (magenta adds, green removes) only on the heat map (the heat map's contours are drawn as his own segment lines instead). The data carries them.",
-  ),
-  M(
-    "Seen in the interference well shots: the engine colours a surface by its own height between that frame's min and max and ignores the series `range`. His well hangs down by −0.6 × his normalized value, so where interference adds energy (his magenta pits) our well shows green and his green ridges show magenta, and zero is not the middle colour. The depths equal his at every node; only the colour is flipped.",
-  ),
   C("The flat heat map keeps the plot panel's aspect, so his square plane can show as a rectangle."),
   C(
     "His perspective camera frames the scene closer than our axes (which span his whole view half-width), so the same lines and wells look larger on his canvas.",
