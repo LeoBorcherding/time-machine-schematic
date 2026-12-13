@@ -220,6 +220,7 @@ const cutaway = (o: {
     : "calmChamber.create('calm-all').rateAt(r, fillAt(t)); calmChamber.inventory.{room_radius, waves_start, outer_radius, fill_seconds}, on a (120·detail + 1)² grid",
   params: [RESOLUTION],
   animate: true,
+  aspect: "equal",
   axes: {
     x: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
     y: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
@@ -380,6 +381,7 @@ export const defs: PlotDef[] = [
     },
     calls:
       "stasis_envelope2.run(1.0, 0, 0, 0.088, 0.0086), run(0.8, -0.9, 0.9, 0.088, 0.0086): Ro, M × calmChamber.inventory.room_radius; calmChamber.inventory.off_clock",
+    aspect: "equal",
     axes: {
       x: { label: "km", range: [-16.5, 16.5] },
       y: { label: "km", range: [-16.5, 16.5] },
@@ -566,6 +568,7 @@ export const defs: PlotDef[] = [
     source: { file: "lab/calm-chamber-data.js", lines: [2, 2] },
     calls:
       "fieldLab.C / calmChamber.inventory.outer_MHz / 2; calmChamber.inventory.{outer_chambers, outer_MHz}",
+    aspect: "equal",
     axes: {
       x: { label: "m", range: [-10.5, 10.5] },
       y: { label: "m", range: [-10.5, 10.5] },
@@ -959,25 +962,28 @@ export const visuals: Visual[] = [
     where: "index.html:723",
     shows:
       "Two wave-field panels, no axes. Left, 'One scaled Time Chamber': a plane wave passes one dot, which 'breathes with the wave and throws a little back in every direction'. Right, 'Wall units 3 m apart': three columns of seven dots; 'incoming + thrown back' in front, 'weaker transmission' behind, 'back layers catch what leaks through'. Header: '1.5 million Time Chambers on the outer boundary, at 50 MHz'. Caption: 'The outer-wall units are 3 m across.' No controls.",
-    live: "Seven neighbouring wall units as dots to scale on metre axes, 3 m apart, labelled 'Wall units 3 m apart · 1.5 million Time Chambers on the outer boundary, at 50 MHz'. No controls.",
+    live: "Seven neighbouring wall units as dots to scale on metre axes, 3 m apart, labelled 'Wall units 3 m apart · 1.5 million Time Chambers on the outer boundary, at 50 MHz'. The two wave panels are his toolkit's one-reflector solve at the same 50 MHz and 3 m spacing (the plots of the temporal-reflector GIF, whose panels this GIF repeats): one chamber in a plane wave, and his three-layer sheet. One control on those: Resolution.",
     differences: [
       {
-        severity: "missing-feature",
-        text: "Neither wave field is drawn: the incoming plane wave, the single chamber's scattered ripples, the standing pattern in front of the wall and the weaker field behind it.",
+        severity: "cosmetic",
+        text: "The wave panels are his toolkit's exact solve, not the GIF's drawing, so the patterns differ in detail; they are the same two plots as the temporal-reflector GIF's.",
       },
-      { severity: "missing-feature", text: "The left panel (one scaled Time Chamber) is not drawn." },
       {
-        severity: "missing-feature",
-        text: "One column of seven units, not three: the spacing of the back layers is not in his data.",
+        severity: "cosmetic",
+        text: "The unit plot draws one column of seven units; the three columns are in the sheet plot (his toolkit's layers 3 m apart).",
       },
       { severity: "cosmetic", text: "Metre axes with ticks are added." },
       {
         severity: "missing-feature",
-        text: "The texts 'breathes with the wave…', 'incoming + thrown back', 'weaker transmission', 'back layers catch what leaks through' and the caption 'The outer-wall units are 3 m across.' are not printed.",
+        text: "The caption 'The outer-wall units are 3 m across.' is not printed; the panel texts are the wave plots' labels.",
       },
     ],
-    sources: ["lab/calm-chamber-data.js:2 inventory.outer_chambers, outer_MHz", "lab/model.js fieldLab.C"],
-    plots: ["outer-wall-units"],
+    sources: [
+      "lab/calm-chamber-data.js:2 inventory.outer_chambers, outer_MHz",
+      "lab/model.js fieldLab.C",
+      "lab/toolkit.js:232 reflectorScene.solve (the wave panels)",
+    ],
+    plots: ["outer-wall-units", "one-chamber-wave", "reflector-sheet-wave"],
     status: "live",
     reason:
       "Both wave-field panels (single-chamber scattering and the sheet's reflection) are a drawing: no function of his computes the field of a 3 m, 50 MHz sheet of scaled chambers, so they are left out. Drawn: the units at their spacing, with the chamber count and frequency from the inventory.",

@@ -850,6 +850,7 @@ export const defs: PlotDef[] = [
       "emittedPulse.model({geometry:'single', timing:'flat', frequency, coupling:'square'}, fieldLab.C).at([x, y, 0]).sample(T), on a (160·detail + 1)² grid",
     params: [frequencyParam, RESOLUTION],
     animate: true,
+    aspect: "equal",
     axes: { x: { label: "x", unit: "m" }, y: { label: "y", unit: "m" } },
     note: "A cut through z = 0, 0 to 180 ns after firing on the GIF's clock (63 frames of 0.07 s, 180/62 ns apart, the last held), run continuously. Blue and gold mark the positive and negative parts of the wave. The colour is ψ × r: his wave value multiplied by the distance from the emitter so the 1/r falloff does not hide the outer ripples (display scaling; ψ itself is relative, his source amplitude is an arbitrary 0.45). Within 0.35 m of the emitter his at() gives no value.",
     series: (get, p, t) => {
@@ -858,6 +859,11 @@ export const defs: PlotDef[] = [
       const e: P3 = m.emitters[0].p;
       const n = detailed(p, CUT_N);
       const paths = cutPaths(get, p.frequency, n);
+      // ψ·r at the crest of his pulse, read off his own at(): one colour range for the whole loop
+      const peak = memo(get, `g2-cut-peak-${p.frequency}`, () => {
+        const q = m.at([(e[0] ?? 0) + 1, e[1] ?? 0, 0]);
+        return q.sample(q.earliest + m.pulseWidth / 2, true);
+      });
       const v = new Float32Array(n * n);
       for (let i = 0; i < v.length; i++) {
         const q = paths[i];
@@ -873,7 +879,8 @@ export const defs: PlotDef[] = [
           x: [-55, 55],
           y: [-55, 55],
           v,
-          colormap: "coolwarm",
+          colormap: "wave-blue-gold",
+          range: [-peak, peak],
         },
         {
           kind: "points",

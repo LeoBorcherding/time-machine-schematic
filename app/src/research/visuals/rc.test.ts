@@ -5,6 +5,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
+import { decodeParams } from "@/plot/workspace/url";
+import { legacyPlot } from "../core";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PageEval, PlotDef } from "../plot-def";
 import { defaultParams, makeSpec } from "../plots";
@@ -50,10 +52,15 @@ type Params = Record<string, number> & {
   T: number;
 };
 const params = (d: PlotDef, q: Record<string, number> = {}) => ({ ...defaultParams(d), ...q }) as Params;
-const def = (id: string) => {
-  const d = defs.find((x) => x.id === id);
+/** A def by id; a retired id resolves through legacyPlot to its plot with the redirect's menu values. */
+const def = (id: string): PlotDef => {
+  const moved = legacyPlot(id);
+  const d = defs.find((x) => x.id === (moved?.id ?? id));
   if (!d) throw new Error(id);
-  return d;
+  const q = decodeParams(moved?.p);
+  return moved
+    ? { ...d, params: d.params?.map((x) => (x.id in q ? { ...x, value: q[x.id] as number } : x)) }
+    : d;
 };
 const at = (id: string, t = 0, params: Record<string, number> = {}) => {
   const d = def(id);
@@ -255,7 +262,7 @@ describe("sliders are his controls at his page-load values", () => {
         );
         if (!el) {
           // controls with no element of that id: his system list (defs), the 5-bit message (#message)
-          expect(["family", "quantity"], `${d.id}.${q.id}`).toContain(q.id);
+          expect(["family", "quantity", "view"], `${d.id}.${q.id}`).toContain(q.id);
           expect(q.options?.length).toBeGreaterThan(1);
           expect(q.value).toBe(0);
           continue;

@@ -240,10 +240,9 @@ export const CRYSTAL_NX = 113; // 0.25 m
 export const CRYSTAL_NY = 97;
 export const SHEET_NX = 141; // 0.3 m; his toolkit samples 168 × 104 cells (0.25 m)
 export const SHEET_NY = 89;
-// His chamber dot outline (toolkit.js:272); his #dceaf7 fill is lost on coolwarm's pale zero, so the
-// front layer takes the outline colour and the back layers a fainter one, as the GIF draws them.
-const CHAMBER_FRONT = "#5a7390";
-const CHAMBER_BACK = "#a9b7c6";
+// His chamber dot fill (toolkit.js:272) for the front layer; the GIF draws the back layers fainter.
+const CHAMBER_FRONT = "#dceaf7";
+const CHAMBER_BACK = "#5a7390";
 
 // The diagonal slice of the Mantle and reflector figures: the plane x − 24 = y through the core,
 // which holds four of the eight beam lines. (h, v) are metres along the diagonal and along z.
@@ -638,6 +637,7 @@ export const defs: PlotDef[] = [
       'temporalCrystal.solve(temporalCrystal.build({pattern: "sc", spacing: 3.16, radius: 11, cavity: 1.24, unit: "point", center: [24, 0, 0]}), 2π·50e6/c, scatteringStrength, emittedPulse.model({geometry: "disk", frequency: 50e6, …}).steadyWave).field([x, y, 0]), on a (112·detail + 1) × (96·detail + 1) grid',
     params: [RESOLUTION],
     animate: true,
+    aspect: "equal",
     axes: { x: metres("x (beam axis)", [10, 38]), y: metres("y", [-12, 12]) },
     note: "The same calls as crystalSolve in his viewer (Level 13, toolkit defaults, 50 MHz). Colour is Re[ψ e^{iωt}] of the complex field his solver returns, on one fixed range of ± the largest |ψ| in the slice; only the phase turns, one cycle per 2.24 s as in the GIF (its 32 frames), run continuously.",
     series: (get, p, t) => {
@@ -662,17 +662,19 @@ export const defs: PlotDef[] = [
           x: r.field.x,
           y: r.field.y,
           v: atPhase(r.field, phaseAt(t, CRYSTAL_CYCLE_SECONDS)),
-          colormap: "coolwarm",
+          colormap: "wave-blue-gold",
           range: [-r.top, r.top],
         },
-        pts2("scatterers", r.inPlane, { size: 3 }),
+        // the GIF's colours: white scatterers, a pale outline, the core as a teal ring
+        pts2("scatterers", r.inPlane, { size: 3, color: "#ffffff" }),
         {
           kind: "line",
           label: "crystal outline",
           x: circle(CORE, ONE.radius, 0, 1).map((p) => p[0] ?? 0),
           y: circle(CORE, ONE.radius, 0, 1).map((p) => p[1] ?? 0),
+          color: "#a9bfd6",
         },
-        pts2("Hollow core", [CORE], { size: 6 }),
+        pts2("Hollow core", [CORE], { size: 6, color: "#8fe0c8" }),
       ];
     },
   },
@@ -748,6 +750,7 @@ export const defs: PlotDef[] = [
       "temporalCrystal.solve([[0, 0, 0]], 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z]), on a (140·detail + 1) × (88·detail + 1) grid",
     params: [RESOLUTION],
     animate: true,
+    aspect: "equal",
     axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
     note: "The GIF's left panel, computed with his solver instead of drawn: one chamber in the plane wave of his one-reflector scene (toolkit.js:244), with that scene's default tuning, window, slice 1.5 m off the chamber and ±1.6 colour range.",
     series: (get, p, t) => {
@@ -770,7 +773,7 @@ export const defs: PlotDef[] = [
           x: g.x,
           y: g.y,
           v: atPhase(g, phaseAt(t, SHEET_CYCLE_SECONDS)),
-          colormap: "coolwarm",
+          colormap: "wave-blue-gold",
           range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
         pts2("the chamber", [[0, 0]], { size: 6, color: CHAMBER_FRONT }),
@@ -786,6 +789,7 @@ export const defs: PlotDef[] = [
       "temporalCrystal.solve(13 × 13 chambers per layer at 3 m, three layers at x = 0, 3, 6 m, 2π·50e6/c, −1.2, planeWave).field([x, 1.5, z]), on a (140·detail + 1) × (88·detail + 1) grid",
     params: [RESOLUTION],
     animate: true,
+    aspect: "equal",
     axes: { x: metres("x (wave travels →)", SHEET_X), y: metres("z", SHEET_Z) },
     note: "His toolkit's exact one-reflector solve (sites, wave number, default tuning, incident wave, slice, window and ±1.6 colour range as in toolkit.js:241-267), in place of the GIF's drawn pattern, with three of his layers as the GIF draws three columns. In front of the sheet the wave stands; behind it almost nothing passes.",
     series: (get, p, t) => {
@@ -807,7 +811,7 @@ export const defs: PlotDef[] = [
           x: field.x,
           y: field.y,
           v: atPhase(field, phaseAt(t, SHEET_CYCLE_SECONDS)),
-          colormap: "coolwarm",
+          colormap: "wave-blue-gold",
           range: [-SHEET_CLAMP, SHEET_CLAMP],
         },
         pts2(
@@ -1334,10 +1338,6 @@ export const visuals: Visual[] = [
       {
         severity: "cosmetic",
         text: "The field is sampled on a 141 × 89 grid of nodes (0.3 m) at 1×, finer with Resolution; his toolkit samples 168 × 104 cell centres (0.25 m).",
-      },
-      {
-        severity: "missing-feature",
-        text: "His palette (dark navy at zero, light blue and gold for the two phases, toolkit.js:260) is not one of the engine's colormaps; coolwarm stands in.",
       },
     ],
     sources: [

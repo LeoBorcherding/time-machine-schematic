@@ -438,7 +438,7 @@ describe("g3 plotted values are his", () => {
     expect([...new Set(xy(s0, 1).x)]).toEqual([0]);
     expect(xy(s0, 2).x.length).toBe(18);
     expect([...new Set(xy(s0, 2).x)]).toEqual([3, 6]);
-    expect(xy(s0, 1).color).toBe("#5a7390");
+    expect(xy(s0, 1).color).toBe("#dceaf7");
   });
 
   it("sculpt plots: 462 Mantle sites at 11.2-18.7 m, 4,488 reflector sites out to 40 m", () => {
