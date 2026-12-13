@@ -11,13 +11,9 @@ export const CORE_PLOTS: string[] = [
   "time-cube-corners",
   "six-cube-network",
   "layered-lattice-cutaway",
-  // his toolkit: every level in one scene, and the fields around it
+  // his toolkit: every level in one scene, and every field layer around it (Style, Layer)
   "toolkit-level-scene",
   "toolkit-magnetic-field-vectors",
-  "toolkit-layer-gravity-well",
-  "toolkit-layer-magnetic-energy-well",
-  "toolkit-layer-magnetic-interference-well",
-  "toolkit-layer-temporal-field-lattice",
   // wells, rings, formations
   "moving-temporal-wells",
   "binary-potential-wells",

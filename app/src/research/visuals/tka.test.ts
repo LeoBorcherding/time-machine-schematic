@@ -7,7 +7,7 @@ import type { Series } from "@/plot/contract";
 import { hisClosure, hisProgram, hisText, topLevel } from "../his-source";
 import { nodeLab, nodePage, readRepoFile } from "../lab-node";
 import { defaultParams, makeSpec, plotDefs } from "../plots";
-import { defs, LEVEL_TITLES, lagText, visuals } from "./tka";
+import { defs, fieldFrame, LEVEL_TITLES, lagText, visuals } from "./tka";
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
@@ -203,7 +203,7 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
         if (d.severity === "value") expect(d.text, v.id).toMatch(/^His material:/);
     // every plot of this group is used by some Visual
     const used = new Set(visuals.flatMap((v) => v.plots));
-    for (const d of defs) expect(used.has(d.id), d.id).toBe(true);
+    for (const d of defs) if (!d.unlisted) expect(used.has(d.id), d.id).toBe(true);
   });
 
   it("every slider opens on his page-load default", () => {
@@ -249,6 +249,10 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
       rocking: 0,
       light: 0,
       limit: 0.75,
+      // his view select opens on the warped lattice, his field on "both" (viewer.js:16)
+      style: 0,
+      layer: 3,
+      detail: 1,
     };
     for (const d of defs)
       for (const p of d.params ?? []) {
@@ -379,6 +383,78 @@ describe("tka plots build from his functions", () => {
             });
   const sideOf = (c: { viewExtent?: number; extent: number; near: number }) =>
     c.viewExtent || 1.06 * Math.max(c.extent, Math.min(1.35 * c.extent, c.near));
+
+  it("toolkit-level-scene field styles: every style and layer draws, arrows and lines follow his own field", {
+    timeout: 300_000,
+  }, () => {
+    const scene = (q: Record<string, number>, t = 0.9) => build("toolkit-level-scene", q, t);
+    for (const [level, layers] of [
+      [1, [0, 1, 2, 3]],
+      [10, [4]],
+    ] as const)
+      for (const layer of layers)
+        for (const style of [0, 1, 2, 3, 4]) {
+          const s = scene({ level, layer, style });
+          checkSeries(`toolkit-level-scene L${level} style ${style} layer ${layer}`, s);
+          expect(s.some((v) => v.kind === "vectors" || v.kind === "surface" || v.kind === "line")).toBe(true);
+        }
+    // magnetic field lines: each sampled segment runs along his summed source field at its midpoint
+    const p = { ...defaultParams(def("toolkit-level-scene")), level: 1, layer: 1, style: 2 };
+    const f = fieldFrame(get, p, 0.9);
+    const set = f.instant;
+    const sources = set.list.filter((s: { smeared?: boolean }) => !s.smeared);
+    const fieldB = (x: number[]) =>
+      sources.reduce(
+        (b: number[], s: { at?: unknown }) => {
+          const v = s.at ? T.field({ list: [s], t: set.t }, x, true) : T.fieldOf(s, x);
+          return b.map((u, i) => u + v[i]);
+        },
+        [0, 0, 0],
+      );
+    const lines = lp(labelled(scene({ level: 1, layer: 1, style: 2 }), "Field lines of his B"));
+    let checked = 0;
+    for (let k = 0; k + 1 < lines.x.length && checked < 40; k += 7) {
+      const a = [lines.x[k], lines.y[k], lines.z[k]] as number[];
+      const b = [lines.x[k + 1], lines.y[k + 1], lines.z[k + 1]] as number[];
+      if (![...a, ...b].every(Number.isFinite)) continue;
+      const d = b.map((v, i) => (v - (a[i] as number)) * f.side);
+      const mid = a.map((v, i) => ((v + (b[i] as number)) / 2) * f.side);
+      const bm = fieldB(mid);
+      const cos =
+        Math.abs(d.reduce((s, v, i) => s + v * (bm[i] as number), 0)) /
+        (Math.hypot(...d) * Math.hypot(...bm));
+      expect(cos, `segment ${k}`).toBeGreaterThan(0.99);
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(20);
+    // gravity arrows point toward slower clocks: his sampledField rises along each arrow
+    const sample = get<(v: object) => (f: object, q: number[]) => number>("his:sampledField|field")({
+      field: "gravity",
+    });
+    const fg = fieldFrame(get, { ...p, layer: 0, style: 1 }, 0.9);
+    const arrows = scene({ level: 1, layer: 0, style: 1 }).find((v) => v.kind === "vectors");
+    if (arrows?.kind !== "vectors") throw new Error("no arrows");
+    let rising = 0;
+    let total = 0;
+    for (let k = 0; k < arrows.origins.length / 3; k += 11) {
+      const o = [0, 1, 2].map((i) => (arrows.origins[3 * k + i] as number) * fg.side);
+      const d = [0, 1, 2].map((i) => (arrows.dirs[3 * k + i] as number) * fg.side);
+      if (Math.hypot(...d) < 1e-9 * fg.side) continue;
+      const step = d.map((v) => (0.05 * v) / Math.hypot(...d));
+      const before = sample(
+        fg,
+        o.map((v, i) => v - (step[i] as number)),
+      );
+      const after = sample(
+        fg,
+        o.map((v, i) => v + (step[i] as number)),
+      );
+      total++;
+      if (after > before) rising++;
+    }
+    expect(total).toBeGreaterThanOrEqual(20);
+    expect(rising / total).toBeGreaterThan(0.95);
+  });
 
   it("toolkit-level-scene draws labReadings.frame bodies at every level, with his clock numbers", {
     timeout: 60_000,

@@ -700,9 +700,12 @@ const baseDefs: PlotDef[] = [
   },
 ];
 
-export const plotDefs: PlotDef[] = [...baseDefs, ...visualPlotDefs];
+/** Every def, unlisted ones included (old ids keep resolving). */
+export const allPlotDefs: PlotDef[] = [...baseDefs, ...visualPlotDefs];
+/** The defs the library, topic decks and catalog list. */
+export const plotDefs: PlotDef[] = allPlotDefs.filter((d) => !d.unlisted);
 
-export const plotDefById = new Map(plotDefs.map((d) => [d.id, d]));
+export const plotDefById = new Map(allPlotDefs.map((d) => [d.id, d]));
 
 export const defaultParams = (d: PlotDef) => Object.fromEntries((d.params ?? []).map((p) => [p.id, p.value]));
 
@@ -732,6 +735,6 @@ export function makePlotFactories(
   get: LabGetter,
 ): Record<string, (params?: Record<string, number>) => PlotSpec> {
   return Object.fromEntries(
-    plotDefs.map((d) => [d.id, (params?: Record<string, number>) => makeSpec(d, get, params)]),
+    allPlotDefs.map((d) => [d.id, (params?: Record<string, number>) => makeSpec(d, get, params)]),
   );
 }

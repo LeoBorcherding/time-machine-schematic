@@ -23,6 +23,8 @@ export interface PlotDef {
   params?: Param[];
   /** Heavy factories (crystal solves) are drawn once on demand instead of live. */
   heavy?: boolean;
+  /** Kept so old links resolve, but left out of the library and topic decks (folded into another plot). */
+  unlisted?: boolean;
   /**
    * His solve takes this many seconds on one thread (measured in node). Such plots are drawn on
    * click like other heavy ones, and the test suite only builds them when TM_SLOW=1.

@@ -2,7 +2,7 @@
 // node vm, and the plotted values equal direct calls of his functions at the same inputs.
 import { describe, expect, it } from "vitest";
 import { nodeLab } from "./lab-node";
-import { makePlotFactories, plotDefs } from "./plots";
+import { makePlotFactories, allPlotDefs as plotDefs } from "./plots";
 
 const extra = [...new Set(plotDefs.flatMap((d) => d.extraScripts ?? []))];
 const get = nodeLab(extra);
