@@ -28,8 +28,13 @@ describe("plot factories call Austin's functions", () => {
         if (s.kind === "mesh" || s.kind === "vectors") points += 2;
         if (s.kind !== "line" && s.kind !== "points") continue;
         expect(s.x.length).toBe(s.y.length);
-        for (const v of [...s.y, ...s.x]) expect(Number.isFinite(v)).toBe(true);
-        points += s.y.length;
+        // A line may break into segments at NaN (the engine starts a new run there); points may not.
+        const xs = [...s.x];
+        const ys = [...s.y];
+        const finite = xs.filter((v, i) => Number.isFinite(v) && Number.isFinite(ys[i]!)).length;
+        if (s.kind === "points") for (const v of [...ys, ...xs]) expect(Number.isFinite(v)).toBe(true);
+        else expect(finite, `${d.id}: ${s.label}`).toBeGreaterThan(0);
+        points += finite;
       }
       expect(points).toBeGreaterThan(1);
     });
@@ -48,6 +53,63 @@ describe("plot factories call Austin's functions", () => {
       expect(y[i]).toBe(g("fieldLab").dipoleLag(d, 0, 0, r, 3.7));
     });
     expect(y[10]).toBeGreaterThan(0);
+  });
+
+  it("magnet-field-lag: 24+ samples on the axis and in the equator equal dipoleLag, near and far", () => {
+    const L = g("fieldLab");
+    const d = { p: [0, 0, 0], r: 0.05, axis: [0, 0, 1] };
+    // his radius for the Level 1 magnet is the one drawn
+    expect(L.configuration(1, 0).magnetRadius).toBe(0.05);
+    for (const tesla of [0.5, 1, 7.3]) {
+      const axis = ys("magnet-field-lag", { tesla }, 0);
+      const eq = ys("magnet-field-lag", { tesla }, 1);
+      expect(axis.x[0]).toBeCloseTo(0.05, 15); // at the magnet's surface (log() rounds to 0.04999…)
+      expect(L.dipoleLag(d, 0, 0, axis.x[0], tesla)).not.toBeNull();
+      expect(axis.x[axis.x.length - 1]).toBeCloseTo(5, 12); // far field
+      for (const i of [0, 1, 2, 5, 10, 25, 50, 80, 100, 120, 150, 180, 199]) {
+        const r = axis.x[i] ?? 0;
+        expect(axis.y[i]).toBe(L.dipoleLag(d, 0, 0, r, tesla)); // on the axis (z)
+        expect(eq.y[i]).toBe(L.dipoleLag(d, r, 0, 0, tesla)); // in the equator (x)
+        // the same point reached along −z and along y gives his same value (the plotted curve is the field's)
+        expect(L.dipoleLag(d, 0, 0, -r, tesla)).toBeCloseTo(axis.y[i] ?? 0, 60);
+        expect(L.dipoleLag(d, 0, r, 0, tesla)).toBeCloseTo(eq.y[i] ?? 0, 60);
+        // his angular term (3cos²−1)/2 is +1 on the axis and −½ in the equator, so the axis lags more
+        expect(axis.y[i]).toBeGreaterThan(eq.y[i] ?? 0);
+      }
+      // far field: both fall as 1/r (his monopole q/3 term), so r·Λ settles to the same value
+      const n = axis.x.length - 1;
+      const far = (axis.y[n] ?? 0) * (axis.x[n] ?? 0);
+      expect(((eq.y[n] ?? 0) * (eq.x[n] ?? 0)) / far).toBeCloseTo(1, 3);
+    }
+    // Λ scales as B²
+    expect(ys("magnet-field-lag", { tesla: 2 }).y[7]).toBeCloseTo(
+      4 * (ys("magnet-field-lag", { tesla: 1 }).y[7] ?? 0),
+      60,
+    );
+  });
+
+  it("chamber-magnets-lag: 24 samples equal temporalSources.terms(...).own, by the core, through a magnet and far out", () => {
+    const T = g("temporalSources");
+    const L = g("fieldLab");
+    for (const tesla of [1, 4.2]) {
+      const { x, y } = ys("chamber-magnets-lag", { tesla });
+      const set = T.build(L.configuration(1, 0), null, 0, T.defaultSpin(), tesla);
+      expect(x[0]).toBeCloseTo(0.06, 12); // just outside the core (radius 0.05)
+      expect(x[x.length - 1]).toBeCloseTo(5, 12);
+      for (const i of [
+        0, 1, 3, 8, 15, 25, 40, 55, 60, 65, 70, 75, 80, 85, 90, 100, 110, 120, 130, 140, 150, 155, 158, 159,
+      ])
+        expect(y[i]).toBe(T.terms(set, null, [x[i], 0, 0]).own);
+      // the bump near 0.6 m is a magnet of his set: the peak sample sits within a radius or so of one of them
+      const k = y.indexOf(Math.max(...y.slice(40)));
+      const nearest = Math.min(
+        ...set.list.map(
+          (s: { p: number[]; r: number }) =>
+            Math.hypot((x[k] ?? 0) - (s.p[0] ?? 0), s.p[1] ?? 0, s.p[2] ?? 0) / s.r,
+        ),
+      );
+      expect(nearest).toBeLessThan(3);
+    }
   });
 
   it("planet-lapse equals fieldLab.gravity on his Level 4 planet", () => {

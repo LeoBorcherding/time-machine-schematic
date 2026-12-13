@@ -457,6 +457,18 @@ const unitBox = () => {
   const a = (label: string) => ({ label: `${label} ÷ view half-width`, range: [-1, 1] as [number, number] });
   return { x: a("x"), y: a("y"), z: a("z") };
 };
+// His private functions the scene reads (probe radii, clock cards, peak marker, lattice, charge rider).
+const SCENE_HIS = [
+  "nearRadius|numeric",
+  "farRadius",
+  "sampled",
+  "deviation|viewState|phase",
+  "fractionText",
+  "paintLattice|field|element",
+  "riderMotion|chargePartLevel",
+  "lag",
+  "rounded",
+];
 const SCENE_NOTE =
   "Positions are his, divided by the viewer's half-width for that level (the first body label gives the unit in metres) so one box fits every level. Dot sizes are not to scale. One loop is his 9.5 s play loop over the window in the label; levels 1-3 show the first 2 s of the 5 s breathing cycle, as his viewer does. Probe readings are labReadings.layers(...).total at his probe points at this instant (levels 8-11: labReadings.levelEightProbes).";
 const SCENE_CALLS =
@@ -674,7 +686,7 @@ const segLine = (
     y,
     z,
     c: v,
-    colormap: signed ? "coolwarm" : "magma",
+    colormap: signed ? "magenta-green" : "magma",
     cRange: signed ? [-1, 1] : [0, 1],
     ...extra,
   } as Series;
@@ -693,6 +705,34 @@ function latticeSeries(get: LabGetter, layer: string, c: Controls, t: number, te
   if (rim.length) out.push({ ...segLine("Lattice frame", rim, side, signed), c: undefined } as Series);
   if (inner.length) out.push(segLine(`Warped lattice · ${legendText(get, L, d.norm)}`, inner, side, signed));
   return out;
+}
+/** His contour segments on one slice plane, in that plane's own axes (labCamera's xy, xz, yz). */
+function planeLines(
+  label: string,
+  segs: Drawn["segs"],
+  side: number,
+  plane: string,
+  signed: boolean,
+): Series {
+  const [a, b] = plane === "xz" ? [0, 2] : plane === "yz" ? [1, 2] : [0, 1];
+  const x: number[] = [];
+  const y: number[] = [];
+  const c: number[] = [];
+  for (const s of segs) {
+    x.push((s.a[a] ?? 0) / side, (s.b[a] ?? 0) / side, Number.NaN);
+    y.push((s.a[b] ?? 0) / side, (s.b[b] ?? 0) / side, Number.NaN);
+    const w = typeof s.v === "number" ? s.v : Number.NaN;
+    c.push(w, w, w);
+  }
+  return {
+    kind: "line",
+    label: `His contour lines · ${label}`,
+    x,
+    y,
+    c,
+    colormap: signed ? "magenta-green" : "magma",
+    cRange: signed ? [-1, 1] : [0, 1],
+  } as Series;
 }
 const sliceOptions = [
   { value: 0, label: "Three planes" },
@@ -766,7 +806,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
         y: { label: "y ÷ view half-width", range: [-1, 1] },
         z: {
           label: "well depth ÷ view half-width (−0.6 × his normalized value)",
-          range: signed ? [-0.6, 0.6] : [-0.6, 0],
+          range: [-1, 1], // same span as x and y, so his well keeps its true depth (0.6 of the half-width)
         },
       },
       note: `${words} His well view over the orbital plane: his paintWell lays the grid, normalizes it and sets each node's depth; the surface is his own height function f.surface at his nodes. Plays his 9.5 s loop in 48 steps.`,
@@ -788,7 +828,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               z,
-              colormap: signed ? "coolwarm" : "magma",
+              colormap: signed ? "magenta-green" : "magma",
               range: signed ? [-0.6, 0.6] : [-0.6, 0],
             },
           ] as Series[];
@@ -866,7 +906,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
         x: { label: "first in-plane axis ÷ view half-width", range: [-1, 1] },
         y: { label: "second in-plane axis ÷ view half-width", range: [-1, 1] },
       },
-      note: `${words} One of his slice planes flat: the colour is his normalized value (the scale his view colours and contours by: ${signed ? "−1 opposed … +1 aligned" : "0 … 1 on his log scale"}), with contour lines at his cuts; the legend's physical range is in the label. Plane axes are his labCamera.plane axes (orbital plane x, y; X–Z x, z; Y–Z y, z).`,
+      note: `${words} One of his slice planes flat, as his “Look down” shows it: his own contour segments (paintSlices with his marching squares at his cuts) drawn in the plane, over a heat map of his normalized value (the scale his view colours and contours by: ${signed ? "−1 opposed … +1 aligned" : "0 … 1 on his log scale"}), with contour lines at his cuts; the legend's physical range is in the label. Plane axes are his labCamera.plane axes (orbital plane x, y; X–Z x, z; Y–Z y, z).`,
       series: (get, p, t) =>
         memo(get, `tka-slicemap-${layer.key}-${p.slice}-${key(p, t)}`, () => {
           const slice = pick(SLICES, p.slice ?? 1);
@@ -892,10 +932,13 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               v,
-              colormap: signed ? "coolwarm" : "magma",
+              colormap: signed ? "magenta-green" : "magma",
               range: signed ? [-1, 1] : [0, 1],
               contours: hisCuts(get, signed),
             },
+            ...(d.segs.length
+              ? [planeLines(legendText(get, layer, d.norm), d.segs, side, slice, signed)]
+              : []),
           ] as Series[];
         }),
     },
@@ -960,6 +1003,7 @@ export const defs: PlotDef[] = [
     animate: true,
     axes: unitBox(),
     note: SCENE_NOTE,
+    his: SCENE_HIS,
     series: (get, p, t) => sceneSeries(get, p, t),
   },
   {
@@ -1046,6 +1090,7 @@ export const defs: PlotDef[] = [
     animate: true,
     axes: unitBox(),
     note: `Each control acts on its own level, as on his page. ${SCENE_NOTE}`,
+    his: SCENE_HIS,
     series: (get, p, t) => sceneSeries(get, p, t),
   },
   {
@@ -1152,6 +1197,7 @@ export const defs: PlotDef[] = [
     animate: true,
     axes: unitBox(),
     note: `The Level 9 picture shows 36 of its rings, and the stacks' drawn radii are spread out (his laneTracks and stackTracks). ${SCENE_NOTE}`,
+    his: SCENE_HIS,
     series: (get, p, t) => sceneSeries(get, p, t),
   },
   {
@@ -1176,6 +1222,7 @@ export const defs: PlotDef[] = [
     animate: true,
     axes: unitBox(),
     note: `The four base-chamber toolkit cards all show this scene; “light” is the part each card highlights. ${SCENE_NOTE}`,
+    his: SCENE_HIS,
     series: (get, p, t) => sceneSeries(get, { ...p, level: 1, charge: 1 }, t),
   },
   ...FIELD_LAYERS.flatMap(layerDefs),
@@ -1270,12 +1317,13 @@ export const defs: PlotDef[] = [
         ? `${rounded(100 * c.beta)}% of c`
         : `mean speed ${rounded(rider.speed)} m/s, peak ${rounded(rider.peak)} m/s`;
       return [
-        {
-          kind: "hline",
-          label: `${title} · ${reading} · Motion lag per local hour in one chamber · ${detail}`,
-          y: rider.speed,
-        },
-        { kind: "hline", label: `peak ${rounded(rider.peak)} m/s`, y: rider.peak },
+        xy(
+          "line",
+          `${title} · ${reading} · Motion lag per local hour in one chamber · ${detail}`,
+          [0, 1],
+          [rider.speed, rider.speed],
+        ),
+        xy("line", `peak ${rounded(rider.peak)} m/s`, [0, 1], [rider.peak, rider.peak], { dashed: true }),
       ] as Series[];
     },
   },
@@ -2108,16 +2156,26 @@ const FIELD_SOURCES = [
   "lab/viewer.js:606 normalizer, :657 sampledField, :660 paintLattice, :693 paintWell, :731 paintSlices, :719 marching (run unmodified via his-source)",
 ];
 const FIELD_LIVE =
-  "Four plots per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on a diverging map symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
+  "Four plots per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on his magenta (adds energy) / green (removes it) map, symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
 const FIELD_DIFFS: Difference[] = [
   C(
-    "Colours are the engine's magma / coolwarm maps in place of his palettes (gold, blue, magenta and green for the interference sign); line widths and opacity do not follow the value.",
+    "The unsigned layers use the engine's magma map in place of his gold / blue / violet palettes (interference uses his own magenta-green map); line widths and opacity do not follow the value.",
   ),
   C("x, y, z are divided by the viewer's half-width; his canvas has no axes."),
   C("His four views of a layer are four plots here, and the layer buttons are separate plot sets."),
   C("The loop is played in 48 steps (each step's grid is built once)."),
   M("Bodies, guide curves and probe markers are not drawn on the layer plots (they are on the level scene)."),
   M("The legend's colour bar is not drawn; its title and range are in the label."),
+  M(
+    "Seen in the side-by-side shots (shots/field-compare-*.png): the engine does not yet draw the per-segment colour (`c`) of his lattice and contour segments or the heat map's `contours`, so his contour lines show in one colour and his sign colours (magenta adds, green removes) only on the heat map (the heat map's contours are drawn as his own segment lines instead). The data carries them.",
+  ),
+  M(
+    "Seen in the interference well shots: the engine colours a surface by its own height between that frame's min and max and ignores the series `range`. His well hangs down by −0.6 × his normalized value, so where interference adds energy (his magenta pits) our well shows green and his green ridges show magenta, and zero is not the middle colour. The depths equal his at every node; only the colour is flipped.",
+  ),
+  C("The flat heat map keeps the plot panel's aspect, so his square plane can show as a rectangle."),
+  C(
+    "His perspective camera frames the scene closer than our axes (which span his whole view half-width), so the same lines and wells look larger on his canvas.",
+  ),
   M(
     "Missing controls: magnet precession, probes, open component, fit view / look down, play / pause and the time slider.",
   ),
@@ -2430,7 +2488,9 @@ export const visuals: Visual[] = [
       "Field lines of the chamber magnets at levels 1-3 (58 lines at level 1, 146 at level 2, 96 at level 3), seeded on each magnet, colored by log |B|, with white arrows for the magnetic moments and a legend in tesla; levels 4 and up show the note “No field lines at this scale…”, and 0 T shows “No magnetic field at 0 T.”",
     live: "His paintLines run unmodified (his-source): his seeds on each magnet and the 18 golden-angle seeds, his midpoint tracer through temporalSources.field / fieldOf, his stop rules, every segment where he draws it, and his white moment arrows; his legend “Field strength” range in tesla in the label. Levels 4-11 and 0 T draw no lines, as his view. Plays his 9.5 s loop in 48 steps. Controls: level (all 11), chamber speed β, apply-to, magnet pole field.",
     differences: [
-      M("Segments are not coloured by log |B| (his blue ramp); only the |B| range is printed."),
+      M(
+        "Segments are not coloured by log |B| (his blue ramp); only the |B| range is printed, and all lines show in one colour.",
+      ),
       C("Line widths do not follow |B|; x, y, z are divided by the view's half-width."),
       M("Above Level 3 and at 0 T the label gives a short note, not his full map note."),
       M("The heavy spheres, probes and legend colour bar are not drawn."),

@@ -36,6 +36,8 @@ export interface PlotDef {
   series: (get: LabGetter, p: Any, t: number) => Series[];
   /** Plays on its own: `series` is called again each frame with the clock. */
   animate?: boolean;
+  /** Axis ranges that follow the sliders or the clock, as his own scrolling windows do (PlotSpec.axisRange). */
+  axisRange?: PlotSpec["axisRange"];
   /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
   extraScripts?: string[];
   /**

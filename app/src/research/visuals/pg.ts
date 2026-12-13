@@ -81,7 +81,6 @@ const playParam = (label = "play: his Play button"): Param =>
 const playing = (p: Any) => (p.play ?? 0) >= 0.5;
 const cos = (text: string): Difference => ({ severity: "cosmetic", text });
 const miss = (text: string): Difference => ({ severity: "missing-feature", text });
-const val = (text: string): Difference => ({ severity: "value", text });
 
 /** One polyline that covers every edge by walking out and back along real edges only. */
 function wire(sites: P3[], edges: number[][]): P3[] {
@@ -1069,6 +1068,17 @@ const ofTime = (p: Any, t: number) => (playing(p) ? Math.min(18, (p.time ?? 0) +
 /** His frame index for that time (draw(): min(ringViews.length − 1, round(time·48))). */
 const ofFrame = (p: Any, t: number) => Math.round(ofTime(p, t) * 48);
 const sourcesParam = choice("sources", "sources", ["All masses", "Planet-sized lattices"], 0);
+/** His #probe select (fixedProbes[mode], default 2), shared by his map and profile. */
+const ofProbeParam = (ring: boolean): Param => {
+  const probes = ring ? [1.25, 1.5, 2, 3] : [0, 0.5, 1.25, 2, 3];
+  const unit = ring ? "R" : "AU";
+  return choice(
+    "probe",
+    "probe: probe clock",
+    probes.map((v) => (v === 0 ? "Empty center" : `${v} ${unit}`)),
+    probes.indexOf(2),
+  );
+};
 const ofTimeParams: Param[] = [
   { id: "time", label: "time (orbits)", min: 0, max: 18, step: 0.01, value: 0 },
   playParam(),
@@ -1099,11 +1109,11 @@ function ofMap(ring: boolean): PlotDef {
     topics: [ring ? "time-ring" : "planetary-lattice"],
     source: { file: `${ML_DIR}/outside-field.js`, lines: [112, 140] },
     calls: ring
-      ? "lagAt(x, y, ringViews[round(48·time)], radiusM)[sources ? 'lattices' : 'total'] at his 97 × 97 cell centres; colour 0…cap from his drawMap() (#ramp-max); time = his time slider, 0.8 orbits per second with play"
-      : "lagAt(x, y, arrayBodies, AU)[sources ? 'lattices' : 'total'] at his 97 × 97 cell centres; colour 0…cap from his drawMap() (#ramp-max)",
+      ? "lagAt(x, y, ringViews[round(48·time)], radiusM)[sources ? 'lattices' : 'total'] at his 97 × 97 cell centres; colour 0…cap from his drawMap() (#ramp-max); time = his time slider, 0.8 orbits per second with play; his drawMap() marks: ringViews bodies, the 1 R circle, the two dashed axes, the clock at (fixedProbes.ring[probe], 0)"
+      : "lagAt(x, y, arrayBodies, AU)[sources ? 'lattices' : 'total'] at his 97 × 97 cell centres; colour 0…cap from his drawMap() (#ramp-max); his drawMap() marks: arrayCenters (filled when z = 0, else hollow), the two dashed axes, the clock at (fixedProbes.array[probe], 0)",
     pages: [OF],
     ...(ring ? { animate: true } : {}),
-    params: [sourcesParam, ...(ring ? ofTimeParams : [])],
+    params: [sourcesParam, ofProbeParam(ring), ...(ring ? ofTimeParams : [])],
     axes: {
       x: { label: `x (${unit})`, range: [-OF_HALF, OF_HALF] },
       y: { label: `y (${unit})`, range: [-OF_HALF, OF_HALF] },
@@ -1113,49 +1123,108 @@ function ofMap(ring: boolean): PlotDef {
       const i = ring ? ofFrame(p, t) : 0;
       const lattices = p.sources >= 0.5;
       const cap = ofCap(get, ring, lattices);
-      const r = inPage<{ v: (number | null)[]; bodies: number[][]; orbit: number; n: number }>(
+      const r = inPage<{
+        v: (number | null)[];
+        bodies: number[][];
+        centers: number[][];
+        orbit: number;
+        n: number;
+        probe: number;
+      }>(
         get,
         OF,
         `const src=${ofSources(ring)},k=a.lattices?'lattices':'total',v=[],n=raster.width;
          for(let j=0;j<n;j++)for(let i=0;i<n;i++){
            const x=((i+.5)/n*2-1)*visualRadius,y=((j+.5)/n*2-1)*visualRadius;
            v.push(${ring ? "Math.hypot(x,y)<outerEdge?null:" : ""}lagAt(x,y,src,${ofLength(ring)})[k]);}
-         return {v,bodies:src,orbit:${ring ? "ring.frames[Math.min(ringViews.length-1,a.i)].orbit" : "0"},n};`,
-        { i, lattices },
+         return {v,bodies:src,centers:arrayCenters,orbit:${ring ? "ring.frames[Math.min(ringViews.length-1,a.i)].orbit" : "0"},n,
+           probe:fixedProbes.${ring ? "ring" : "array"}[a.probe]};`,
+        { i, lattices, probe: Math.round(p.probe ?? 0) },
       );
       const v = Float32Array.from(r.v, (q) => (typeof q === "number" ? q : Number.NaN));
       const small = r.bodies.filter((b) => b[3] === 1);
       const big = r.bodies.filter((b) => b[3] !== 1);
+      // his drawMap() marks: in array mode the 12 ring centres only (hollow when off the z = 0 slice)
+      const inSlice = r.centers.filter((c) => c[2] === 0);
+      const offSlice = r.centers.filter((c) => c[2] !== 0);
+      const marks: Series[] = [
+        path(
+          "Axis y = 0",
+          [
+            [-OF_HALF, 0],
+            [OF_HALF, 0],
+          ],
+          { dashed: true },
+        ),
+        path(
+          "Axis x = 0",
+          [
+            [0, -OF_HALF],
+            [0, OF_HALF],
+          ],
+          { dashed: true },
+        ),
+        ...(ring
+          ? [
+              path(
+                "Ring radius (1 R)",
+                lin(0, 2 * Math.PI, 97).map((a) => [Math.cos(a), Math.sin(a)]),
+              ),
+            ]
+          : []),
+        pts(`Clock at ${r.probe} ${unit}`, [[r.probe, 0]], 7),
+      ];
+      const map: Series = {
+        kind: "heatmap",
+        label: `clock lag (ns/h), ${lattices ? "Planet-sized lattices" : "All masses"}, colour 0 to ${cap.toLocaleString("en-US")}+ ns/h${ring ? ` · ${ofTime(p, t).toFixed(2)} orbits` : ""}`,
+        sym: "Lam",
+        nx: r.n,
+        ny: r.n,
+        x: [c0, -c0],
+        y: [c0, -c0],
+        v,
+        range: [0, cap],
+      };
+      if (!ring)
+        return [
+          map,
+          pts(
+            `Ring centres in the slice (${inSlice.length})`,
+            inSlice.map((c) => [c[0] ?? 0, c[1] ?? 0]),
+            5,
+          ),
+          pts(
+            `Ring centres off the slice, projected (${offSlice.length})`,
+            offSlice.map((c) => [c[0] ?? 0, c[1] ?? 0]),
+            5,
+          ),
+          ...marks,
+        ];
       return [
-        {
-          kind: "heatmap",
-          label: `clock lag (ns/h), ${lattices ? "Planet-sized lattices" : "All masses"}, colour 0 to ${cap.toLocaleString("en-US")}+ ns/h${ring ? ` · ${ofTime(p, t).toFixed(2)} orbits` : ""}`,
-          sym: "Lam",
-          nx: r.n,
-          ny: r.n,
-          x: [c0, -c0],
-          y: [c0, -c0],
-          v,
-          range: [0, cap],
-        },
+        map,
         pts(
           `Lattices (${small.length})`,
           small.map((b) => [b[0] ?? 0, b[1] ?? 0]),
-          ring ? 6 : 3,
+          6,
         ),
         pts(
-          `Central mass${big.length > 1 ? "es" : ""} (${big.length})`,
+          `Central mass (${big.length})`,
           big.map((b) => [b[0] ?? 0, b[1] ?? 0]),
-          ring ? 9 : 5,
+          9,
         ),
+        ...marks,
       ];
     },
   };
 }
 
+/** His drawProfile decade bounds per mode and frame, kept by `series` for `axisRange`. */
+const ofBounds = new Map<string, [number, number]>();
+const ofBoundsKey = (ring: boolean, p: Any, t: number) =>
+  `${ring}:${ring ? Math.min(864, ofFrame(p, t)) : 0}`;
+
 function ofProfile(ring: boolean): PlotDef {
   const unit = ring ? "R" : "AU";
-  const probes = ring ? [1.25, 1.5, 2, 3] : [0, 0.5, 1.25, 2, 3];
   return {
     id: ring ? "of-ring-profile" : "of-array-profile",
     title: ring
@@ -1168,16 +1237,12 @@ function ofProfile(ring: boolean): PlotDef {
       : "lagAt(r, 0, arrayBodies, AU).{total, lattices} for 120 r from 0 to 3.25; fixedProbes.array[probe]; fmt() readouts",
     pages: [OF],
     ...(ring ? { animate: true } : {}),
-    params: [
-      choice(
-        "probe",
-        "probe: probe clock",
-        probes.map((v) => (v === 0 ? "Empty center" : `${v} ${unit}`)),
-        probes.indexOf(2),
-      ),
-      ...(ring ? ofTimeParams : []),
-    ],
-    // his decade bounds (drawProfile): floor of the smallest lattice-only lag to ceil of the largest total
+    params: [ofProbeParam(ring), ...(ring ? ofTimeParams : [])],
+    // his decade bounds (drawProfile), recomputed each frame: floor of the smallest lattice-only lag to ceil of the largest total
+    axisRange: (p, t) => {
+      const y = ofBounds.get(ofBoundsKey(ring, p, t));
+      return y ? { y } : {};
+    },
     axes: {
       x: {
         label: `distance from center (${unit})`,
@@ -1200,6 +1265,8 @@ function ofProfile(ring: boolean): PlotDef {
         at: number;
         probe: { total: number; lattices: number };
         text: string[];
+        lo: number;
+        hi: number;
       }>(
         get,
         OF,
@@ -1207,9 +1274,11 @@ function ofProfile(ring: boolean): PlotDef {
          for(let i=0;i<120;i++){const x=start+(3.25-start)*i/119,v=lagAt(x,0,src,${ofLength(ring)});r.push(x);total.push(v.total);lattices.push(v.lattices);}
          const at=fixedProbes.${ring ? "ring" : "array"}[a.probe],probe=lagAt(at,0,src,${ofLength(ring)}),m0=mode;mode=${ring ? "'ring'" : "'array'"};
          const text=[fmt(probe.total),fmt(probe.lattices),at===0?'Empty center':fmt(at*frameLengths[mode]/1000,0)+' km from center'];mode=m0;
-         return {r,total,lattices,at,probe,text};`,
+         const lo=10**Math.floor(Math.log10(Math.min(...lattices))),hi=10**Math.ceil(Math.log10(Math.max(...total)));
+         return {r,total,lattices,at,probe,text,lo,hi};`,
         { i: ring ? Math.min(864, ofFrame(p, t)) : 0, probe: Math.round(p.probe) },
       );
+      ofBounds.set(ofBoundsKey(ring, p, t), [r.lo, r.hi]);
       const keep = (y: (number | null)[]) =>
         r.r.map((x, i) => [x, y[i] ?? Number.NaN]).filter((q) => Number.isFinite(q[1]) && (q[1] ?? 0) > 0);
       return [
@@ -2321,25 +2390,23 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "of-ring": [
-    "A 97 × 97 heatmap of lagAt at his raster's cell centres over ±3.25 ring radii, on his linear colour scale up to his cap (read from his drawMap), with the 7 lattices and the central mass, paused at orbit 0 on load and played at his 0.8 orbits per second by his Play button; and a 2D log plot of total and lattice-only lag along the probe line on his decade bounds, with the chosen probe clock's readouts as he prints them; sources, probe, time and play controls.",
+    "A 97 × 97 heatmap of lagAt at his raster's cell centres over ±3.25 ring radii, on his linear colour scale up to his cap (read from his drawMap), with the 7 lattices, the central mass, his 1 R circle, his dashed axes and the probe clock, paused at orbit 0 on load and played at his 0.8 orbits per second by his Play button; and a 2D log plot of total and lattice-only lag along the probe line on his decade bounds, with the chosen probe clock's readouts as he prints them; sources, probe, time and play controls.",
     [
-      miss(
-        "The probe marker and its range rings on the map are not drawn; the probe is a point on the profile only.",
+      cos(
+        "His map marks (the bodies, the 1 R circle, the dashed axes and the probe clock) are points and lines in the plot's own style.",
       ),
+      miss("His profile's vertical line at the probe is not drawn; the probe is marked by its two points."),
       miss("The min–max band over the run and the three findings are not shown."),
-      val(
-        "Profile y axis: his decade bounds are recomputed each frame and the upper one switches between 10⁴ and 10⁵ ns/h as the ring turns; the plot keeps orbit 0's bounds (10²–10⁵ ns/h), because the plot contract fixes one axis range per plot.",
-      ),
       cos(
         "The two linked explainer plots redraw the same scene by another code path; their differences are listed on exterior-clocks.gif.",
       ),
     ],
   ],
   "of-array": [
-    "A 97 × 97 heatmap of lagAt at his raster's cell centres over ±3.25 AU on his linear colour scale up to his cap, with the 96 bodies, and a 2D log plot of total and lattice-only lag along the probe line on his decade bounds, with the chosen probe's readouts as he prints them; sources and probe controls.",
+    "A 97 × 97 heatmap of lagAt at his raster's cell centres over ±3.25 AU on his linear colour scale up to his cap, with his 12 ring centres (in and off the slice), his dashed axes and the probe clock, and a 2D log plot of total and lattice-only lag along the probe line on his decade bounds, with the chosen probe's readouts as he prints them; sources and probe controls.",
     [
-      miss("Bodies above and below the plane are drawn like the in-plane ones; his are hollow markers."),
-      miss("The probe marker on the map and the findings text are not shown."),
+      cos("Ring centres off the z = 0 slice are a second legend entry instead of his hollow markers."),
+      miss("The findings text and his profile's vertical line at the probe are not shown."),
       cos("Profile samples that land on a body (infinite lag) are left out."),
     ],
   ],

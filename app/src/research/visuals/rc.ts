@@ -44,7 +44,6 @@ const choice = (id: string, label: string, labels: string[], value: number, valu
 const OFF_ON = ["off", "on"];
 const cos = (text: string): Difference => ({ severity: "cosmetic", text });
 const miss = (text: string): Difference => ({ severity: "missing-feature", text });
-const val = (text: string): Difference => ({ severity: "value", text });
 const col = (rows: number[][], i: number) => rows.map((r) => r[i] as number);
 const pick = <T>(list: readonly T[], i: number) =>
   list[Math.max(0, Math.min(list.length - 1, Math.round(i)))] as T;
@@ -608,6 +607,10 @@ interface RxRun {
   read: Record<string, string>;
   RN: number;
   tEnd: number;
+  /** his state.t at each sampled row, when his rxRender/procRender drew it */
+  ts: number[];
+  /** his p.window at the end of the run (30 s at load, 10 after his echo demo) */
+  win: number;
 }
 export const rxArgs = (p: Any) => ({
   msg: bits(p.message ?? 22),
@@ -628,9 +631,11 @@ export const rxArgs = (p: Any) => ({
  * His rxRender / procRender write the readouts after every sampled row. His page state and inputs are put
  * back afterwards.
  */
+/** The last run per page and arguments, for `rxWindow`, which has no getter. */
+const rxRuns = new Map<string, RxRun>();
 export function rxRun(get: LabGetter, file: string, p: Any): RxRun {
   const key = J(rxArgs(p));
-  return latest(get, `rx-${file}`, key, () =>
+  const r: RxRun = latest(get, `rx-${file}`, key, () =>
     JSON.parse(
       page(
         get,
@@ -644,17 +649,28 @@ if(A.echo){$('echoDemo').onclick()}
 else{for(const[k,v]of Object.entries(defaults))$(k).value=v;$('geom').value='overlap';$('center').value='co';$('dropout').checked=false;$('rxLoss').value=0;setTarget(A.target);$('reset').onclick();if(A.send)sendTrain(false)}
 $('rxLoss').value=A.loss;playing=false;if(hasProc)proc=processorInitial();
 const end=rx.tx?rx.tx.end:.5+A.msg.length*RSLOT,reads=[${J([...RX_READS, ...PROC_READS])}].flat().filter(k=>$(k));
-let nrow=0;const modes=[],peaks=[],rd=[];
-const snap=()=>{rxRender();if(hasProc)procRender();rd.push(reads.map(k=>$(k).textContent));const a=[];let peak=.01;for(let j=0;j<RN;j++)peak=Math.max(peak,Math.hypot(rx.a[2*j],rx.a[2*j+1]));for(let j=0;j<RN;j+=4)a.push(rx.a[2*j],rx.a[2*j+1]);modes.push(a);peaks.push(peak)};
+let nrow=0;const modes=[],peaks=[],rd=[],ts=[];
+const snap=()=>{ts.push(state.t);rxRender();if(hasProc)procRender();rd.push(reads.map(k=>$(k).textContent));const a=[];let peak=.01;for(let j=0;j<RN;j++)peak=Math.max(peak,Math.hypot(rx.a[2*j],rx.a[2*j+1]));for(let j=0;j<RN;j+=4)a.push(rx.a[2*j],rx.a[2*j+1]);modes.push(a);peaks.push(peak)};
 while(state.t<end+4.2){const t=state.t,b=state.b,m=b+(p.ginf-b)*(-Math.expm1(-DT/(2*p.tau)));stepState(state,p,DT);rxStep(t,b,m,state.b,DT);
 if(rx.rows.length>nrow){nrow=rx.rows.length;snap()}}
 const read=Object.fromEntries(reads.map((k,i)=>[k,rd.at(-1)[i]]));
-const out={rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy,r.incident,r.outgoing]),procRows:hasProc?proc.rows.map(r=>[r.t,r.f,r.energy]):[],modes,peaks,reads:rd,off:rx.off,sent:rx.sent,decoded:rx.decoded,inE:rx.inE,postE:rx.postE,energy:rx.energy,minF:hasProc?proc.min:null,read,RN,tEnd:state.t};
+const out={rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy,r.incident,r.outgoing]),procRows:hasProc?proc.rows.map(r=>[r.t,r.f,r.energy]):[],modes,peaks,reads:rd,off:rx.off,sent:rx.sent,decoded:rx.decoded,inE:rx.inE,postE:rx.postE,energy:rx.energy,minF:hasProc?proc.min:null,read,RN,tEnd:state.t,ts,win:p.window};
 [p,state,rx,current,playing]=keepG;if(hasProc)proc=keepG[5];run.rows=keepG[6];acc=keepG[7];last=keepG[8];ids.forEach((k,i)=>{$(k).value=keepV[i]});$('dropout').checked=keepD;$('rxHint').textContent=keepHint;labels();render();
 return JSON.stringify(out)})()`),
     ),
   );
+  rxRuns.set(`${file}:${key}`, r);
+  return r;
 }
+/** His graph's time window at the shown row (rxRender/procRender): max(0, now − window) to max(window, now). */
+export const rxWindow =
+  (file: string) =>
+  (p: Any, t: number): { x?: [number, number] } => {
+    const r = rxRuns.get(`${file}:${J(rxArgs(p))}`);
+    if (!r) return {};
+    const now = r.ts[rxAt(r, p, t).i] ?? 0;
+    return { x: [Math.max(0, now - r.win), Math.max(r.win, now)] };
+  };
 /** His readout `id` after row i of the run. */
 export const rxRead = (r: RxRun, i: number, id: string) => {
   const k = [...RX_READS, ...PROC_READS].filter((x) => r.read[x] !== undefined).indexOf(id);
@@ -723,6 +739,7 @@ function receiverDefs(file: string, prefix: string, name: string, at: (line: num
       id: `${prefix}-transmit-recover`,
       title: `${name}: Transmit → store → recover`,
       source: { file, lines: [at(73), at(84)] },
+      axisRange: rxWindow(file),
       // his strips span ±max(1.15, largest |field|); his fields stay below 1.02, so ±1.15
       axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "field · I", range: [-1.15, 1.15] } },
       note: rxNote,
@@ -803,6 +820,7 @@ const processorDefs: PlotDef[] = [
     params: procParams,
     pages: [PROC],
     animate: true,
+    axisRange: rxWindow(PROC),
     axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "%", range: [0, 100] } },
     note: `${rxNote} With echoDemo pressed this is cases[0] of receiver_processor_test_results.json.`,
     series: (get, p, t) => {
@@ -1452,9 +1470,6 @@ const receiverDiffs: Difference[] = [
     "no Transmitter off, Erase stored field or Export receiver CSV buttons; the three Set target buttons are values of the coupling target slider",
   ),
   cos("incoming and outgoing fields share one plot instead of two stacked strips"),
-  val(
-    "time axis: his strips span his history window (30 s at page load, 10 s after his echo demo sets it) and scroll after that; the plot's time axis follows the run (0 to 7.7 s for five bits). The plot contract fixes one axis range per plot, and his window depends on the echo-demo button",
-  ),
   cos("the mode lines are coloured by the sign of q on a two-colour map; his are gold / green"),
   cos("his transmitter node, status text and sequences are series-label text"),
 ];
@@ -1559,9 +1574,6 @@ export const visuals: Visual[] = [
         "the Bloch sphere (procSphere) is not drawn: the Bloch vector exists only as an expression inside his procRender that paints the canvas; it is neither returned nor written to a readout",
       ),
       miss("the run starts at page load and replays in a loop (see the receiver entry); his page runs on"),
-      val(
-        "time axis: his graph spans his history window (30 s at page load, 10 s after his demo) and scrolls; the plot's time axis follows the run (0 to 7.7 s). The plot contract fixes one axis range per plot, and his window depends on the demo button",
-      ),
       miss(
         "no separate “Run processor reversal demo (reset)” button: it is the echo-demo button with the processor controls at their page-load values",
       ),

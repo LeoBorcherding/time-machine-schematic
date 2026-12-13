@@ -526,6 +526,44 @@ for (const [file, prefix] of [
       expect(label).toContain("Storing incoming field");
     });
 
+    it("the time axis is his rxRender window, max(0, now − window) to max(window, now), at the shown row", () => {
+      const src = html(file);
+      const m =
+        /function rxRender\(\)[\s\S]*?t0=(Math\.max\(0,state\.t-p\.window\)),t1=(Math\.max\(p\.window,state\.t\))/.exec(
+          src,
+        );
+      if (!m) throw new Error("rxRender window not found");
+      const his = (now: number, win: number) =>
+        page<number[]>(`((state,p)=>[${m[1]},${m[2]}])({t:${now}},{window:${win}})`);
+      // his history window: defaults.window at load, $('window').value=10 in his echo demo
+      expect(src).toMatch(/\$\('echoDemo'\)\.onclick=\(\)=>\{[^}]*\$\('window'\)\.value=10/);
+      const ids = [
+        id("transmit-recover"),
+        ...(prefix === "receiver-processor" ? ["receiver-processor-fidelity"] : []),
+      ];
+      for (const [q, win] of [
+        [{ send: 1 }, page<number>("defaults.window")],
+        [{ echoDemo: 1 }, 10],
+      ] as const) {
+        const d0 = def(id("transmit-recover"));
+        const p = { ...defaultParams(d0), ...q };
+        const r = rxRun(get, path, p);
+        expect(r.win).toBe(win);
+        for (const t of [0.5, 3.6, 7.69]) {
+          const { i, row } = rxAt(r, p, t);
+          // his state.t when his rxRender drew row i: within one step of the row's time
+          expect(Math.abs((r.ts[i] ?? 0) - (row[0] as number))).toBeLessThanOrEqual(
+            page<number>("DT") + 1e-12,
+          );
+          for (const k of ids) {
+            const d = def(k);
+            d.series(get, { ...defaultParams(d), ...q }, t);
+            expect(d.axisRange?.({ ...defaultParams(d), ...q }, t).x).toEqual(his(r.ts[i] ?? 0, win));
+          }
+        }
+      }
+    });
+
     it("his echo demo is his runCase recipe and leaves his page state as it was", () => {
       const snap =
         "JSON.stringify([playing,state.t,state.steps,rx.rows.length,run.rows.length,p.ginf,p.tau,$('ginf').value,$('tau').value,$('window').value,$('rxLoss').value,$('message').value,$('time').textContent])";

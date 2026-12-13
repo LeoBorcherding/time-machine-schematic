@@ -335,8 +335,15 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
 describe("tka plots build from his functions", () => {
   for (const d of defs.filter((v) => !v.slowSeconds || slow))
     it(`${d.id} returns finite series`, { timeout: 60_000 }, () => {
+      // The browser fetches viewer.js only for defs that list `his`; a def that reads "his:" without it fails there.
+      const g = (d.his?.length
+        ? get
+        : (n: string) => {
+            if (n.startsWith("his:")) throw new Error(`${d.id} reads ${n} but lists no his`);
+            return get(n);
+          }) as typeof get;
       const t0 = performance.now();
-      const spec = makeSpec(d, get);
+      const spec = makeSpec(d, g);
       const first = performance.now() - t0;
       checkSeries(d.id, spec.series);
       if (d.animate) {
@@ -652,17 +659,15 @@ describe("tka plots build from his functions", () => {
         );
         const side = f.side;
         expect(s.nx).toBe(Math.round(Math.sqrt(hisPage()("__polys.length") as number)) + 1);
-        for (const [i, j] of [
-          [0, 0],
-          [7, 21],
-          [s.nx - 1, 13],
-        ] as const) {
-          const x = (-1 + (2 * i) / (s.nx - 1)) * side;
-          const y = (-1 + (2 * j) / (s.ny - 1)) * side;
-          expect(s.z[j * s.nx + i], `${slug} L${level} (${i},${j})`).toBe(
-            Math.fround((hisPage()(`__f.surface(${x},${y})`) as number) / side),
-          );
-        }
+        // every node of his grid
+        const want = JSON.parse(
+          hisPage()(
+            `JSON.stringify(Array.from({length:${s.nx * s.ny}},(_,k)=>__f.surface((-1+2*(k%${s.nx})/${s.nx - 1})*${side},(-1+2*Math.floor(k/${s.nx})/${s.ny - 1})*${side})/${side}))`,
+          ) as string,
+        ) as number[];
+        want.forEach((w, k) => {
+          expect(s.z[k], `${slug} L${level} node ${k}`).toBe(Math.fround(w));
+        });
       }
     // his legend at Level 1 (inventory): temporal field 1.141e-21 … 3.985e-21, magnetic 2.118e-42 … 2.037e-41,
     // interference ±4.229 J/m³; Level 10 stacks 2.517e-18 … 6.566e-18
@@ -727,6 +732,13 @@ describe("tka plots build from his functions", () => {
     if (signed?.kind !== "heatmap") throw new Error("no heatmap");
     expect(signed.contours).toEqual([-0.9, -0.7, -0.5, -0.3, -0.12, 0.12, 0.3, 0.5, 0.7, 0.9]);
     expect(signed.range).toEqual([-1, 1]);
+    expect(signed.colormap).toBe("magenta-green");
+    const well = build("toolkit-layer-magnetic-interference-well", { level: 1 })[0];
+    expect(well?.kind === "surface" && [well.colormap, well.range]).toEqual(["magenta-green", [-0.6, 0.6]]);
+    const lines = build("toolkit-layer-magnetic-interference-slices-3d", { level: 1 }).find(
+      (s) => s.kind === "line" && "c" in s && s.c,
+    );
+    expect(lines?.kind === "line" && [lines.colormap, lines.cRange]).toEqual(["magenta-green", [-1, 1]]);
   });
 
   it("each layer's slice map is his normalizer over his sampledField on his planes", {
@@ -941,8 +953,8 @@ describe("tka plots build from his functions", () => {
     );
     const P0 = hisPage()("JSON.stringify(riderMotion(false))") as string;
     const rider = JSON.parse(P0);
-    expect(series[0]?.kind === "hline" && series[0].y).toBe(rider.speed);
-    expect(series[1]?.kind === "hline" && series[1].y).toBe(rider.peak);
+    expect(lp(series[0]).y).toEqual([rider.speed, rider.speed]);
+    expect(lp(series[1]).y).toEqual([rider.peak, rider.peak]);
     expect(build("toolkit-rider-clock", { source: 1 })[0]?.label).toContain(
       "Clock riding an orbiting electromagnet",
     );

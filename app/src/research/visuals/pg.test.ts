@@ -775,6 +775,27 @@ describe("pg: clocks outside the lattice (lagAt)", () => {
     expect(at("of-ring-profile", { probe: 3 })[2]?.label).toContain("Clock at 3 R");
   });
 
+  it("of-ring-profile y axis follows his per-frame decade bounds", { timeout: 120_000 }, () => {
+    const d = def("of-ring-profile");
+    const seen = new Set<string>();
+    for (const time of [0, 0.1, 0.25, 0.4, 3.6]) {
+      at("of-ring-profile", { time });
+      const f = Math.min(864, Math.round(time * 48));
+      const b = ev<number[]>(
+        `(()=>{const s=Array.from({length:120},(_,i)=>lagAt(outerEdge+(3.25-outerEdge)*i/119,0,ringViews[${f}],radiusM));return [10**Math.floor(Math.log10(Math.min(...s.map(r=>r.lattices)))),10**Math.ceil(Math.log10(Math.max(...s.map(r=>r.total))))]})()`,
+      );
+      expect(d.axisRange?.({ ...defaultParams(d), time }, 0).y).toEqual(b);
+      seen.add(b.join());
+    }
+    // played: time 0.25 + 0.8·t orbits
+    at("of-ring-profile", { time: 0.25, play: 1 }, 0.5);
+    const b = ev<number[]>(
+      "(()=>{const s=Array.from({length:120},(_,i)=>lagAt(outerEdge+(3.25-outerEdge)*i/119,0,ringViews[Math.round(0.65*48)],radiusM));return [10**Math.floor(Math.log10(Math.min(...s.map(r=>r.lattices)))),10**Math.ceil(Math.log10(Math.max(...s.map(r=>r.total))))]})()",
+    );
+    expect(d.axisRange?.({ ...defaultParams(d), time: 0.25, play: 1 }, 0.5).y).toEqual(b);
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
   it("of-array-* print 233.53 and 115.46 ns/h, the same as the interplanetary page's data", {
     timeout: 120_000,
   }, () => {
@@ -802,7 +823,21 @@ describe("pg: clocks outside the lattice (lagAt)", () => {
     );
     expect(lattices.range).toEqual([0, 19]);
     expect(def("of-array-profile").axes.y.range).toEqual([1, 1000]);
-    expect(xy(at("of-array-map")[1]).x.length + xy(at("of-array-map")[2]).x.length).toBe(96);
+    // his drawMap marks in array mode: the 12 arrayCenters only, filled on the z = 0 slice, hollow off it
+    const am = at("of-array-map");
+    const centers = ev<number[][]>("arrayCenters");
+    expect(xy(am[1]).x).toEqual(centers.filter((c) => c[2] === 0).map((c) => c[0]));
+    expect(xy(am[2]).x).toEqual(centers.filter((c) => c[2] !== 0).map((c) => c[0]));
+    expect(xy(am[1]).x.length + xy(am[2]).x.length).toBe(12);
+    expect(am.find((q) => q.label.startsWith("Clock at"))?.label).toBe("Clock at 2 AU");
+    expect(xy(am.find((q) => q.label.startsWith("Clock at"))).x).toEqual([2]);
+    expect(xy(at("of-array-map", { probe: 0 }).find((q) => q.label.startsWith("Clock at"))).x).toEqual([0]);
+    expect(am.some((q) => q.label.startsWith("Ring radius"))).toBe(false);
+    const rm = at("of-ring-map");
+    const circle = xy(rm.find((q) => q.label === "Ring radius (1 R)"));
+    expect(Math.hypot(circle.x[10] ?? 0, circle.y[10] ?? 0)).toBeCloseTo(1, 12);
+    expect(xy(rm.find((q) => q.label.startsWith("Clock at"))).x).toEqual([2]);
+    expect(xy(at("of-ring-map", { probe: 3 }).find((q) => q.label.startsWith("Clock at"))).x).toEqual([3]);
   });
 });
 

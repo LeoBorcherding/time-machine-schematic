@@ -720,6 +720,7 @@ export function makeSpec(d: PlotDef, get: LabGetter, params: Record<string, numb
       ? { build: (q: Record<string, number>, t: number) => d.series(get, { ...p, ...q }, t) }
       : {}),
     ...(d.animate ? { animate: true } : {}),
+    ...(d.axisRange ? { axisRange: d.axisRange } : {}),
     source: d.source,
     provenance: "computed-from-austins-model",
     note: [`Computed by ${d.calls}.`, d.note].filter(Boolean).join(" "),

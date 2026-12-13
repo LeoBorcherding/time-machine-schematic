@@ -14,6 +14,12 @@ export const COLORMAPS: Record<string, RGB[]> = {
   plasma: table("0d0887 41049d 6a00a8 8f0da4 b12a90 cc4778 e16462 f2844b fca636 fcce25 f0f921"),
   cividis: table("00224e 123570 3b496c 575d6d 707173 8a8678 a59c74 c3b369 e1cc55 fee838 fee838"),
   coolwarm: table("3b4cc0 5977e3 7b9ff9 9ebeff c0d4f5 dddcdc f2cbb7 f7ac8e ee8468 d65244 b40426"),
+  // Austin's signed interference colours: his own mix() over his palettes.minus (n < 0, green,
+  // "opposed") and palettes.plus (n ≥ 0, magenta, "aligned"), lab/viewer.js:585-601, sampled at 41
+  // even steps of n from −1 to 1. A data table only; zero sits in the middle.
+  "magenta-green": table(
+    "ccffe0 befad7 aff5ce a1f0c5 92ebbc 84e6b3 76e0aa 67dba1 59d698 4ad18f 3ccc86 38bf7e 35b377 31a66f 2e9a68 2a8d60 268058 237451 1f6749 1c5b42 4a2460 57296b 642e77 723282 7f378e 8c3c99 9941a4 a646b0 b44abb c14fc7 ce54d2 d35fd6 d86ada dd76df e281e3 e78ce7 eb97eb f0a2ef f5aef4 fab9f8 ffc4fc",
+  ),
   turbo: table("30123b 4662d7 36aaf9 1ae4b6 72fe5e c8ef34 faba39 f66b19 ca2a04 7a0403 7a0403"),
 };
 
