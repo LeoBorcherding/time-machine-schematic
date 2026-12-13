@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Gauge, Pin, Search } from "@/components/icon
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { groups } from "@/research/registry";
+import { FIELD, Segmented } from "../controls";
 import {
   flatOrder,
   type LibraryEntry,
@@ -117,7 +118,7 @@ function Row({
       className={cn(
         // Rows off screen skip layout and paint, which keeps a few hundred of them cheap.
         "group relative flex items-center gap-2 rounded-item px-1.5 [content-visibility:auto]",
-        compact ? "py-0.5 [contain-intrinsic-size:auto_26px]" : "py-1 [contain-intrinsic-size:auto_44px]",
+        compact ? "py-1 [contain-intrinsic-size:auto_34px]" : "py-1.5 [contain-intrinsic-size:auto_54px]",
         selected ? "bg-accent/12" : "hover:bg-ink/6",
         cursor && "ring-1 ring-accent/60 ring-inset",
       )}
@@ -128,11 +129,11 @@ function Row({
         aria-current={selected || undefined}
         className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
       >
-        {!compact && <Thumb entry={entry} agent={agent} className="h-9 w-14" />}
+        {!compact && <Thumb entry={entry} agent={agent} className="h-10 w-16" />}
         <span className={cn("flex min-w-0 flex-1", compact ? "items-center gap-2" : "flex-col")}>
           <span
             className={cn(
-              "min-w-0 truncate text-[13px] leading-tight",
+              "min-w-0 truncate text-sm leading-snug",
               selected ? "font-semibold text-ink" : "text-ink",
             )}
           >
@@ -141,7 +142,7 @@ function Row({
           {compact ? (
             <span className="ml-auto shrink-0 text-[10px] text-ink-muted">{entry.dims}D</span>
           ) : (
-            <span className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+            <span className="flex items-center gap-1.5 text-[11px] text-ink-muted">
               <KindBadge kind={entry.kind} />
               <span className="truncate">{facts.join(" · ")}</span>
             </span>
@@ -155,7 +156,7 @@ function Row({
         aria-label={pinned ? `Unpin ${entry.title} from compare` : `Pin ${entry.title} to compare`}
         aria-pressed={pinned}
         className={cn(
-          "grid size-6 shrink-0 place-items-center rounded-md hover:bg-ink/10 [&_svg]:size-3.5",
+          "grid size-8 shrink-0 place-items-center rounded-control hover:bg-ink/10 [&_svg]:size-4",
           pinned
             ? "text-accent"
             : "text-ink-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
@@ -280,99 +281,72 @@ export function LibraryPane({
       aria-label="Plot library"
       className="flex h-full w-72 shrink-0 flex-col border-r border-line bg-surface-sunken/40"
     >
-      <div className="flex flex-col gap-2 p-2.5 pb-2">
+      <div className="flex flex-col gap-2 p-2.5 pb-1.5">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" />
           <Input
             ref={searchRef}
-            size="sm"
             data-shortcut="find"
             value={q}
             onChange={(e) => onQuery(e.target.value)}
             placeholder="Search plots, topics, functions"
             aria-label="Search the plot library"
-            className="pr-8 pl-8"
+            className="pr-8 pl-9"
           />
-          <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line px-1 font-mono text-[10px] text-ink-muted">
+          <kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border border-line px-1 font-mono text-[11px] text-ink-muted">
             /
           </kbd>
         </div>
         {hasCore && (
-          <fieldset
-            className="grid grid-cols-2 rounded-item border border-line bg-surface p-0.5 text-[11px]"
-            aria-label="How much of the library to list"
-          >
-            {(
-              [
-                ["core", "Core simulations", "One live simulation per temporal system"],
-                ["all", `Everything ${everything.length}`, "Every readout, sweep and variant as well"],
-              ] as const
-            ).map(([id, label, title]) => (
-              <button
-                key={id}
-                type="button"
-                title={title}
-                aria-pressed={scope === id}
-                onClick={() => pickScope(id)}
-                className={cn(
-                  "rounded-[5px] px-2 py-0.5",
-                  scope === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </fieldset>
+          <Segmented
+            label="How much of the library to list"
+            value={scope}
+            onChange={pickScope}
+            options={[
+              { value: "core", label: "Core simulations", title: "One live simulation per temporal system" },
+              {
+                value: "all",
+                label: `Everything ${everything.length}`,
+                title: "Every readout, sweep and variant as well",
+              },
+            ]}
+          />
         )}
-        {hasPages && (
-          <fieldset
-            className="grid grid-cols-2 rounded-item border border-line bg-surface p-0.5 text-[11px]"
-            aria-label="Group the library"
+        <div className="flex gap-1.5">
+          <select
+            aria-label={paged ? "Filter by original page" : "Filter by topic group"}
+            value={group ?? ""}
+            onChange={(e) => onGroup(e.target.value || undefined)}
+            className={cn(FIELD, "w-0 flex-1 pr-1")}
           >
-            {(
-              [
-                ["topic", "By topic", "Grouped like the research topic map"],
-                ["page", "By original page", "The demos from his pages, in the order they appear there"],
-              ] as const
-            ).map(([id, label, title]) => (
-              <button
-                key={id}
-                type="button"
-                title={title}
-                aria-pressed={by === id}
-                onClick={() => {
-                  if (by === id) return;
-                  setFolded(new Map());
-                  onBy(id);
-                }}
-                className={cn(
-                  "rounded-[5px] px-2 py-0.5",
-                  by === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink",
-                )}
-              >
-                {label}
-              </button>
+            <option value="">
+              {paged ? "All pages" : "All topics"} ({entries.length})
+            </option>
+            {chips.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label} ({c.count})
+              </option>
             ))}
-          </fieldset>
-        )}
-        <fieldset
-          className="flex flex-wrap gap-1"
-          aria-label={paged ? "Filter by original page" : "Filter by topic group"}
-        >
-          <Chip active={!group} onClick={() => onGroup(undefined)}>
-            All <span className="opacity-60">{entries.length}</span>
-          </Chip>
-          {chips.map((c) => (
-            <Chip
-              key={c.id}
-              active={group === c.id}
-              onClick={() => onGroup(group === c.id ? undefined : c.id)}
+          </select>
+          {hasPages && (
+            <select
+              aria-label="Group the library"
+              title="Group like the research topic map, or by his original pages in page order"
+              value={by}
+              onChange={(e) => {
+                const id = e.target.value === "page" ? "page" : "topic";
+                if (by === id) return;
+                setFolded(new Map());
+                onBy(id);
+              }}
+              className={cn(FIELD, "w-[7.5rem] shrink-0 pr-1")}
             >
-              {c.label} <span className="opacity-60">{c.count}</span>
-            </Chip>
-          ))}
-        </fieldset>
-        <div className="flex items-center gap-2 text-[10px] text-ink-muted">
+              <option value="topic">By topic</option>
+              <option value="page">By page</option>
+            </select>
+          )}
+        </div>
+        <div className="flex items-center gap-3 px-0.5 text-xs text-ink-muted">
           <span className="tabular-nums" aria-live="polite">
             {shown === entries.length || (paged && !searching && !group)
               ? `${entries.length} plots`
@@ -419,7 +393,7 @@ export function LibraryPane({
                   type="button"
                   aria-expanded={isOn}
                   onClick={() => setFolded((f) => new Map(f).set(s.id, !isOn))}
-                  className="sticky top-0 z-10 flex w-full items-center gap-1 rounded-item bg-surface-sunken px-1 py-1 text-left text-[11px] font-semibold text-ink-muted hover:text-ink [&_svg]:size-3.5 [&_svg]:shrink-0"
+                  className="sticky top-0 z-10 flex min-h-8 w-full items-center gap-1.5 rounded-item bg-surface-sunken px-1.5 py-1 text-left text-xs font-semibold text-ink-muted hover:text-ink [&_svg]:size-4 [&_svg]:shrink-0"
                 >
                   {isOn ? <ChevronDown /> : <ChevronRight />}
                   <span className="min-w-0 flex-1 truncate" title={s.title}>
@@ -432,7 +406,7 @@ export function LibraryPane({
                     <div key={r.topic ?? "all"} className="ml-2 border-l border-line pl-1.5">
                       {r.title && (
                         <div
-                          className="truncate px-1.5 pt-1.5 pb-0.5 text-[10px] tracking-wide text-ink-muted uppercase"
+                          className="truncate px-1.5 pt-2 pb-0.5 text-[11px] tracking-wide text-ink-muted uppercase"
                           title={r.where ? `${r.title} (${r.where})` : r.title}
                         >
                           {r.title}
@@ -461,31 +435,5 @@ export function LibraryPane({
         )}
       </div>
     </aside>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "rounded-full border px-2 py-0.5 text-[11px] tabular-nums",
-        active
-          ? "border-accent bg-accent text-accent-ink"
-          : "border-line bg-surface text-ink-muted hover:text-ink",
-      )}
-    >
-      {children}
-    </button>
   );
 }

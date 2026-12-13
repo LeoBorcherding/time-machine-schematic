@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import type { PlotRecord } from "@/agent/api";
-import { PanelLeft, PanelRight, Pencil, Pin, X } from "@/components/icons";
+import { Pencil, Pin, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Inspector } from "@/components/ui/inspector";
+import { formatKeys } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,7 +16,8 @@ import { legacyPlot } from "@/research/core";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
 import { useSettings } from "@/stores/settings";
 import type { PlotSpec } from "../contract";
-import { defaultParams, resolveSeries, type Scales, withAxisRange } from "../data";
+import { EdgeTab, PanelGlyph } from "../controls";
+import { defaultParams, type Extent, resolveSeries, type Scales, withAxisRange } from "../data";
 import type { Nav } from "../engine";
 import type { UserFormula } from "../formula/spec";
 import { blankFormula, useUserFormulas } from "../formula/store";
@@ -48,6 +50,8 @@ import {
 import { type SpecState, useLibrary, useSpecs } from "./use-library";
 
 const IDLE_FORMULA = blankFormula();
+/** The library and inspector toggles: full size, tinted while their panel is open. */
+const TOGGLE = "shrink-0 text-ink-muted aria-pressed:bg-accent/12 aria-pressed:text-accent [&_svg]:size-5";
 
 /** Per-plot view state for the session, so switching plots (or pages) and coming back keeps it. */
 const useWorkspace = create<{
@@ -106,6 +110,10 @@ function PlotPane({
   onNav,
   onWindow,
   headerExtra,
+  actionsHost,
+  summaryHost,
+  onExtent,
+  onLibrary,
 }: {
   entry: LibraryEntry;
   state: SpecState;
@@ -114,6 +122,10 @@ function PlotPane({
   onNav?: (n: Nav) => void;
   onWindow?: (w: Window2D) => void;
   headerExtra?: React.ReactNode;
+  actionsHost?: HTMLElement | null;
+  summaryHost?: HTMLElement | null;
+  onExtent?: (e: Extent) => void;
+  onLibrary?: () => void;
 }) {
   const params = useWorkspace((s) => s.params[entry.key]);
   const scales = useWorkspace((s) => s.scales[entry.key]) ?? NO_SCALES;
@@ -163,6 +175,10 @@ function PlotPane({
       onNav={onNav}
       onWindow={onWindow}
       headerExtra={headerExtra}
+      actionsHost={actionsHost}
+      summaryHost={summaryHost}
+      onExtent={onExtent}
+      onLibrary={onLibrary}
     />
   );
 }
@@ -175,6 +191,8 @@ const SHORTCUTS: [string, string][] = [
   ["P", "Pin or unpin the plot for compare"],
   ["F", "Formula bar: type a formula and plot it"],
   ["?", "This list"],
+  ["⌥⌘L  ⌥⌘I", "Library / inspector (Ctrl+Alt+L, Ctrl+Alt+I elsewhere)"],
+  ["N", "Maximized plot: its properties"],
   ["Ctrl+Space", "Maximize the plot (Esc restores)"],
   ["T", "Outliner: show, hide and solo series"],
   [". or Home", "Frame everything"],
@@ -195,7 +213,7 @@ function ShortcutsHelp({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             type="button"
             title="Keyboard shortcuts (?)"
             aria-label="Keyboard shortcuts"
-            className="grid size-7 shrink-0 place-items-center rounded-md border border-line bg-surface font-mono text-xs text-ink-muted hover:text-ink"
+            className="grid size-9 shrink-0 place-items-center rounded-control border border-line bg-surface font-mono text-sm text-ink-muted hover:text-ink"
           >
             ?
           </button>
@@ -537,6 +555,15 @@ export function PlotWorkspace({
 
   const inspectorOpen = useSettings((s) => s.inspectorOpen);
   const toggleInspector = useSettings((s) => s.toggleInspector);
+  const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
+  const [summaryHost, setSummaryHost] = useState<HTMLElement | null>(null);
+  // What each plot draws now, so the inspector's range boxes show real numbers.
+  const [extents, setExtents] = useState<Record<string, Extent>>({});
+  const extentOf = useCallback(
+    (key: string) => (e: Extent) => setExtents((m) => (m[key] === e ? m : { ...m, [key]: e })),
+    [],
+  );
+  const openLibrary = useCallback(() => useWorkspace.getState().set({ libraryOpen: true }), []);
   const group = groups.find((g) => g.id === focused?.group);
   const record: PlotRecord | undefined =
     focused?.kind === "agent" ? agent.find((r) => r.id === parseKey(focused.key).id) : undefined;
@@ -554,6 +581,14 @@ export function PlotWorkspace({
 
   return (
     <div className="flex h-full min-h-0" data-plot-workspace>
+      {!ws.libraryOpen && (
+        <EdgeTab
+          side="left"
+          label="Library"
+          hint={`Show the library (${formatKeys(shortcutKeys("toggle-library") ?? "").join(" ")})`}
+          onClick={openLibrary}
+        />
+      )}
       {ws.libraryOpen && (
         <LibraryPane
           entries={entries}
@@ -579,35 +614,38 @@ export function PlotWorkspace({
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2.5">
+        <div className="@container flex h-12 shrink-0 items-center gap-1.5 border-b border-line px-2">
           <IconButton
-            size="sm"
-            className="shrink-0"
+            className={TOGGLE}
             label={ws.libraryOpen ? "Hide the library" : "Show the library"}
             shortcut={shortcutKeys("toggle-library")}
             aria-pressed={ws.libraryOpen}
             data-shortcut="toggle-library"
-            icon={<PanelLeft />}
+            icon={<PanelGlyph side="left" open={ws.libraryOpen} />}
             onClick={() => ws.set({ libraryOpen: !ws.libraryOpen })}
           />
           {focused && (
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="truncate text-sm font-semibold">
+            <div className="flex max-w-[28rem] min-w-0 shrink items-center gap-2 pl-1">
+              <h1
+                className="min-w-0 truncate text-[15px] font-semibold"
+                title={[group?.title, focused.topicTitle, focused.title].filter(Boolean).join(" / ")}
+              >
                 {comparing
                   ? `Comparing ${pinned.length} plots`
                   : drafting
                     ? formula?.title.trim() || "New formula"
                     : focused.title}
               </h1>
-              {!comparing && <KindBadge kind={drafting ? "formula" : focused.kind} />}
-              {!comparing && (group || focused.topicTitle) && (
-                <span className="hidden truncate text-xs text-ink-muted lg:inline">
-                  {[group?.title, focused.topicTitle].filter(Boolean).join(" / ")}
-                </span>
-              )}
+              {!comparing && <KindBadge className="text-xs" kind={drafting ? "formula" : focused.kind} />}
             </div>
           )}
-          <span className="ml-auto" />
+          {/* The focused plot's option summary and buttons land here (PlotView's actionsHost). */}
+          <div ref={setSummaryHost} className="flex min-w-0 flex-1 items-center" data-plot-summary />
+          <div
+            ref={setActionsHost}
+            className="flex shrink-0 items-center gap-1 border-r border-line pr-1.5 empty:border-0 empty:pr-0"
+            data-plot-actions
+          />
           {comparing && (
             <>
               <SegmentedControl
@@ -634,7 +672,6 @@ export function PlotWorkspace({
                 </Switch>
               )}
               <Button
-                size="sm"
                 variant="ghost"
                 onClick={() => setSearch({ cmp: undefined, layout: undefined, link: undefined })}
               >
@@ -644,41 +681,46 @@ export function PlotWorkspace({
           )}
           {focused && !comparing && (
             <Button
-              size="sm"
+              className="shrink-0"
               variant={pinnedAll.includes(focused.key) ? "secondary" : "ghost"}
               title="Pin 2 to 4 plots to compare them (P)"
+              aria-label="Compare"
               onClick={() => pin(focused.key)}
             >
-              <Pin /> {pinnedAll.includes(focused.key) ? "Pinned: pick another to compare" : "Compare"}
+              <Pin />{" "}
+              <span className="hidden @3xl:inline">
+                {pinnedAll.includes(focused.key) ? "Pinned: pick another" : "Compare"}
+              </span>
             </Button>
           )}
           {!comparing && (
             <Button
-              size="sm"
+              className="shrink-0"
               variant={formula ? "secondary" : "ghost"}
               title="Type a formula and plot it (F)"
+              aria-label="Formula"
               aria-pressed={!!formula}
               onClick={() => (formula ? setFormula(null) : openFormula())}
             >
               {focused?.kind === "formula" && !formula ? (
                 <>
-                  <Pencil /> Edit formula
+                  <Pencil /> <span className="hidden @3xl:inline">Edit formula</span>
                 </>
               ) : (
                 <>
-                  <span className="font-serif italic">ƒ</span> Formula
+                  <span className="font-serif italic">ƒ</span>{" "}
+                  <span className="hidden @3xl:inline">Formula</span>
                 </>
               )}
             </Button>
           )}
           <ShortcutsHelp open={help} onOpenChange={setHelp} />
           <IconButton
-            size="sm"
-            className="shrink-0"
+            className={TOGGLE}
             label={inspectorOpen ? "Hide the inspector" : "Show the inspector"}
             shortcut={shortcutKeys("toggle-inspector")}
             aria-pressed={inspectorOpen}
-            icon={<PanelRight />}
+            icon={<PanelGlyph side="right" open={inspectorOpen} />}
             onClick={toggleInspector}
           />
         </div>
@@ -713,6 +755,10 @@ export function PlotWorkspace({
                 handle={(h) => {
                   main.current = h;
                 }}
+                actionsHost={actionsHost}
+                summaryHost={summaryHost}
+                onExtent={extentOf(draftKey)}
+                onLibrary={openLibrary}
               />
             ) : (
               <StageMessage>
@@ -736,6 +782,10 @@ export function PlotWorkspace({
               onScalesChange={(v) => ws.setScales(focused.key, v)}
               colormap={ws.colormap[focused.key]}
               onNav={(n) => setNav((p) => (p && p.view === n.view && p.ortho === n.ortho ? p : n))}
+              actionsHost={actionsHost}
+              summaryHost={summaryHost}
+              onExtent={extentOf(focused.key)}
+              onLibrary={openLibrary}
             />
           ) : comparing ? (
             <div
@@ -791,6 +841,10 @@ export function PlotWorkspace({
               onCompute={() => compute(focused.key)}
               handle={setHandle(focused.key)}
               onNav={onNav(focused.key)}
+              actionsHost={actionsHost}
+              summaryHost={summaryHost}
+              onExtent={extentOf(focused.key)}
+              onLibrary={openLibrary}
             />
           )}
         </div>
@@ -802,6 +856,14 @@ export function PlotWorkspace({
         )}
       </div>
 
+      {!inspectorOpen && (focused || draftEntry) && (
+        <EdgeTab
+          side="right"
+          label="Inspector"
+          hint={`Show the inspector (${formatKeys(shortcutKeys("toggle-inspector") ?? "").join(" ")})`}
+          onClick={toggleInspector}
+        />
+      )}
       {drafting && draftEntry ? (
         <Inspector>
           <InspectorPane
@@ -816,6 +878,7 @@ export function PlotWorkspace({
             onScale={(k, s) => ws.setScales(draftKey, { ...ws.scales[draftKey], [k]: s })}
             colormap={ws.colormap[draftKey]}
             onColormap={(c) => ws.setColormap(draftKey, c)}
+            extent={extents[draftKey]}
           />
         </Inspector>
       ) : (
@@ -836,6 +899,7 @@ export function PlotWorkspace({
               colormap={ws.colormap[focused.key]}
               onColormap={(c) => ws.setColormap(focused.key, c)}
               overlay={overlay}
+              extent={comparing && !overlay ? undefined : extents[focused.key]}
             />
           </Inspector>
         )

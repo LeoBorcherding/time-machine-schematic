@@ -1,8 +1,10 @@
 // The plot's formula, rendered right above the canvas on every plot, with a minimize button that
 // is remembered. Without a formula it shows the call that computes the plot.
+import { useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { ChevronDown, ChevronRight } from "@/components/icons";
+import { cn } from "@/lib/utils";
 import { plotDefById } from "@/research/plots";
 import { formulaById, symbolColors as registryColors } from "@/research/registry";
 import type { Formula, SymbolId } from "@/symbols/contract";
@@ -37,12 +39,14 @@ export function FormulaStrip({
 }) {
   const open = useFormulaStrip((s) => s.open);
   const toggle = useFormulaStrip((s) => s.toggle);
+  // A raw call can run to seven lines; it opens as two, with the rest one click away.
+  const [full, setFull] = useState(false);
   const { formulas, calls } = plotFormulas(spec);
   if (!formulas.length && !calls) return null;
   const all = { ...registryColors, ...colors };
   return (
     <div
-      className="flex shrink-0 items-start gap-1.5 border-b border-line bg-surface/40 px-1.5 py-1"
+      className="flex shrink-0 items-start gap-1.5 border-b border-line bg-surface/40 px-1.5 py-1.5"
       data-formula-strip
     >
       <button
@@ -51,12 +55,12 @@ export function FormulaStrip({
         title={open ? "Hide the formula" : "Show the formula"}
         aria-label={open ? "Hide the formula" : "Show the formula"}
         aria-expanded={open}
-        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-3.5"
+        className="grid size-7 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-ink/10 hover:text-ink [&_svg]:size-4"
       >
         {open ? <ChevronDown /> : <ChevronRight />}
       </button>
       {!open ? (
-        <button type="button" onClick={toggle} className="py-0.5 text-[11px] text-ink-muted hover:text-ink">
+        <button type="button" onClick={toggle} className="py-1 text-xs text-ink-muted hover:text-ink">
           {formulas.length ? `Formula${formulas.length > 1 ? `s (${formulas.length})` : ""}` : "Computed by"}
         </button>
       ) : formulas.length ? (
@@ -74,9 +78,26 @@ export function FormulaStrip({
           ))}
         </div>
       ) : (
-        <span className="min-w-0 flex-1 py-0.5 font-mono text-[11px] break-words text-ink-muted">
-          Computed by {calls}
-        </span>
+        <div className="flex min-w-0 flex-1 items-start gap-2 py-1">
+          <span
+            className={cn(
+              "min-w-0 flex-1 font-mono text-[11px] leading-relaxed break-words text-ink-muted",
+              !full && "line-clamp-2",
+            )}
+            title={full ? undefined : calls}
+            data-call={full ? "full" : "short"}
+          >
+            Computed by {calls}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFull((f) => !f)}
+            aria-expanded={full}
+            className="shrink-0 rounded-control px-2 py-0.5 text-xs whitespace-nowrap text-accent hover:bg-accent/10"
+          >
+            {full ? "Show less" : "Show full call"}
+          </button>
+        </div>
       )}
     </div>
   );

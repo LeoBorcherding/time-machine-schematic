@@ -30,7 +30,7 @@ export function OptionPicker({
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className={cn(
-          "h-7 w-full rounded-control border border-line bg-surface px-1.5 text-xs text-ink",
+          "h-9 w-full rounded-control border border-line bg-surface px-2 text-sm text-ink",
           className,
         )}
       >
@@ -89,8 +89,8 @@ export function OptionPicker({
             title={o.label}
             onClick={() => onChange(o.value)}
             className={cn(
-              "rounded-[5px] px-1.5 py-0.5 text-[11px] leading-tight break-words",
-              vertical && "py-1 text-left text-xs",
+              "min-h-8 rounded-[5px] px-2 py-1 text-[13px] leading-tight break-words",
+              vertical && "min-h-9 px-2.5 py-1.5 text-left text-sm",
               on ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-ink/6 hover:text-ink",
             )}
           >

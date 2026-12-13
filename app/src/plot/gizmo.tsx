@@ -139,93 +139,67 @@ export function Gizmo({
           ))}
         </svg>
       </DragSurface>
-      <div className="pointer-events-auto flex flex-col gap-1">
-        <DragSurface
-          onDrag={(_, dy) => onZoom(dy)}
-          onDragState={onDragState}
-          title="Drag to zoom"
-          className={BTN}
-        >
-          <ZoomGlyph />
-        </DragSurface>
-        <DragSurface
-          onDrag={(dx, dy) => onPan(dx, dy)}
-          onDragState={onDragState}
-          title="Drag to pan"
-          className={BTN}
-        >
-          <HandGlyph />
-        </DragSurface>
-        <button
-          type="button"
-          className={BTN}
-          title="Perspective / Orthographic (numpad 5)"
+      <div className="pointer-events-auto flex flex-col gap-1.5" data-viewport-tools>
+        <Tip label="Zoom: drag up or down">
+          <DragSurface
+            onDrag={(_, dy) => onZoom(dy)}
+            onDragState={onDragState}
+            label="Drag to zoom"
+            className={BTN}
+          >
+            <ZoomGlyph />
+          </DragSurface>
+        </Tip>
+        <Tip label="Pan: drag">
+          <DragSurface
+            onDrag={(dx, dy) => onPan(dx, dy)}
+            onDragState={onDragState}
+            label="Drag to pan"
+            className={BTN}
+          >
+            <HandGlyph />
+          </DragSurface>
+        </Tip>
+        <Tool
+          label={
+            nav.ortho ? "Orthographic: switch to perspective (5)" : "Perspective: switch to orthographic (5)"
+          }
           onClick={onToggleOrtho}
         >
           {nav.ortho ? <OrthoGlyph /> : <PerspGlyph />}
-        </button>
-        <button type="button" className={BTN} title="Frame all (. or Home)" onClick={onFrame}>
+        </Tool>
+        <Tool label="Frame all (. or Home)" onClick={onFrame}>
           <FrameGlyph />
-        </button>
+        </Tool>
         {onAutoRotate && (
-          <button
-            type="button"
-            className={cn(BTN, autoRotate && ON)}
-            title="Auto-rotate (R)"
-            aria-pressed={!!autoRotate}
-            onClick={onAutoRotate}
-          >
+          <Tool label="Auto-rotate (R)" on={!!autoRotate} onClick={onAutoRotate}>
             <SpinGlyph />
-          </button>
+          </Tool>
         )}
         {onHome && (
-          <button type="button" className={BTN} title="Three-quarter view" onClick={onHome}>
+          <Tool label="Three-quarter view" onClick={onHome}>
             <IsoGlyph />
-          </button>
+          </Tool>
         )}
         {onNextView && (
-          <button
-            type="button"
-            className={BTN}
-            title="Next view: front, right, back, left, top"
-            onClick={onNextView}
-          >
+          <Tool label="Next view: front, right, back, left, top" onClick={onNextView}>
             <CameraGlyph />
-          </button>
+          </Tool>
         )}
         {onBox && (
-          <button
-            type="button"
-            className={cn(BTN, !box && ON)}
-            title="Shape only: hide the box, grid walls, axes and labels (Shift B)"
-            aria-label="Shape only"
-            aria-pressed={!box}
-            onClick={onBox}
-          >
+          <Tool label="Shape only: hide box, walls, axes (Shift B)" on={!box} onClick={onBox}>
             <ShapeGlyph />
-          </button>
+          </Tool>
         )}
         {onWireframe && (
-          <button
-            type="button"
-            className={cn(BTN, wireframe && ON)}
-            title="Wireframe on surfaces (Shift Z)"
-            aria-pressed={!!wireframe}
-            onClick={onWireframe}
-          >
+          <Tool label="Wireframe on surfaces (Shift Z)" on={!!wireframe} onClick={onWireframe}>
             <WireGlyph />
-          </button>
+          </Tool>
         )}
         {onContours && (
-          <button
-            type="button"
-            className={cn(BTN, contours && ON)}
-            title="Contour lines on surfaces (Shift C)"
-            aria-pressed={!!contours}
-            onClick={onContours}
-          >
+          <Tool label="Contour lines on surfaces (Shift C)" on={!!contours} onClick={onContours}>
             <ContourGlyph />
-          </button>
+          </Tool>
         )}
       </div>
     </div>
@@ -233,27 +207,67 @@ export function Gizmo({
 }
 
 const BTN =
-  "grid size-7 place-items-center rounded-full bg-surface-raised/70 text-ink-muted shadow-sm backdrop-blur hover:bg-surface-raised hover:text-ink cursor-pointer";
+  "grid size-9 place-items-center rounded-control bg-surface-raised/80 text-ink-muted shadow-sm backdrop-blur hover:bg-surface-raised hover:text-ink cursor-pointer [&_svg]:size-[18px]";
 
-const ON = "bg-accent/20 text-ink";
+const ON = "bg-accent/25 text-ink ring-1 ring-accent/50";
+
+/** A label that slides out to the left of a viewport tool on hover or focus. */
+function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="group/tip relative">
+      {children}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-full mr-2 -translate-y-1/2 rounded-control bg-ink px-2 py-1 text-xs whitespace-nowrap text-surface opacity-0 shadow-popover transition-opacity delay-150 group-focus-within/tip:opacity-100 group-hover/tip:opacity-100"
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function Tool({
+  label,
+  on,
+  onClick,
+  children,
+}: {
+  label: string;
+  on?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={on}
+        className={cn(BTN, on && ON)}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+}
 
 function DragSurface({
   onDrag,
   onDragState,
   className,
-  title,
+  label,
   children,
 }: {
   onDrag: (dx: number, dy: number) => void;
   onDragState: (on: boolean) => void;
   className?: string;
-  title?: string;
+  label?: string;
   children: React.ReactNode;
 }) {
   const last = useRef<{ x: number; y: number } | null>(null);
   return (
     <div
-      title={title}
       className={cn("touch-none select-none", className)}
       onPointerDown={(e) => {
         e.stopPropagation();
@@ -273,6 +287,7 @@ function DragSurface({
       }}
     >
       {children}
+      {label && <span className="sr-only">{label}</span>}
     </div>
   );
 }
