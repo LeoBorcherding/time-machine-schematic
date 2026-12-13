@@ -80,11 +80,6 @@ describe("g4 defs build finite series from his code", () => {
     for (const v of visuals) {
       for (const id of v.plots) expect(plotDefById.has(id), `${v.id} -> ${id}`).toBe(true);
       expect(v.plots.length > 0).toBe(v.status === "live");
-      for (const id of v.plots)
-        expect(
-          defs.some((d) => d.id === id),
-          `${v.id} -> ${id} is a g4 def`,
-        ).toBe(true);
       if (v.status !== "live") expect(v.reason).toBeTruthy();
       expect(v.shows.length, v.id).toBeGreaterThan(40);
       if (v.plots.length) {

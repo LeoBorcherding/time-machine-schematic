@@ -665,14 +665,16 @@ export const defs: PlotDef[] = [
           colormap: "wave-blue-gold",
           range: [-r.top, r.top],
         },
-        pts2("scatterers", r.inPlane, { size: 3 }),
+        // the GIF's colours: white scatterers, a pale outline, the core as a teal ring
+        pts2("scatterers", r.inPlane, { size: 3, color: "#ffffff" }),
         {
           kind: "line",
           label: "crystal outline",
           x: circle(CORE, ONE.radius, 0, 1).map((p) => p[0] ?? 0),
           y: circle(CORE, ONE.radius, 0, 1).map((p) => p[1] ?? 0),
+          color: "#a9bfd6",
         },
-        pts2("Hollow core", [CORE], { size: 6 }),
+        pts2("Hollow core", [CORE], { size: 6, color: "#8fe0c8" }),
       ];
     },
   },
