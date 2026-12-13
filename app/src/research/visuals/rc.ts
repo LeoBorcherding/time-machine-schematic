@@ -192,63 +192,47 @@ const clockReversalDefs: PlotDef[] = [
   },
   {
     ...crBase,
-    id: "clock-reversal-frequency",
-    title: "Emergent Clock-Reversal Simulator: relative frequency",
-    source: { file: CR, lines: [217, 229] },
-    axes: { x: { label: "external time t (s)", sym: "t" }, y: { label: "relative frequency f_eff (Hz)" } },
-    note: "His threshold text is printed as his page writes it: for the default modes gCrit(p) is null (“No real reversal threshold for these mode frequencies.”) although his own fEffOfG crosses zero in the same run. Not corrected here.",
+    id: "clock-reversal-readouts",
+    title: "Emergent Clock-Reversal Simulator: frequency, count and phase clock",
+    calls: `${crCalls}; view picks which of them is drawn`,
+    source: { file: CR, lines: [217, 351] },
+    params: [
+      choice("view", "Show", ["relative frequency f_eff (Hz)", "digital count", "phase clock hand"], 0),
+      ...crParams,
+    ],
+    axes: {
+      x: { label: "external time t (s); phase clock: his SVG x (px)", sym: "t" },
+      y: { label: "f_eff (Hz) or count; phase clock: −(his SVG y) (px)" },
+    },
+    axisRange: (p) => (p.view === 2 ? { x: [55, 215], y: [-200, -40] } : {}),
+    note: "Show picks one of his readouts of the same run of his step(). Relative frequency: his threshold text is printed as his page writes it; for the default modes gCrit(p) is null (“No real reversal threshold for these mode frequencies.”) although his own fEffOfG crosses zero in the same run. Not corrected here. Count: the one his step() keeps (trapezoid phase sum, one step per 1/60 s frame). Phase clock: the hand read from his #clockHand after each of his frames; SVG y grows downward, so it is drawn negated.",
     series: (get, p, t) => {
       const r = crRun(get, p);
       const i = crIndex(r, p, t);
+      if (p.view === 1)
+        return [
+          {
+            kind: "line",
+            label: `count · now ${r.count[i]} (display ${r.big[i]}), phase cycles = ${(r.phase[i] as number).toFixed(3)}, ${r.dir[i]}`,
+            x: r.t,
+            y: r.count,
+          },
+        ];
+      if (p.view === 2)
+        return [
+          {
+            kind: "line",
+            label: `phase clock hand · count ${r.big[i]} · ${r.dir[i]}`,
+            x: [r.hub[0], r.hx[i] as number],
+            y: [-r.hub[1], -(r.hy[i] as number)],
+          },
+        ];
       return [
         {
           kind: "line",
           label: `relative frequency · t = ${(r.t[i] as number).toFixed(2)} s, g = ${(r.g[i] as number).toFixed(3)} Hz, f_eff = ${(r.fe[i] as number).toFixed(3)} Hz, ${r.dir[i]} · threshold status: ${r.thresholdEq} ${r.thresholdText}`,
           x: r.t,
           y: r.fe,
-        },
-      ];
-    },
-  },
-  {
-    ...crBase,
-    id: "clock-reversal-count",
-    title: "Emergent Clock-Reversal Simulator: count",
-    source: { file: CR, lines: [265, 351] },
-    axes: { x: { label: "external time t (s)", sym: "t" }, y: { label: "digital count" } },
-    note: "The count is the one his step() keeps (trapezoid phase sum, one step per 1/60 s frame).",
-    series: (get, p, t) => {
-      const r = crRun(get, p);
-      const i = crIndex(r, p, t);
-      return [
-        {
-          kind: "line",
-          label: `count · now ${r.count[i]} (display ${r.big[i]}), phase cycles = ${(r.phase[i] as number).toFixed(3)}, ${r.dir[i]}`,
-          x: r.t,
-          y: r.count,
-        },
-      ];
-    },
-  },
-  {
-    ...crBase,
-    id: "clock-reversal-hand",
-    title: "Emergent Clock-Reversal Simulator: phase clock",
-    source: { file: CR, lines: [286, 292] },
-    axes: {
-      x: { label: "his SVG x (px)", range: [55, 215] },
-      y: { label: "−(his SVG y) (px)", range: [-200, -40] },
-    },
-    note: "The hand is read from his #clockHand after each of his frames; SVG y grows downward, so it is drawn negated.",
-    series: (get, p, t) => {
-      const r = crRun(get, p);
-      const i = crIndex(r, p, t);
-      return [
-        {
-          kind: "line",
-          label: `phase clock hand · count ${r.big[i]} · ${r.dir[i]}`,
-          x: [r.hub[0], r.hx[i] as number],
-          y: [-r.hub[1], -(r.hy[i] as number)],
         },
       ];
     },
@@ -1443,8 +1427,6 @@ export const defs: PlotDef[] = [
   ...clockReversalDefs,
   ...chamberDefs(ECHO, "receiver-echo", "Receiver echo", echoLine),
   ...receiverDefs(ECHO, "receiver-echo", "Receiver echo", echoLine),
-  ...chamberDefs(PROC, "receiver-processor", "Receiver + reversible processor", procLine),
-  ...receiverDefs(PROC, "receiver-processor", "Receiver + reversible processor", procLine),
   ...processorDefs,
   ...waveDefs,
   singleDef,
@@ -1530,10 +1512,10 @@ export const visuals: Visual[] = [
     where: `${CR}:124`,
     shows:
       "One SVG: a phase-clock dial with a hand, a 4-digit count, and a small chart with the relative frequency (blue) and the count (gold) against time over 0…T, each scaled to its own range, plus a status line (t, g, f_eff, phase cycles, count). Stat tiles: external time, coupling g(t) in Hz, relative frequency f_eff(t) in Hz, digital count with forward/backward/paused/holding. A threshold panel prints g_crit or that none exists, and a coloured sentence. Controls: f_c, f_r, f_a, g∞, τ, T, steps per cycle, speed; Pause, Reset, Load reversal demo. It plays from load and stops at T.",
-    live: "Four plots: his chart (the two paths his drawPaths() writes, in his SVG pixels); f_eff (Hz) and the count against time from his own step() run, stopping at T as his does; and the clock hand in his SVG coordinates. Time, g, f_eff, phase cycles, count, the 4-digit display, direction and his threshold text and sentence are in the labels. Sliders: his eight, at his page-load values (the same as his reversal demo).",
+    live: "Two plots: his chart (the two paths his drawPaths() writes, in his SVG pixels); and one plot whose Show menu gives f_eff (Hz) or the count against time from his own step() run, stopping at T as his does, or the clock hand in his SVG coordinates. Time, g, f_eff, phase cycles, count, the 4-digit display, direction and his threshold text and sentence are in the labels. Sliders: his eight, at his page-load values (the same as his reversal demo).",
     differences: [
       cos(
-        "f_eff and the count are also drawn as two plots with units (the values his step() steps through, which his stat tiles print); his normalised chart itself is clock-reversal-chart",
+        "f_eff and the count are also drawn with units, in one plot with a Show menu (the values his step() steps through, which his stat tiles print); his normalised chart itself is clock-reversal-chart",
       ),
       miss(
         "the dial circle, hub dot and “phase clock” caption are not drawn; the hand is a line from his hub to his hand tip",
@@ -1552,12 +1534,7 @@ export const visuals: Visual[] = [
       `${CR}:297 drawPaths() (#freqPath, #countPath)`,
       `${CR}:336 step(ts)`,
     ],
-    plots: [
-      "clock-reversal-chart",
-      "clock-reversal-frequency",
-      "clock-reversal-count",
-      "clock-reversal-hand",
-    ],
+    plots: ["clock-reversal-chart", "clock-reversal-readouts"],
     status: "live",
   },
   {
@@ -1590,11 +1567,11 @@ export const visuals: Visual[] = [
     title:
       "Rotating wave chamber · receiver + reversible processor: Chamber · top view, Phase detector · I/Q plane, History",
     where: `${PROC}:18`,
-    shows: `${chamberShows} (Same chamber code as the echo page.)`,
+    shows: `${chamberShows} (Same chamber code as the echo page; its plots are the echo page's, which give the same values.)`,
     live: chamberLive,
     differences: chamberDiffs,
     sources: chamberSources(PROC, procLine),
-    plots: chamberIds("receiver-processor"),
+    plots: chamberIds("receiver-echo"),
     status: "live",
   },
   {
@@ -1602,11 +1579,11 @@ export const visuals: Visual[] = [
     kind: "archive-viewer",
     title: "Rotating wave chamber · receiver + reversible processor: Transmit → store → recover",
     where: `${PROC}:12`,
-    shows: `${receiverShows} (Same receiver as the echo page; here its port field also drives the processor.)`,
+    shows: `${receiverShows} (Same receiver as the echo page; here its port field also drives the processor. Its plots are the echo page's, which give the same values at the processor's page-load settings.)`,
     live: receiverLive,
     differences: receiverDiffs,
     sources: receiverSources(PROC, procLine),
-    plots: receiverIds("receiver-processor"),
+    plots: receiverIds("receiver-echo"),
     status: "live",
   },
   {

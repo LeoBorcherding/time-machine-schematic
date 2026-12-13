@@ -917,11 +917,11 @@ export const CALM_PARTS = [
   "calm-lasers",
   "calm-all",
 ] as const;
-/** One plot per option of his Component menu, opening on that part as the toolkit step does. */
+/** His cutaway as a profile; the Component menu picks the part (opening on the whole chamber). */
 function calmProfile(part: string, index: number): PlotDef {
   return {
     id: `${part}-profile`,
-    title: `${CALM_TITLES[index]} · held clocks at every radius`,
+    title: "Time stasis chamber, part by part · held clocks at every radius",
     topics: ["time-stasis-chamber", "fill"],
     source: { file: "lab/calm-chamber.js", lines: [42, 62] },
     calls:
@@ -1060,13 +1060,13 @@ function stasisSpectrum(id: string, title: string, key: (typeof PRESET_KEYS)[num
   };
 }
 
-/** Level 15's wave-solved designs, each opening on its own option of his Component menu. */
+/** Level 15's wave-solved designs; the Component menu picks one (his page opens on the first). */
 const chargeId = (i: number, what: string) =>
   i === 0 ? `l15-charge-${what}` : `l15-${CHARGE_KEYS[i]}-${what}`;
 function chargeScene(i: number): PlotDef {
   return {
     id: chargeId(i, "scene"),
-    title: `${CHARGE_LABELS[i]} · the searched structure`,
+    title: "15 · Temporal charge designs · the searched structure",
     topics: ["temporal-charge", "mantle-and-store"],
     source: { file: "lab/designed-structures.js", lines: [16, 43] },
     calls:
@@ -1084,7 +1084,7 @@ function chargeScene(i: number): PlotDef {
 function chargeClock(i: number): PlotDef {
   return {
     id: chargeId(i, "clock"),
-    title: `${CHARGE_LABELS[i]} · the held core clock against laser power`,
+    title: "15 · Temporal charge designs · the held core clock against laser power",
     topics: ["temporal-charge", "clock-result"],
     source: { file: "lab/stasis-wave.js", lines: [309, 336] },
     calls:
@@ -1748,35 +1748,8 @@ export const defs: PlotDef[] = [
     },
   },
   stasisScene("l14-stasis-scene", "14 · Time stasis chamber · Beam-fed crystal", "A"),
-  stasisScene("l14-preset-best-scene", "★ Compact reflector test · symmetric sources, 25 rings", "best"),
-  stasisScene("l14-preset-R-scene", "Temporal Reflectors · The energy store", "R"),
-  stasisScene("l14-preset-S-scene", "Temporal Mantle · Echoes timed to land in step", "S"),
-  stasisScene("l14-preset-P-scene", "Temporal Crystal A · The crystal tuned for eight lasers", "P"),
-  stasisScene("l14-preset-M-scene", "Eight Temporal Lasers at Crystal A", "M"),
   stasisClock("l14-stasis-clock", "14 · Time stasis chamber · the held core clock against laser power", "A"),
   stasisSpectrum("l14-stasis-spectrum", "Crystal resonance", "A"),
-  ...(
-    [
-      ["best", 60, 10],
-      ["R", 60, 10],
-      ["S", 20, 5],
-      ["P", 0, 0],
-      ["M", 0, 0],
-    ] as const
-  ).flatMap(([key, slowClock, slowSpectrum]) => [
-    stasisClock(
-      `l14-preset-${key}-clock`,
-      `${PRESET_NAMES[key]} · the held core clock against laser power`,
-      key,
-      slowClock,
-    ),
-    stasisSpectrum(
-      `l14-preset-${key}-spectrum`,
-      `${PRESET_NAMES[key]} · crystal resonance`,
-      key,
-      slowSpectrum,
-    ),
-  ]),
   {
     id: "l14-stasis-ranking",
     title: "Compare tested chamber designs",
@@ -1975,8 +1948,9 @@ export const defs: PlotDef[] = [
       ];
     },
   },
-  ...CHARGE_KEYS.flatMap((_, i) => [chargeScene(i), chargeClock(i)]),
-  ...CALM_PARTS.map(calmProfile),
+  chargeScene(0),
+  chargeClock(0),
+  calmProfile("calm-all", CALM_PARTS.indexOf("calm-all")),
   {
     id: "calm-trace",
     title: "Clock rates while the chamber fills",
@@ -2183,7 +2157,7 @@ const calm = (
     html(151 + index),
     {
       shows: `${shows} A cutaway on a log (or to-scale) radius out to 3 km: a disc coloured by the clock rate of a held clock at each radius, dot shells for the parts, six probe dots, a passenger figure. Controls: Component menu, radius scale (log or to scale), Play and phase (only the whole chamber and the lasers change), clicking a probe.`,
-      live: "Clock rate of a held clock (s/s, log) against radius (m, log) over his tabulated radii for this part, with his six probe clocks as labelled dots; the Component menu (his calm-part labels) opens on this part. A still is his phase 0; Play runs his period once in his 9.5 s.",
+      live: "Clock rate of a held clock (s/s, log) against radius (m, log) over his tabulated radii for this part, with his six probe clocks as labelled dots; this part picked in the Component menu (his calm-part labels). A still is his phase 0; Play runs his period once in his 9.5 s.",
       differences: [
         cos("The coloured cutaway disc is drawn as a line of clock rate against radius."),
         miss(
@@ -2200,7 +2174,7 @@ const calm = (
       ...(reason ? { reason } : {}),
     },
     CALM_SOURCES,
-    [`${CALM_PARTS[index]}-profile`, ...extra],
+    ["calm-all-profile", ...extra],
   );
 const presetStep = (
   key: (typeof PRESET_KEYS)[number],
@@ -2215,7 +2189,7 @@ const presetStep = (
     where,
     {
       shows: `${STASIS_SHOWS} This entry is that scene opened at preset ${key} (${PRESET_NAMES[key]}), with the preset's own power, rings and tide limit.`,
-      live: `${STASIS_LIVE} All three open on preset ${key}.`,
+      live: `${STASIS_LIVE} The same three plots as Level 14, with preset ${key} picked in their Structure preset menu.`,
       differences: [
         ...STASIS_DIFFS,
         miss("The toolkit step's caption and number list (typed text in toolkit.js) are not shown."),
@@ -2224,7 +2198,7 @@ const presetStep = (
       reason: STASIS_REASON,
     },
     STASIS_SOURCES,
-    [`l14-preset-${key}-scene`, `l14-preset-${key}-clock`, `l14-preset-${key}-spectrum`, ...extra],
+    ["l14-stasis-scene", "l14-stasis-clock", "l14-stasis-spectrum", ...extra],
   );
 
 const BEAM_CONTROLS =
@@ -2732,7 +2706,7 @@ export const visuals: Visual[] = [
       {
         shows:
           "The Level 14 scene drawing for a complete searched design: every chamber around the core (inner ones and outer 'Temporal reflectors'), eight mirror-symmetric lasers, the wave-energy map in dB on three planes, five probe clocks, and a note with the held core's seconds per Earth second and centre tide at the design's power. Controls: Component menu, wave solve (gravity at 1/1000, or off) for the shifted design, laser power, tide limit, sliding rings, clock, field chips, view.",
-        live: `Two plots opening on this design (his Component menu, his labels). Scene (3D, metres): every chamber split at 22 m, the mirror-symmetric laser emitters and the eight beam lines, with the core wave energy against one bare beam. Held core (drawn on request): his lag and tide per watt across his power slider's range with a dot at the power his menu sets${i === 2 ? ", rescaled to his search's gravity run as his default Wave solve (gravity at 1/1000) does, with his CHARGE_FLAT_LAG_PER_W read from his viewer" : ""}.`,
+        live: `The two Level 15 plots with this design picked in their Component menu (his labels). Scene (3D, metres): every chamber split at 22 m, the mirror-symmetric laser emitters and the eight beam lines, with the core wave energy against one bare beam. Held core (drawn on request): his lag and tide per watt across his power slider's range with a dot at the power his menu sets${i === 2 ? ", rescaled to his search's gravity run as his default Wave solve (gravity at 1/1000) does, with his CHARGE_FLAT_LAG_PER_W read from his viewer" : ""}.`,
         differences: [
           miss("The wave-energy map on three planes is not drawn."),
           miss("The five probe clocks are not drawn; only the held core's reading is given."),
@@ -2761,7 +2735,7 @@ export const visuals: Visual[] = [
         "lab/clock-rate-experiments.js:156 the Level 15 crystal object",
         ...(i === 2 ? ["lab/viewer.js:1461 CHARGE_FLAT_LAG_PER_W, :1557 the search rescale"] : []),
       ],
-      [`${chargeId(i, "scene")}`, `${chargeId(i, "clock")}`],
+      [chargeId(0, "scene"), chargeId(0, "clock")],
     ),
   ),
   calm(

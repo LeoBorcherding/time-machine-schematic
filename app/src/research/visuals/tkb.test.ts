@@ -3,6 +3,8 @@
 // calls of his functions (plus the numbers his demos print).
 import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
+import { decodeParams } from "@/plot/workspace/url";
+import { legacyPlot } from "../core";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PlotDef } from "../plot-def";
 import { defaultParams, makeSpec } from "../plots";
@@ -36,10 +38,15 @@ const lab = g("fieldLab");
 const study = g("clockRateSweepData");
 const SLOW = Boolean(process.env.TM_SLOW);
 
-const def = (id: string) => {
-  const d = defs.find((x) => x.id === id);
+/** A def by id; a retired id resolves through legacyPlot to its plot with the redirect's menu values. */
+const def = (id: string): PlotDef => {
+  const moved = legacyPlot(id);
+  const d = defs.find((x) => x.id === (moved?.id ?? id));
   if (!d) throw new Error(id);
-  return d;
+  const q = decodeParams(moved?.p);
+  return moved
+    ? { ...d, params: d.params?.map((x) => (x.id in q ? { ...x, value: q[x.id] as number } : x)) }
+    : d;
 };
 const at = (id: string, t = 0, params: Record<string, number> = {}) => {
   const d = def(id);
@@ -257,12 +264,11 @@ describe("tkb covers every toolkit demo of levels 12-15", () => {
     );
     expect(Object.keys(g("temporalCrystal").patterns)).toEqual([...OPTIONS["crystal-pattern"]]);
     expect([...CALM_PARTS]).toEqual(Object.keys(g("calmChamber").parts));
-    defs
-      .filter((d) => d.id.endsWith("-profile"))
-      .forEach((d, i) => {
-        expect(d.id).toBe(`${CALM_PARTS[i]}-profile`);
-        expect(defaultParams(d).part).toBe(i);
-      });
+    // one profile plot; each part's old id opens it with that part picked
+    expect(defs.filter((d) => d.id.endsWith("-profile")).map((d) => d.id)).toEqual(["calm-all-profile"]);
+    CALM_PARTS.forEach((part, i) => {
+      expect(defaultParams(def(`${part}-profile`)).part).toBe(i);
+    });
     // Page-load defaults of his controls.
     const selected = (id: string) => {
       const m = page.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`));
