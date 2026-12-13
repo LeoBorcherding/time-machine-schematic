@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Backend, PlotEngine } from "./engine";
+import type { Theme } from "./layout2d";
+import type { PlotModel } from "./model";
 import { renderDpr, useQuality } from "./quality";
 
 /** Smoothed frame timing of the plot drawn most recently (ms). */
@@ -22,6 +24,8 @@ export function useEngine(o: {
   onBackend?: (b: Backend | "failed") => void;
   /** The engine exists and has its size; restore saved view state here. */
   onReady?: (e: PlotEngine) => void;
+  /** Before each frame, in the same animation frame: advance a clock, send new data. True = redraw. */
+  onBeforeFrame?: (e: PlotEngine, now: number) => boolean;
   /** After each drawn frame: read the view back, draw labels. */
   onFrame?: (e: PlotEngine, size: ViewSize) => void;
 }) {
@@ -55,7 +59,13 @@ export function useEngine(o: {
       if (dead) return;
       raf = requestAnimationFrame(loop);
       if (!eng || !visible || !size.w) return;
-      const moving = eng.wasm.tick(performance.now());
+      const now = performance.now();
+      try {
+        if (cb.current.onBeforeFrame?.(eng, now)) dirty.current = true;
+      } catch (e) {
+        console.error("plot engine: frame update failed", e);
+      }
+      const moving = eng.wasm.tick(now);
       if (!dirty.current && !moving) return;
       dirty.current = false;
       try {
@@ -131,5 +141,44 @@ export function useEngine(o: {
     },
     /** Counts engine starts, so effects can re-send state to a new engine. */
     ready,
+  };
+}
+
+/** Advances an animated plot's clock and builds its series for that moment. */
+export interface Animator {
+  step: (now: number) => PlotModel | null;
+}
+
+/**
+ * Feeds a viewport its model. While an animator runs, each frame's model is built and sent inside
+ * the engine's own animation frame, so React never re-renders the plot to move it in time.
+ */
+export function useModelFeed(o: {
+  model: PlotModel;
+  hidden: Set<number>;
+  hovered: number | null;
+  theme: Theme;
+  animator?: React.RefObject<Animator | null>;
+}) {
+  const live = useRef(o);
+  live.current = o;
+  /** The model on screen: the animator's latest, else React's. */
+  const shown = useRef(o.model);
+  if (!o.animator?.current) shown.current = o.model;
+  const opts = () => ({
+    hidden: live.current.hidden,
+    hovered: live.current.hovered,
+    theme: live.current.theme,
+  });
+  return {
+    shown,
+    beforeFrame: (e: PlotEngine, now: number) => {
+      const m = live.current.animator?.current?.step(now);
+      if (!m) return false;
+      shown.current = m;
+      e.setModel(m, opts());
+      return true;
+    },
+    send: (e: PlotEngine) => e.setModel(shown.current, opts()),
   };
 }

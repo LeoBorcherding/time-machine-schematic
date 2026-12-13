@@ -6,7 +6,7 @@ import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
 import { formatNumber, type Lin, mapFrom, mapTo } from "./scale";
 import { isGrid } from "./style";
-import { useEngine } from "./use-engine";
+import { type Animator, useEngine, useModelFeed } from "./use-engine";
 import { type ViewportApi, WheelHint } from "./view3d";
 
 export type Window2D = { x: [number, number]; y: [number, number] };
@@ -79,6 +79,7 @@ export function View2D({
   onHoverSeries,
   onWindow,
   forceWebGL,
+  animator,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -90,6 +91,8 @@ export function View2D({
   /** Called when the user pans or zooms (not when the window follows the data). */
   onWindow?: (w: Window2D) => void;
   forceWebGL?: boolean;
+  /** Moves an animated plot in time from the engine's own frame loop. */
+  animator?: React.RefObject<Animator | null>;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -98,8 +101,9 @@ export function View2D({
   const hintT = useRef(0);
   const frame = useRef<Frame | null>(null);
   const [cross, setCross] = useState<{ x: number; y: number; snap: Snap | null } | null>(null);
+  const feed = useModelFeed({ model, hidden, hovered, theme, animator });
   const live = useRef({ model, onWindow });
-  live.current = { model, onWindow };
+  live.current = { model: feed.shown.current, onWindow };
   /** The last window reported or set from outside, so neither echoes back. */
   const lastWin = useRef<Window2D | null>(null);
 
@@ -107,6 +111,11 @@ export function View2D({
     wrap,
     canvas,
     forceWebGL,
+    onBeforeFrame: (eng, now) => {
+      const moved = feed.beforeFrame(eng, now);
+      if (moved) live.current.model = feed.shown.current;
+      return moved;
+    },
     onReady: (eng) => {
       const w = windowRef.current;
       if (w) eng.wasm.set_window(w.x[0], w.x[1], w.y[0], w.y[1], true);
@@ -174,7 +183,7 @@ export function View2D({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {
-    act((e) => e.setModel(model, { hidden, hovered, theme }));
+    act((e) => feed.send(e));
   }, [model, hidden, hovered, theme, view.ready]);
 
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);

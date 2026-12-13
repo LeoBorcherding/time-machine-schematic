@@ -17,7 +17,7 @@ import type { Theme } from "./layout2d";
 import type { PlotModel } from "./model";
 import { formatNumber } from "./scale";
 import { useStage } from "./stage";
-import { useEngine } from "./use-engine";
+import { type Animator, useEngine, useModelFeed } from "./use-engine";
 
 export interface ViewportApi {
   frameAll: () => void;
@@ -41,6 +41,7 @@ export function View3D({
   onBackend,
   forceWebGL,
   look,
+  animator,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -53,6 +54,8 @@ export function View3D({
   forceWebGL?: boolean;
   /** Lighting and material; defaults to the plot's own look. Changing it only updates uniforms. */
   look?: Look;
+  /** Moves an animated plot in time from the engine's own frame loop. */
+  animator?: React.RefObject<Animator | null>;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -68,14 +71,20 @@ export function View3D({
   const [spin, setSpin] = useState(false);
   const viewStep = useRef(0);
   const [tip, setTip] = useState<{ pick: Pick; x: number; y: number } | null>(null);
+  const feed = useModelFeed({ model, hidden, hovered, theme, animator });
   const live = useRef({ model, onNav });
-  live.current = { model, onNav };
+  live.current = { model: feed.shown.current, onNav };
 
   const view = useEngine({
     wrap,
     canvas,
     forceWebGL,
     onBackend,
+    onBeforeFrame: (eng, now) => {
+      const moved = feed.beforeFrame(eng, now);
+      if (moved) live.current.model = feed.shown.current;
+      return moved;
+    },
     onReady: (eng) => {
       if (navRef.current) eng.setNav(navRef.current);
     },
@@ -125,7 +134,7 @@ export function View3D({
   // Data, styles and theme. Buffers that did not change are not sent again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {
-    act((e) => e.setModel(model, { hidden, hovered, theme }));
+    act((e) => feed.send(e));
   }, [model, hidden, hovered, theme, view.ready]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-applies the toggles to a new engine

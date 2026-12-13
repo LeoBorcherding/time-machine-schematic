@@ -23,7 +23,7 @@ import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { stageTheme, useStage } from "./stage";
 import { recordExport, savePlot } from "./store";
 import { isGrid } from "./style";
-import { perf } from "./use-engine";
+import { type Animator, perf } from "./use-engine";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
 import { adhocKey, stashSpec } from "./workspace/adhoc";
@@ -158,20 +158,6 @@ export function PlotView({
     if (propertiesDefault == null && (root.current?.clientWidth ?? 1000) < 560) setShowProps(false);
   }, [outlinerDefault, propertiesDefault]);
 
-  // Animation clock
-  useEffect(() => {
-    if (!spec.animate || !playing) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      setT((v) => v + ((now - last) / 1000) * speed);
-      last = now;
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [spec.animate, playing, speed]);
-
   const hidden = useMemo(() => {
     if (solo == null) return hiddenSet;
     return new Set(
@@ -183,11 +169,14 @@ export function PlotView({
 
   const symbolColors = useMemo(() => colors ?? colorsFor(spec), [colors, spec]);
 
+  // The clock lives in a ref and is advanced by the viewport's own frame loop (`animator`), so a
+  // running animation never re-renders this tree. `t` is the time React last drew: paused, reset.
+  const clock = useRef({ t: 0, last: 0 });
   // While animating, the extent only grows, so axes don't jump every frame.
   const ext = useRef<{ key: string; extent: Extent } | null>(null);
-  const model: PlotModel = useMemo(() => {
+  const build = (tt: number): PlotModel => {
     const t0 = performance.now();
-    const m = plotModel(spec, { params, t, scales, hidden, symbolColors });
+    const m = plotModel(spec, { params, t: tt, scales, hidden, symbolColors });
     perf.build += (performance.now() - t0 - perf.build) * 0.1;
     if (colormap) m.series = m.series.map((s) => (isGrid(s) ? { ...s, colormap } : s));
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
@@ -196,7 +185,39 @@ export function PlotView({
       m.extent = union(ext.current.extent, m.extent);
     ext.current = { key, extent: m.extent };
     return m;
-  }, [spec, params, t, scales, hidden, symbolColors, colormap]);
+  };
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `build` reads these; `t` re-runs it when the clock is set
+  const model: PlotModel = useMemo(
+    () => build(clock.current.t),
+    [spec, params, t, scales, hidden, symbolColors, colormap],
+  );
+  const animator = useRef<Animator | null>(null);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  animator.current =
+    spec.animate && playing
+      ? {
+          step: (now) => {
+            const c = clock.current;
+            c.t += (c.last ? Math.min(100, now - c.last) : 0) * 0.001 * speedRef.current;
+            c.last = now;
+            return buildRef.current(c.t);
+          },
+        }
+      : null;
+  // Pausing hands the clock back to React, so the still frame is the one on screen.
+  useEffect(() => {
+    clock.current.last = 0;
+    if (!playing) setT(clock.current.t);
+  }, [playing]);
+  const resetTime = () => {
+    clock.current.t = 0;
+    clock.current.last = 0;
+    setT(0);
+    ext.current = null;
+  };
 
   const symHovered = useMemo(() => {
     if (!symHover) return null;
@@ -222,7 +243,7 @@ export function PlotView({
       height: Math.round(Math.max(320, r?.height ?? 500)),
       format,
       params,
-      t,
+      t: clock.current.t,
       scales,
       hidden,
       nav: navRef.current ?? undefined,
@@ -249,7 +270,7 @@ export function PlotView({
   const doSave = async () => {
     setBusy("save");
     try {
-      return await savePlot(shown(), { params, t, look });
+      return await savePlot(shown(), { params, t: clock.current.t, look });
     } finally {
       setBusy(null);
     }
@@ -466,6 +487,7 @@ export function PlotView({
               onBackend={setBackend}
               forceWebGL={forceWebGL}
               look={look}
+              animator={animator}
             />
           ) : (
             <View2D
@@ -475,6 +497,7 @@ export function PlotView({
               theme={theme}
               windowRef={windowRef}
               apiRef={api}
+              animator={animator}
               onWindow={onWindow}
               onHoverSeries={(i) => {
                 setHoverLocal(i);
@@ -496,10 +519,10 @@ export function PlotView({
             params={params}
             onParam={(id, v) => setParams({ ...params, [id]: v })}
             onResetParams={() => setParams(defaultParams(spec.params))}
-            clock={<span className="font-mono text-[11px] text-ink tabular-nums">t = {t.toFixed(2)} s</span>}
+            clock={<ClockReadout clock={clock} />}
             playing={playing}
             onPlay={() => setPlaying((v) => !v)}
-            onResetTime={() => setT(0)}
+            onResetTime={resetTime}
             speed={speed}
             onSpeed={setSpeed}
             scales={scales}
@@ -654,4 +677,14 @@ function FrameStats() {
     return () => clearInterval(id);
   }, []);
   return <span title="Frames per second; time to compute the series and to draw one frame">{text}</span>;
+}
+
+/** The animation time, read from the clock ten times a second instead of re-rendering the plot. */
+function ClockReadout({ clock }: { clock: React.RefObject<{ t: number }> }) {
+  const [t, setT] = useState(clock.current.t);
+  useEffect(() => {
+    const id = setInterval(() => setT(clock.current.t), 100);
+    return () => clearInterval(id);
+  }, [clock]);
+  return <span className="font-mono text-[11px] text-ink tabular-nums">t = {t.toFixed(2)} s</span>;
 }
