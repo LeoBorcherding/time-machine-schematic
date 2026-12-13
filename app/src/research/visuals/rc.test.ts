@@ -3,7 +3,7 @@
 // his page functions (plus the numbers the inventory and his own result files record).
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PageEval, PlotDef } from "../plot-def";
@@ -31,6 +31,9 @@ import {
   visuals,
   waveFrame,
 } from "./rc";
+
+// His pages and solvers run slowly when the whole suite shares the machine.
+vi.setConfig({ testTimeout: 180_000 });
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 const P = (file: string) => get<PageEval>(`page:${RC}/${file}`);

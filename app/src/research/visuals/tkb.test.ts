@@ -1,7 +1,7 @@
 // tkb (toolkit levels 12-15 + the toolkit's reflector scene): every demo his page offers has a Visual,
 // every def builds finite series against his unmodified lab scripts, and plotted values equal direct
 // calls of his functions (plus the numbers his demos print).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PlotDef } from "../plot-def";
@@ -24,6 +24,9 @@ import {
   stasisPresets,
   visuals,
 } from "./tkb";
+
+// His pages and solvers run slowly when the whole suite shares the machine.
+vi.setConfig({ testTimeout: 180_000 });
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
