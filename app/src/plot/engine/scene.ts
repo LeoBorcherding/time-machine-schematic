@@ -55,9 +55,35 @@ function seriesMeta(s: Series, color: string) {
   const base = { kind: s.kind, label: s.label, color };
   switch (s.kind) {
     case "line":
-      return { ...base, dashed: !!s.dashed, colormap: s.colormap, cRange: s.cRange };
+      return {
+        ...base,
+        dashed: !!s.dashed,
+        colormap: s.colormap,
+        cRange: s.cRange,
+        width: s.width,
+        opacity: s.opacity,
+        fade: s.fade,
+      };
     case "points":
-      return { ...base, size: s.size, measured: !!s.measured, colormap: s.colormap, cRange: s.cRange };
+      return {
+        ...base,
+        size: s.size,
+        measured: !!s.measured,
+        colormap: s.colormap,
+        cRange: s.cRange,
+        opacity: s.opacity,
+      };
+    case "vectors":
+      return {
+        ...base,
+        width: s.width,
+        opacity: s.opacity,
+        scale: s.scale,
+        uniformLength: s.length === "uniform",
+        byMagnitude: s.colorBy === "magnitude",
+        colormap: s.colormap,
+        cRange: s.cRange,
+      };
     case "surface":
     case "heatmap":
       return {

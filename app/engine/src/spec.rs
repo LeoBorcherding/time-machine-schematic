@@ -90,6 +90,17 @@ pub struct SeriesJson {
     pub normals: Nums,
     pub indices: Vec<u32>,
     pub bad: bool,
+    /// A fixed color; wins over the palette.
+    pub color: Option<String>,
+    pub width: Option<f64>,
+    pub opacity: Option<f64>,
+    pub fade: Option<[f64; 2]>,
+    pub scale: Option<f64>,
+    /// Vectors: "uniform" draws every arrow at the mean length.
+    pub length: Option<String>,
+    /// Vectors: "magnitude" colors each arrow by its length.
+    #[serde(rename = "colorBy")]
+    pub color_by: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -274,7 +285,7 @@ fn symbol_colors(p: &PlotJson) -> HashMap<String, &'static str> {
     assign_colors(&order, &groups)
 }
 
-/// Each series' color: its symbol's; otherwise a palette color no symbol here uses; grids and
+/// Each series' color: its own `color`, else its symbol's; otherwise a palette color no symbol here uses; grids and
 /// hlines are gray (a `bad` hline is BAD).
 fn series_colors(p: &PlotJson, colors: &HashMap<String, &'static str>) -> Vec<String> {
     let of = |s: &SeriesJson| s.sym.as_ref().and_then(|id| colors.get(id).copied());
@@ -290,6 +301,9 @@ fn series_colors(p: &PlotJson, colors: &HashMap<String, &'static str>) -> Vec<St
         .map(|s| {
             if s.kind == Kind::Hline {
                 return if s.bad { BAD } else { GREY }.to_string();
+            }
+            if let Some(c) = &s.color {
+                return c.clone();
             }
             if let Some(c) = of(s) {
                 return c.to_string();
@@ -390,6 +404,12 @@ impl PlotJson {
                 c_range: s.c_range,
                 contours: s.contours.clone(),
                 bad: s.bad,
+                width: s.width,
+                opacity: s.opacity,
+                fade: s.fade,
+                scale: s.scale,
+                uniform_length: s.length.as_deref() == Some("uniform"),
+                by_magnitude: s.color_by.as_deref() == Some("magnitude"),
                 ..SeriesMeta::default()
             };
             let mut d = SeriesData::default();
@@ -536,6 +556,21 @@ mod tests {
                        "render": {"look": {"material": {"glass": 0.75}}}}"#;
         let s = PlotJson::parse(user).unwrap().into_scene();
         assert_eq!((s.look.material.metal, s.look.material.glass), (0.0, 0.75));
+    }
+
+    #[test]
+    fn field_styles_reach_the_meta() {
+        let plot = r##"{"dims": 2, "series": [
+            {"kind": "line", "label": "trail", "x": [0, 1], "y": [0, 1], "color": "#ffcc33",
+             "width": 3, "opacity": 0.5, "fade": [0.08, 0.63]},
+            {"kind": "vectors", "label": "B", "origins": [0, 0], "dirs": [1, 0], "scale": 2,
+             "length": "uniform", "colorBy": "magnitude"}]}"##;
+        let s = PlotJson::parse(plot).unwrap().into_scene();
+        let (l, v) = (&s.meta.series[0], &s.meta.series[1]);
+        assert_eq!(l.color, "#ffcc33");
+        assert_eq!((l.width, l.opacity, l.fade), (Some(3.0), Some(0.5), Some([0.08, 0.63])));
+        assert_eq!(v.scale, Some(2.0));
+        assert!(v.uniform_length && v.by_magnitude);
     }
 
     #[test]

@@ -173,6 +173,18 @@ pub struct SeriesMeta {
     /// hline level (y in 2D, z in 3D).
     pub level: f64,
     pub bad: bool,
+    /// Line or arrow width in px, instead of the default.
+    pub width: Option<f64>,
+    /// Multiplies the series' alpha, 0..1.
+    pub opacity: Option<f64>,
+    /// Alpha at the start and at the end of a line, blended along it (trails).
+    pub fade: Option<[f64; 2]>,
+    /// Arrow length multiplier.
+    pub scale: Option<f64>,
+    /// Every arrow drawn at the mean length; the color carries the magnitude.
+    pub uniform_length: bool,
+    /// Arrows colored by their magnitude through `colormap`.
+    pub by_magnitude: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -580,26 +592,43 @@ pub fn pack_vectors(
     dirs: &[f32],
     px: Option<PxScale>,
     head_px: f64,
+    scale: f64,
+    uniform: bool,
 ) -> (Vec<LineInst>, Vec<MeshVert>) {
     let d = sp.dims as usize;
     let mut shafts = Vec::new();
     let mut heads = Vec::new();
     let n = origins.len().min(dirs.len());
-    let mut k = 0;
-    while k + d <= n {
+    let count = n / d.max(1);
+    let mag = |i: usize| (0..d).map(|j| (dirs[i * d + j] as f64).powi(2)).sum::<f64>().sqrt();
+    // Uniform arrows share the mean magnitude, so the field keeps its overall size.
+    let mean = if uniform {
+        let (sum, k) = (0..count)
+            .map(mag)
+            .filter(|m| m.is_finite() && *m > 0.0)
+            .fold((0.0, 0usize), |(s, k), m| (s + m, k + 1));
+        if k > 0 { sum / k as f64 } else { 0.0 }
+    } else {
+        0.0
+    };
+    let per_head = if px.is_none() { CONE_SEGS * 6 } else { 3 };
+    for i in 0..count {
+        let k = i * d;
         let o = |j: usize| origins[k + j] as f64;
-        let v = |j: usize| dirs[k + j] as f64;
+        let m = mag(i);
+        let f = scale * if uniform && m > 0.0 { mean / m } else { 1.0 };
+        let v = |j: usize| dirs[k + j] as f64 * f;
         let (oz, dz) = if d == 3 { (o(2), v(2)) } else { (f64::NAN, 0.0) };
         let a = sp.pt(o(0), o(1), oz);
         let b = sp.pt(o(0) + v(0), o(1) + v(1), oz + dz);
-        let i = (k / d) as u32;
-        k += d;
-        if !(finite3(&a) && finite3(&b)) {
-            continue;
+        let before = heads.len();
+        let ok = finite3(&a) && finite3(&b);
+        if ok {
+            shafts.push(seg(a, b, i as u32, px));
         }
-        shafts.push(seg(a, b, i, px));
-        match px {
-            None => {
+        match (ok, px) {
+            (false, _) => {}
+            (true, None) => {
                 let delta = sub(b, a);
                 let len = dot(delta, delta).sqrt();
                 if len > 1e-9 {
@@ -607,7 +636,7 @@ pub fn pack_vectors(
                     cone(&mut heads, b, norm(delta), 0.028 * sc, 0.085 * sc);
                 }
             }
-            Some(s) => {
+            (true, Some(s)) => {
                 // Lay the head out in pixels so it keeps its shape under any zoom.
                 let (ax, ay, bx, by) = (a[0] * s.x, a[1] * s.y, b[0] * s.x, b[1] * s.y);
                 let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
@@ -630,8 +659,22 @@ pub fn pack_vectors(
                 }
             }
         }
+        // Every arrow owns the same number of head corners (degenerate when it has no head), so
+        // the shader finds an arrow's color from the vertex index.
+        heads.resize(
+            before + per_head,
+            MeshVert {
+                p: [0.0; 3],
+                n: [0.0, 0.0, 1.0],
+            },
+        );
     }
     (shafts, heads)
+}
+
+/// Head corners per arrow in `pack_vectors`.
+pub fn head_verts(dims: u8) -> u32 {
+    if dims == 3 { (CONE_SEGS * 6) as u32 } else { 3 }
 }
 
 /// An edge while welding: its endpoints, first face normal, face count, crease seen.
@@ -747,7 +790,15 @@ pub fn pack_series(
             },
         ),
         Kind::Vectors => {
-            let (shafts, heads) = pack_vectors(sp, &d.f0, &d.f1, px, if hot { 11.0 } else { 9.0 });
+            let (shafts, heads) = pack_vectors(
+                sp,
+                &d.f0,
+                &d.f1,
+                px,
+                if hot { 11.0 } else { 9.0 },
+                m.scale.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0),
+                m.uniform_length,
+            );
             push(Geo::Lines(shafts), Role::Shaft);
             push(Geo::Tris(heads), if sp.dims == 3 { Role::Solid } else { Role::Flat });
         }
@@ -1031,15 +1082,33 @@ mod tests {
             &[5.0, 0.0, 0.0, 1.0],
             Some(PxScale { x: 100.0, y: 100.0 }),
             9.0,
+            1.0,
+            false,
         );
         assert_eq!(sh.len(), 2);
         assert_eq!(heads.len(), 6);
         assert_eq!(sh[0].p1, [0.0, -1.0, 0.0]);
         // The head's tip is the arrow's end.
         assert_eq!(heads[0].p, sh[0].p1);
-        let (sh3, cones) = pack_vectors(&space(3), &[0.0, 0.0, 1.0], &[10.0, 0.0, 0.0], None, 9.0);
+        let (sh3, cones) = pack_vectors(&space(3), &[0.0, 0.0, 1.0], &[10.0, 0.0, 0.0], None, 9.0, 1.0, false);
         assert_eq!(sh3.len(), 1);
         assert_eq!(cones.len(), CONE_SEGS * 6);
+    }
+
+    #[test]
+    fn uniform_arrows_share_the_mean_length_and_keep_their_head_slots() {
+        let sp = space(2);
+        let px = Some(PxScale { x: 100.0, y: 100.0 });
+        // Lengths 1 and 3 (mean 2), plus a NaN arrow that still owns its head slot.
+        let o = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let d = [1.0, 0.0, 3.0, 0.0, f32::NAN, 0.0];
+        let (sh, heads) = pack_vectors(&sp, &o, &d, px, 9.0, 1.0, true);
+        assert_eq!(sh.len(), 2);
+        assert_eq!(heads.len(), 3 * head_verts(2) as usize);
+        let len = |l: &LineInst| (l.p1[0] - l.p0[0]).abs();
+        assert!((len(&sh[0]) - len(&sh[1])).abs() < 1e-6);
+        let (plain, _) = pack_vectors(&sp, &o, &d, px, 9.0, 2.0, false);
+        assert!((len(&plain[1]) / len(&plain[0]) - 3.0).abs() < 1e-4);
     }
 
     #[test]

@@ -2,7 +2,8 @@
 // in the fragment stage, with dashes measured along the line.
 //
 // p0 = width (px), dash on, dash off (0 = solid; same units as the instance distances), depth bias
-// p1 = glow (0..1)
+// p1 = glow (0..1), fade start, fade end (alpha), 1 / segment count (0 = no fade)
+// p5.y = 1: one tint per segment (arrows), not blended toward the next point
 
 struct V {
   @builtin(position) clip: vec4<f32>,
@@ -12,6 +13,7 @@ struct V {
   @location(2) @interpolate(flat) element: u32,
   // sRGB; the series color, or the per-point colormap blended along the segment.
   @location(3) tint: vec3<f32>,
+  @location(4) fade: f32,
 };
 
 struct Inst {
@@ -66,7 +68,15 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   o.local = vec4<f32>(along, side * ext, len, hw);
   o.dist = mix(da, db, along / max(len, 1.0e-5));
   o.element = s.element;
-  o.tint = mix(point_tint(s.element, D.color.rgb), point_tint(s.element + 1u, D.color.rgb), t);
+  if (D.p5.y > 0.5) {
+    o.tint = point_tint(s.element, D.color.rgb);
+  } else {
+    o.tint = mix(point_tint(s.element, D.color.rgb), point_tint(s.element + 1u, D.color.rgb), t);
+  }
+  o.fade = 1.0;
+  if (D.p1.w > 0.0) {
+    o.fade = mix(D.p1.y, D.p1.z, clamp((f32(s.element) + t) * D.p1.w, 0.0, 1.0));
+  }
   return o;
 }
 
@@ -96,8 +106,12 @@ fn coverage(v: V) -> f32 {
   return clamp(0.5 - edge(v), 0.0, 1.0) * dash(v);
 }
 
-fn coverage_glow(v: V) -> f32 {
-  let d = edge(v);
+fn coverage_glow(v: V, see_through: bool) -> f32 {
+  var d = edge(v);
+  // See-through strokes would double up where round caps overlap: cut them square instead.
+  if (see_through) {
+    d = max(abs(v.local.y) - v.local.w, max(-v.local.x, v.local.x - v.local.z));
+  }
   var a = clamp(0.5 - d, 0.0, 1.0);
   let r = glow_px(v.local.w);
   // The halo only runs alongside the segment: round ends would stack up at every joint.
@@ -111,7 +125,8 @@ fn coverage_glow(v: V) -> f32 {
 
 @fragment
 fn fs(v: V) -> @location(0) vec4<f32> {
-  let a = coverage_glow(v) * D.color.a;
+  let alpha = D.color.a * v.fade;
+  let a = coverage_glow(v, alpha < 0.999) * alpha;
   if (a < 0.004) {
     discard;
   }

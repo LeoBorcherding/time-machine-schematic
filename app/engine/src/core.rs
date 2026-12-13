@@ -734,8 +734,19 @@ impl Core {
             }
             let packed = scene::pack_series(s, &self.data[i], &sp, px, view, false);
             self.stats.packed += 1;
-            let c = &self.data[i].c;
-            let wants_c = matches!(s.kind, Kind::Line | Kind::Points) && !c.is_empty();
+            let mags;
+            let c = if s.kind == Kind::Vectors && s.by_magnitude {
+                let d = &self.data[i];
+                let st = (dims as usize).max(1);
+                mags = (0..d.f0.len().min(d.f1.len()) / st)
+                    .map(|k| (0..st).map(|j| d.f1[k * st + j].powi(2)).sum::<f32>().sqrt())
+                    .collect::<Vec<f32>>();
+                self.entries[i].c_stale = true;
+                &mags
+            } else {
+                &self.data[i].c
+            };
+            let wants_c = (matches!(s.kind, Kind::Line | Kind::Points) || s.by_magnitude) && !c.is_empty();
             let e = &mut self.entries[i];
             let mut fresh_tex = false;
             if wants_c {
@@ -778,11 +789,12 @@ impl Core {
                     .all(|(a, b)| role_pipe(a.0) == role_pipe(b.role));
             if !same {
                 let cview = e.ctex.as_ref().map(|t| &t.view);
+                let vectors = s.kind == Kind::Vectors;
                 e.batches = packed
                     .iter()
                     .map(|b| {
                         let pipe = role_pipe(b.role);
-                        let tex = if matches!(pipe, Pipe::Line | Pipe::Point) {
+                        let tex = if matches!(pipe, Pipe::Line | Pipe::Point) || vectors {
                             cview
                         } else {
                             None
@@ -873,11 +885,31 @@ impl Core {
                 let (pipe, mut u) = style(*role, m.dims, color, &m.theme, hot, dim);
                 u.ids[0] = i as u32 + 1;
                 if matches!(role, Role::Line { .. } | Role::Shaft) {
+                    if let Some(w) = s.width.filter(|w| w.is_finite() && *w > 0.0) {
+                        u.p[0][0] = w as f32 * if hot { 1.5 } else { 1.0 };
+                    }
                     u.p[0][0] *= self.quality.line_width;
                     u.p[1][0] = self.quality.line_glow;
+                    if let (Some([f0, f1]), Role::Line { .. }) = (s.fade, role) {
+                        u.p[1][1] = f0.clamp(0.0, 1.0) as f32;
+                        u.p[1][2] = f1.clamp(0.0, 1.0) as f32;
+                        u.p[1][3] = 1.0 / b.count.max(1) as f32;
+                    }
                 }
-                if let (Some((a, b6)), Pipe::Line | Pipe::Point) = (tint, pipe) {
+                if let Some(o) = s.opacity.filter(|o| o.is_finite()) {
+                    u.color[3] *= o.clamp(0.0, 1.0) as f32;
+                }
+                let vectors = s.kind == Kind::Vectors;
+                if let Some((a, b6)) = tint
+                    && (matches!(pipe, Pipe::Line | Pipe::Point) || vectors)
+                {
                     (u.p[5], u.p[6]) = (a, b6);
+                    if vectors {
+                        // One color per arrow: shafts don't blend toward the next arrow, and
+                        // heads find their arrow from the vertex index.
+                        u.p[5][1] = 1.0;
+                        u.p[1][1] = scene::head_verts(m.dims) as f32;
+                    }
                 }
                 b.style(&self.gpu, &u);
             }

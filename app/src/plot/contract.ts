@@ -27,6 +27,12 @@ export type Series =
       y: Num;
       z?: Num;
       dashed?: boolean;
+      /** Stroke width in px instead of the default (field styles; additive, optional). */
+      width?: number;
+      /** 0..1, multiplies the series' alpha. */
+      opacity?: number;
+      /** Alpha at the first and at the last point, blended along the line: a fading trail. */
+      fade?: [number, number];
       /** Per-point value mapped through `colormap` (requested by the research plots; additive, optional). */
       c?: Num;
       colormap?: string;
@@ -44,6 +50,8 @@ export type Series =
       z?: Num;
       size?: number;
       measured?: boolean;
+      /** 0..1, multiplies the series' alpha (additive, optional). */
+      opacity?: number;
       /** Per-point value mapped through `colormap` (requested by the research plots; additive, optional). */
       c?: Num;
       colormap?: string;
@@ -94,7 +102,26 @@ export type Series =
        */
       contours?: number[];
     }
-  | { kind: "vectors"; sym?: SymbolId; label: string; origins: Float32Array; dirs: Float32Array }
+  | {
+      kind: "vectors";
+      sym?: SymbolId;
+      label: string;
+      /** A fixed color; wins over the palette. Additive, optional. */
+      color?: string;
+      origins: Float32Array;
+      dirs: Float32Array;
+      /** Field styles (additive, optional). Shaft width in px. */
+      width?: number;
+      opacity?: number;
+      /** Multiplies every arrow's length. */
+      scale?: number;
+      /** "uniform": every arrow at the mean length, so the color carries the magnitude. */
+      length?: "magnitude" | "uniform";
+      /** "magnitude": each arrow colored by its length through `colormap`, over `cRange` if given. */
+      colorBy?: "magnitude";
+      colormap?: string;
+      cRange?: [number, number];
+    }
   | {
       kind: "mesh";
       sym?: SymbolId;
