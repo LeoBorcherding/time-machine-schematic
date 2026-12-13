@@ -10,6 +10,7 @@ import {
   defs,
   frameAt,
   GIF_DT,
+  gifClock,
   gifFrame,
   HELD_AT,
   level6Readouts,
@@ -101,10 +102,12 @@ describe("g1 defs build from his scripts", () => {
 const TS = [0, 1.7, 3.3, 6.1];
 /** Middle of GIF frame k (no hold before it). */
 const mid = (k: number) => GIF_DT * k + GIF_DT / 2;
+/** Start of GIF frame k (no hold before it): the continuous clock is exactly k there. */
+const start = (k: number) => GIF_DT * k;
 
 describe("g1 plotted values equal his functions", () => {
-  it("no g1 def has a control (a GIF has none)", () => {
-    for (const d of defs) expect(d.params ?? [], d.id).toEqual([]);
+  it("the only control on a g1 def is the shared Resolution (a GIF has none)", () => {
+    for (const d of defs) for (const p of d.params ?? []) expect(p.id, d.id).toBe("detail");
   });
 
   it("core-magnet-axes draws chamberLocal's core axis", () => {
@@ -235,6 +238,74 @@ describe("g1 plotted values equal his functions", () => {
     expect(ss.length).toBe(4);
   });
 
+  it("plays the GIFs' clocks continuously: moving parts are his functions at the in-between phase", () => {
+    // exactly k at a frame's start, k + ½ halfway through an unheld frame, held through a hold
+    expect(gifClock(start(20), 80)).toBe(20);
+    expect(gifClock(mid(20), 80)).toBeCloseTo(20.5, 9);
+    expect(gifClock(0.3, 90, { 0: 0.65 }, false)).toBe(0);
+    expect(gifClock(0.62, 90, { 0: 0.65 }, false)).toBeCloseTo(0.5, 9);
+    expect(gifClock(4.79, 80)).toBeCloseTo(79 + 0.5 / 0.6, 6); // loops run on to n (= frame 0)
+    expect(gifClock(4.79, 80, {}, false)).toBe(79); // sweeps stop on their last frame
+    const c5 = binary(get);
+    const cfg = L.configuration(5, 0);
+    const { c } = ring200(get);
+    const O = g("orbitLab");
+    const k8 = O.kerr(8, 0, 0, 1.98847e40);
+    for (const t of [0.013, 0.77, 2.345, 4.111]) {
+      const u80 = gifClock(t, 80);
+      expect(Number.isInteger(u80)).toBe(false);
+      const wells = find(at("moving-temporal-wells", t), "points", "Orbiting lattices");
+      expect(xyz(wells, 0)).toEqual(L.snapshot(c5, (2 * u80) / 80).bodies[0].p);
+      const pot = find(at("binary-potential-wells", t), "points", "The two bodies");
+      expect(xyz(pot, 1)).toEqual(L.snapshot(cfg, (2 * gifClock(t, 70)) / 70).bodies[1].p);
+      const bal = find(at("binary-orbit-balance", t), "points", "Two spherical");
+      expect([bal.x[0], bal.y[0]]).toEqual(L.snapshot(cfg, (2 * u80) / 80).bodies[0].p.slice(0, 2));
+      const bh = find(at("black-hole-clock-orbit", t), "points", "Clock");
+      expect(bh.x[0]).toBe(4 * k8.position((u80 / 80) * k8.cycle)[0]);
+      const ring = find(at("time-ring-clock-spots", t), "points", "Planet-sized");
+      const planets = L.snapshot(c, (c.count * gifClock(t, 81, {}, false)) / 80).bodies.filter(
+        (b: { type: string }) => b.type === "planet",
+      );
+      expect(xyz(ring, 3)).toEqual(planets[3].p);
+      const trace = find(at("well-passes-clock-trace", t), "points", "Fixed clock");
+      const f = gifClock(t, 90) / 90;
+      expect(trace.y[0]).toBe(3600e9 * L.gravity(c5, L.snapshot(c5, 2 * f), 9e7, 0, 0));
+      const nudge = frameAt(
+        E.smallerCases.find((q: { key: string }) => q.key === "gravity"),
+        (18 * gifClock(t, 71, { 70: 0.6 }, false)) / 70,
+      );
+      const card = find(at("ring-nudge-gravity-alone", t), "points", "Gravity alone");
+      expect([card.x[2], card.y[2]]).toEqual(nudge.positions[2]);
+    }
+  });
+
+  it("Resolution keeps his 1× grid nodes and adds his function's values between them", () => {
+    for (const [id, kind, n] of [
+      ["moving-temporal-wells", "surface", 97],
+      ["well-passes-clock-map", "heatmap", 121],
+      ["binary-potential-wells", "surface", 81],
+    ] as const) {
+      const one = at(id, 1.234).find((s) => s.kind === kind) as Extract<
+        Series,
+        { kind: "surface" | "heatmap" }
+      >;
+      const two = at(id, 1.234, { detail: 2 }).find((s) => s.kind === kind) as typeof one;
+      expect(one.nx, id).toBe(n);
+      expect(two.nx).toBe(2 * n - 1);
+      const v1 = one.kind === "surface" ? one.z : one.v;
+      const v2 = two.kind === "surface" ? two.z : two.v;
+      for (const [i, j] of [
+        [0, 0],
+        [7, 5],
+        [n - 1, one.ny - 1],
+      ] as [number, number][])
+        expect(v2[2 * j * two.nx + 2 * i], id).toBe(v1[j * one.nx + i]);
+    }
+    expect(find(at("core-magnet-axes", 0, { detail: 2 }), "line", "Sweep").x.length).toBe(145);
+    expect(find(at("orbit-magnets-paths", 0, { detail: 4 }), "line", "XY orbit").x.length).toBe(385);
+    expect(find(at("well-passes-clock-trace", 0, { detail: 2 }), "line", "Lag over").x.length).toBe(401);
+  });
+
   it("plays on the GIFs' clocks", () => {
     // 80 frames of 0.06 s; frame k is on screen from 0.06·k
     expect(gifFrame(0, 80)).toBe(0);
@@ -264,7 +335,7 @@ describe("g1 plotted values equal his functions", () => {
       [60, "429"],
       [79, "508"],
     ] as const) {
-      const ss = at("moving-temporal-wells", mid(k));
+      const ss = at("moving-temporal-wells", start(k));
       const bary = find(ss, "points", "Fixed barycenter");
       const outer = find(ss, "points", "Fixed outer clock");
       expect(xyz(bary, 0)).toEqual([0, 0, 0]);
@@ -275,18 +346,18 @@ describe("g1 plotted values equal his functions", () => {
       expect(-xyz(outer, 1)[2]).toBe(lag(k, 9e7, 0));
       expect(outer.label).toBe(`Fixed outer clock ${text} ns/h`);
       const surf = find(ss, "surface", "Clock rates in a fixed view");
-      // node (i, j) = (30, 12): x = -1.2e8 + 30 * 5e6, y = -0.8e8 + 12 * 5e6; values are not clipped
-      expect(surf.z[12 * 49 + 30]).toBe(Math.fround(-lag(k, 3e7, -2e7)));
-      expect(surf.z[16 * 49 + 24]).toBeCloseTo(-1357.24, 1);
-      expect(surf.z[16 * 49 + 42]).toBe(Math.fround(-lag(k, 9e7, 0)));
+      // node (i, j) = (60, 24): x = -1.2e8 + 60 * 2.5e6, y = -0.8e8 + 24 * 2.5e6; values are not clipped
+      expect(surf.z[24 * 97 + 60]).toBe(Math.fround(-lag(k, 3e7, -2e7)));
+      expect(surf.z[32 * 97 + 48]).toBeCloseTo(-1357.24, 1);
+      expect(surf.z[32 * 97 + 84]).toBe(Math.fround(-lag(k, 9e7, 0)));
       const bodies = find(ss, "points", "Orbiting lattices");
       expect(xyz(bodies, 1)).toEqual(L.snapshot(c5, (2 * k) / 80).bodies[1].p);
     }
-    // at k = 0 the node (30, 16) is a planet's center: his full depth, below the old 2,500 clip
+    // at k = 0 the node (60, 32) is a planet's center: his full depth, below the old 2,500 clip
     const z0 = find(at("moving-temporal-wells", 0), "surface", "Clock rates").z;
-    expect(z0[16 * 49 + 30]).toBe(Math.fround(-lag(0, 3e7, 0)));
-    expect(z0[16 * 49 + 30]).toBeLessThan(-CLIP);
-    expect(Math.min(...z0)).toBe(z0[16 * 49 + 30]);
+    expect(z0[32 * 97 + 60]).toBe(Math.fround(-lag(0, 3e7, 0)));
+    expect(z0[32 * 97 + 60]).toBeLessThan(-CLIP);
+    expect(Math.min(...z0)).toBe(z0[32 * 97 + 60]);
     expect(def("moving-temporal-wells").axes.z?.range).toBeUndefined();
   });
 
@@ -314,7 +385,7 @@ describe("g1 plotted values equal his functions", () => {
       [84, "492"],
       [89, "508"],
     ] as const) {
-      const ss = at("well-passes-clock-trace", mid(k));
+      const ss = at("well-passes-clock-trace", start(k));
       const mark = find(ss, "points", "Fixed clock");
       expect(mark.label).toBe(`Fixed clock ${text} ns/h`);
       expect(mark.x[0]).toBe(k / 90);
@@ -326,13 +397,13 @@ describe("g1 plotted values equal his functions", () => {
       expect(sofar.y[0]).toBe(tr.y[0]);
     }
     for (const k of [0, 17, 45, 70]) {
-      const ss = at("well-passes-clock-map", mid(k));
+      const ss = at("well-passes-clock-map", start(k));
       const map = find(ss, "heatmap", "Clock lag");
       const f = k / 90;
-      // node (i, j) = (45, 30): x = -1.2e8 + 45 * 4e6 = 6e7, y = 0
-      expect(map.v[30 * 61 + 45]).toBe(Math.fround(lag(f, 6e7, 0)));
-      expect(map.v[10 * 61 + 5]).toBe(Math.fround(lag(f, -1e8, -8e7)));
-      expect(map.v[30 * 61 + 30]).toBeCloseTo(1357.24, 1);
+      // node (i, j) = (90, 60): x = -1.2e8 + 90 * 2e6 = 6e7, y = 0
+      expect(map.v[60 * 121 + 90]).toBe(Math.fround(lag(f, 6e7, 0)));
+      expect(map.v[20 * 121 + 10]).toBe(Math.fround(lag(f, -1e8, -8e7)));
+      expect(map.v[60 * 121 + 60]).toBeCloseTo(1357.24, 1);
       expect(map.contours).toEqual(MAP_CONTOURS);
       expect(map.range).toEqual([0, CLIP]);
       const bodies = find(ss, "points", "Orbiting lattices");
@@ -340,8 +411,8 @@ describe("g1 plotted values equal his functions", () => {
       expect([bodies.x[0], bodies.y[0]]).toEqual(sc.bodies[0].p.slice(0, 2));
       expect(find(ss, "points", "Fixed clock").x[0]).toBe(9e7);
     }
-    // values are not clipped: a planet's center at k = 0 (node (37, 30), x = 2.8e7) is above the colour top
-    expect(find(at("well-passes-clock-map", 0), "heatmap", "Clock lag").v[30 * 61 + 37]).toBeGreaterThan(
+    // values are not clipped: a planet's center at k = 0 (node (74, 60), x = 2.8e7) is above the colour top
+    expect(find(at("well-passes-clock-map", 0), "heatmap", "Clock lag").v[60 * 121 + 74]).toBeGreaterThan(
       CLIP,
     );
     // the estimated levels are where the GIF's lines cross its axes in frame 0 (±1 px = 8e5 m)
@@ -358,13 +429,13 @@ describe("g1 plotted values equal his functions", () => {
   it("binary-potential-wells uses his native Level 5 binary, unclipped, on the GIF's 70 frames", () => {
     const cfg = L.configuration(5, 0);
     for (const k of [0, 17, 35, 69]) {
-      const ss = at("binary-potential-wells", mid(k));
+      const ss = at("binary-potential-wells", start(k));
       const surf = find(ss, "surface", "Binary gravitational potential");
       const sc = L.snapshot(cfg, (2 * k) / 70);
-      // node (i, j) = (20, 20) is the barycenter; (30, 8): x = 3.5e7, y = -4.2e7
-      expect(surf.z[20 * 41 + 20]).toBe(Math.fround(-3600e9 * L.gravity(cfg, sc, 0, 0, 0)));
-      expect(surf.z[20 * 41 + 20]).toBeCloseTo(-1026.57, 1);
-      expect(surf.z[8 * 41 + 30]).toBe(Math.fround(-3600e9 * L.gravity(cfg, sc, 3.5e7, -4.2e7, 0)));
+      // node (i, j) = (40, 40) is the barycenter; (60, 16): x = 3.5e7, y = -4.2e7
+      expect(surf.z[40 * 81 + 40]).toBe(Math.fround(-3600e9 * L.gravity(cfg, sc, 0, 0, 0)));
+      expect(surf.z[40 * 81 + 40]).toBeCloseTo(-1026.57, 1);
+      expect(surf.z[16 * 81 + 60]).toBe(Math.fround(-3600e9 * L.gravity(cfg, sc, 3.5e7, -4.2e7, 0)));
       const bodies = find(ss, "points", "The two bodies");
       expect(xyz(bodies, 1)).toEqual(sc.bodies[1].p);
       const b = sc.bodies[0].p;
@@ -378,7 +449,7 @@ describe("g1 plotted values equal his functions", () => {
     const O = g("orbitLab");
     const k = O.kerr(8, 0, 0, 1.98847e40);
     for (const n of [0, 20, 40, 61]) {
-      const ss = at("binary-orbit-balance", mid(n));
+      const ss = at("binary-orbit-balance", start(n));
       const bodies = find(ss, "points", "Two spherical-average lattices");
       const sc = L.snapshot(cfg, (2 * n) / 80);
       for (const i of [0, 1]) expect([bodies.x[i], bodies.y[i]]).toEqual(sc.bodies[i].p.slice(0, 2));
@@ -392,7 +463,7 @@ describe("g1 plotted values equal his functions", () => {
       ];
       expect(dx * ox + dy * oy).toBeLessThan(0);
 
-      const bh = at("black-hole-clock-orbit", mid(n));
+      const bh = at("black-hole-clock-orbit", start(n));
       const clock = find(bh, "points", "Clock");
       const p = k.position((n / 80) * k.cycle);
       expect(clock.x[0]).toBe(4 * p[0]);
@@ -403,7 +474,7 @@ describe("g1 plotted values equal his functions", () => {
     }
     // the GIF: half an orbit at frame 40, the two lattices have swapped sides
     const b0 = find(at("binary-orbit-balance", 0), "points", "Two spherical");
-    const b40 = find(at("binary-orbit-balance", mid(40)), "points", "Two spherical");
+    const b40 = find(at("binary-orbit-balance", start(40)), "points", "Two spherical");
     expect(b40.x[0]).toBeCloseTo(b0.x[1] as number, 0);
     expect(O.kerr(5.99, 0, 0, 1.98847e40).stable).toBe(false);
     expect(O.kerr(6.01, 0, 0, 1.98847e40).stable).toBe(true);
@@ -413,7 +484,7 @@ describe("g1 plotted values equal his functions", () => {
   it("two-clocks-same-trip is kerr(8, 0, 0).meanLoss and prints the GIF's pairs at the GIF's frames", () => {
     const loss = g("orbitLab").kerr(8, 0, 0, 1.98847e40).meanLoss;
     // frame k shows 10·k/89 distant seconds; frame 0 is held 0.65 s, frame 89 1.35 s
-    const tAt = (k: number) => (k === 0 ? 0.3 : 0.65 + GIF_DT * (k - 1) + GIF_DT / 2);
+    const tAt = (k: number) => (k === 0 ? 0.3 : 0.65 + GIF_DT * (k - 1));
     for (const [k, far, carried] of [
       [0, "0.00", "0.00"],
       [23, "2.58", "2.04"],
@@ -456,16 +527,16 @@ describe("g1 plotted values equal his functions", () => {
       [70, "95% · Two planets touch at 14.17 orbits", "1.12% · Orbits 18.00", "18.00"],
     ];
     for (const [k, grav, ideal] of gif) {
-      expect(find(at("ring-nudge-gravity-alone", mid(k)), "points", "Gravity alone").label).toBe(
+      expect(find(at("ring-nudge-gravity-alone", start(k)), "points", "Gravity alone").label).toBe(
         `Gravity alone · Spacing error ${grav}`,
       );
-      expect(find(at("ring-nudge-magnetic-feedback", mid(k)), "points", "Idealized").label).toBe(
+      expect(find(at("ring-nudge-magnetic-feedback", start(k)), "points", "Idealized").label).toBe(
         `Idealized magnetic feedback · Spacing error ${ideal}`,
       );
     }
     // the last frame is held 0.6 s, then the loop starts again
     expect(find(at("ring-nudge-gravity-alone", 4.75), "points", "Gravity alone").label).toContain("14.17");
-    expect(find(at("ring-nudge-gravity-alone", 4.85), "points", "Gravity alone").label).toContain(
+    expect(find(at("ring-nudge-gravity-alone", 4.8 + 1e-6), "points", "Gravity alone").label).toContain(
       "Orbits 0.00",
     );
     for (const [id, key, name] of [
@@ -475,7 +546,7 @@ describe("g1 plotted values equal his functions", () => {
       const run = runOf(key);
       // frame 35 is orbit 9, his stored frame 432; frames 7 and 21 fall between stored frames
       for (const k of [0, 7, 21, 35]) {
-        const ss = at(id, mid(k));
+        const ss = at(id, start(k));
         const o = (18 * k) / 70;
         const fr = frameAt(run, o);
         const planets = find(ss, "points", name);
@@ -488,12 +559,12 @@ describe("g1 plotted values equal his functions", () => {
         const slots = find(ss, "points", "Each planet's assigned slot");
         expect([slots.x[3], slots.y[3]]).toEqual(E.nominal[3]);
       }
-      const p35 = find(at(id, mid(35)), "points", name);
+      const p35 = find(at(id, start(35)), "points", name);
       expect(p35.x[2]).toBeCloseTo(run.frames[432].positions[2][0], 9);
     }
     const g0 = runOf("gravity");
     expect(g0.summary.endOrbits).toBeCloseTo(14.17, 2);
-    const err = at("ring-nudge-spacing-error", mid(35));
+    const err = at("ring-nudge-spacing-error", start(35));
     const line = find(err, "line", "Gravity alone");
     for (const i of [0, 100, 500]) {
       expect(line.y[i]).toBe(g0.frames[i].errorPct);
@@ -533,7 +604,7 @@ describe("g1 plotted values equal his functions", () => {
     expect(P("document.getElementById('orbitHierarchyPlay').textContent")).toBe("Play orbit");
     // one orbit in 80 frames (the GIF's 81st frame closes the loop)
     for (const n of [0, 20, 40, 61, 80]) {
-      const ss = at("time-ring-clock-spots", mid(n));
+      const ss = at("time-ring-clock-spots", start(n));
       expect(find(ss, "points", "Held outside a planet").label).toBe("Held outside a planet 14.4 µs/h");
       expect(find(ss, "points", "Standing on a planet").label).toBe("Standing on a planet 24.0 µs/h");
       expect(find(ss, "points", "On the central mass").label).toBe("On the central mass 68.3 µs/h");
@@ -554,7 +625,7 @@ describe("g1 plotted values equal his functions", () => {
       ]);
     }
     // frame 40: planet 1 is half way round
-    const p40 = xyz(find(at("time-ring-clock-spots", mid(40)), "points", "Planet-sized"));
+    const p40 = xyz(find(at("time-ring-clock-spots", start(40)), "points", "Planet-sized"));
     expect(p40[0]).toBeCloseTo(-c.r, -2);
     expect(find(at("time-ring-clock-spots"), "points", "Center").label).toBe("Center: 200 planets");
   });
@@ -578,7 +649,7 @@ describe("g1 plotted values equal his functions", () => {
     ] as const) {
       const o = (18 * k) / 79;
       const fr = frameAt(run, o);
-      const ss = at("held-clock-outside-ring", mid(k));
+      const ss = at("held-clock-outside-ring", start(k));
       const a = o * run.rotation * L.TAU;
       const planets = find(ss, "points", "Seven planet-sized lattices");
       const [x, y] = fr.positions[2] as [number, number];
@@ -591,7 +662,7 @@ describe("g1 plotted values equal his functions", () => {
 
       const now = lagOf(fr);
       expect((3600e6 * now).toFixed(3)).toBe(drag);
-      const line = find(at("held-clock-wobble", mid(k)), "line", "Temporal drag per distant hour");
+      const line = find(at("held-clock-wobble", start(k)), "line", "Temporal drag per distant hour");
       expect(line.label).toBe(
         `Temporal drag per distant hour ${drag} µs · Wobble over the last orbit · Peak to peak: about 2.1 ns/h · Orbit ${orbit} of 18`,
       );
@@ -600,7 +671,7 @@ describe("g1 plotted values equal his functions", () => {
     // His material: at frame 11 the GIF prints 4.868, his run gives 4.869 (see the visual's differences)
     expect((3600e6 * lagOf(frameAt(run, (18 * 11) / 79))).toFixed(3)).toBe("4.869");
     // the strip: 192 blended frames per orbit; after the first orbit it spans the last orbit
-    const strip = find(at("held-clock-wobble", mid(44)), "line", "Temporal drag");
+    const strip = find(at("held-clock-wobble", start(44)), "line", "Temporal drag");
     const o44 = (18 * 44) / 79;
     expect(strip.x.length).toBe(193);
     expect(strip.x[0]).toBeGreaterThanOrEqual(-1 - 1e-9);
@@ -614,7 +685,7 @@ describe("g1 plotted values equal his functions", () => {
     const at48 = Array.from(strip.x).findIndex((v) => Math.abs((v as number) + o44 - j / 48) < 1e-9);
     expect(strip.y[at48]).toBeCloseTo(3600e9 * (all[j] - mean), 9);
     // the first orbit fills the strip from its left edge, as in the GIF
-    const early = find(at("held-clock-wobble", mid(2)), "line", "Temporal drag");
+    const early = find(at("held-clock-wobble", start(2)), "line", "Temporal drag");
     expect(early.x[0]).toBeCloseTo(-1, 9);
     expect(early.x[early.x.length - 1]).toBeCloseTo((18 * 2) / 79 - 1, 9);
   });
