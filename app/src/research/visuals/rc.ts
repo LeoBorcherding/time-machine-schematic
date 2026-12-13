@@ -4,7 +4,16 @@
 // result CSV. The loops that drive his step functions are his: frame() / step() of each page and
 // runCase() of receiver_processor_browser_test.py. Defaults are each page's values at load.
 import type { Param, Series } from "@/plot/contract";
-import { type Any, type LabGetter, lin, memo, type PageEval, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  type LabGetter,
+  lin,
+  memo,
+  type PageEval,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import type { Difference, Visual } from "./types";
 
 export const RC = "research-archive/rotating_chambers_research_archive";
@@ -876,6 +885,10 @@ interface WaveFrame {
   calc: Record<WaveKey, number>;
   /** his readouts after draw(), by element id */
   read: Record<(typeof WAVE_READS)[number], string>;
+  /** his draw()'s trails (per solid type), chamber shells and guides, as polylines broken at null */
+  trails: Record<string, (number[] | null)[]>;
+  shells: (number[] | null)[];
+  guide: (number[] | null)[];
 }
 export const waveArgs = (p: Any, t: number, focus: "center" | "orbit") => ({
   level: Math.round(p.level),
@@ -890,7 +903,13 @@ export const waveArgs = (p: Any, t: number, focus: "center" | "orbit") => ({
  * readouts), and reads clockCalculation(), his readouts and the same solids his draw() lays out
  * (chamberInstances × chamberState, each shifted to its chamber centre).
  */
-export const waveFrame = (get: LabGetter, p: Any, t: number, focus: "center" | "orbit"): WaveFrame =>
+export const waveFrame = (
+  get: LabGetter,
+  p: Any,
+  t: number,
+  focus: "center" | "orbit",
+  steps = Math.round(p.level) === 3 ? 12 : 26,
+): WaveFrame =>
   JSON.parse(
     page(
       get,
@@ -899,7 +918,12 @@ export const waveFrame = (get: LabGetter, p: Any, t: number, focus: "center" | "
 $('level').value=A.level;$('pattern').value=A.pattern;$('orbitHz').value=A.orbitHz;$('chamberMass').value=A.chamberMass;t=A.t;focusMode=A.focus;draw();
 const c=clockCalculation(),solids=[];chamberInstances(A.level).forEach((ch,ci)=>{chamberState(t+ci*.017,ch.s,A.pattern,true,true,ch.psi).out.forEach(o=>{const q=add(o.p,ch.c);solids.push([o.type,q[0],q[1],q[2]])})});
 const read={};for(const k of ${J(WAVE_READS)})read[k]=$(k).textContent;
-const out={solids,fit:fitRadius(A.level,'all'),probe:c.O.p,read,calc:{R:c.O.R,f:c.O.f,speed:c.speed,grav:c.grav,motion:c.motion,total:c.total,central:c.central,mean:c.mean,clear:c.clear}};
+const trails={},shells=[],guide=[];chamberInstances(A.level).forEach((ch,ci)=>{const H=[];for(let j=0;j<=${steps};j++)H.push(chamberState(t-.12*(1-j/${steps})+ci*.017,ch.s,A.pattern,true,true,ch.psi).out);
+H[0].forEach((o,oi)=>{if(o.type==='central')return;const L=trails[o.type]||(trails[o.type]=[]);H.forEach(h=>L.push(add(h[oi].p,ch.c)));L.push(null)});
+for(const [b,d] of [[X,Y],[Y,Z],[Z,X]])shells.push(...circle3(.4+a,b,d,ch.s,p=>add(rot(rot(p,Z,0),X,0),ch.c)),null)});
+if(A.level===2)for(const [b,d] of [[X,Y],[Y,Z],[Z,X]])guide.push(...circle3(4.4*Math.sqrt(2),b,d,1),null);
+if(A.level===3)for(const c of [[15,0,0],[-15,0,0],[0,15,0],[0,-15,0],[0,0,15],[0,0,-15]])guide.push(c,[0,0,0],null);
+const out={trails,shells,guide,solids,fit:fitRadius(A.level,'all'),probe:c.O.p,read,calc:{R:c.O.R,f:c.O.f,speed:c.speed,grav:c.grav,motion:c.motion,total:c.total,central:c.central,mean:c.mean,clear:c.clear}};
 t=t0;focusMode=f0;return JSON.stringify(out)})()`),
   );
 
@@ -924,8 +948,23 @@ const waveAxes: PlotDef["axes"] = {
 };
 const waveNote =
   "Positions are his, in metres; his fitRadius(level, 'all') (in the first label) is the size his camera fits. The delays are his live estimates, read from his readouts after his own draw().";
+/** His colors{} for the three solid types (nested_component_wave_lab_live_orbit.html). */
+const WAVE_COLOR: Record<string, string> = { gravity: "#f6bd6b", central: "#f18b91", outer: "#62c6f3" };
+/** A polyline broken at his nulls (the engine starts a new run at NaN). */
+const broken = (label: string, P: (number[] | null)[], extra: Partial<Series> = {}): Series =>
+  ({
+    kind: "line",
+    label,
+    x: P.map((q) => (q ? (q[0] as number) : Number.NaN)),
+    y: P.map((q) => (q ? (q[1] as number) : Number.NaN)),
+    z: P.map((q) => (q ? (q[2] as number) : Number.NaN)),
+    ...extra,
+  }) as Series;
 const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: number) => {
-  const f = waveFrame(get, p, (t * p.speed) % 20, focus);
+  // 4× his 26 steps at level 1, 2× his 26 / 12 at levels 2 and 3, where his draw() alone already costs 10–45 ms a frame
+  const level = Math.round(p.level);
+  const steps = detailed(p, level === 1 ? 105 : level === 2 ? 53 : 25) - 1;
+  const f = waveFrame(get, p, (t * p.speed) % 20, focus, steps);
   const of = (type: string, label: string, size: number): Series => {
     const s = f.solids.filter((o) => o[0] === type);
     return {
@@ -935,6 +974,7 @@ const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: nu
       y: s.map((o) => o[2]),
       z: s.map((o) => o[3]),
       size,
+      color: WAVE_COLOR[type],
     };
   };
   const n = Number(f.read.chamberCount);
@@ -947,6 +987,13 @@ const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: nu
     ),
     of("outer", "Orbiting magnets", big * 0.6),
     of("central", "Central magnet", big * 0.6),
+    ...Object.entries(f.trails).map(([type, P]) =>
+      broken(`${type === "gravity" ? "Gravity sphere" : "Orbiting magnet"} trails (his last 0.12 s)`, P, {
+        color: WAVE_COLOR[type],
+      }),
+    ),
+    broken("Chamber shells", f.shells, { color: "#6683a3", dashed: true }),
+    ...(f.guide.length ? [broken("Guides", f.guide, { color: "#6683a3", dashed: true })] : []),
   ];
   if (focus === "center")
     out.push({
@@ -976,8 +1023,8 @@ const waveDefs: PlotDef[] = [
     topics: ["time-chamber", "time-cube"],
     source: { file: WAVE, lines: [52, 83] },
     calls:
-      "draw() with #level, #pattern at time t (advancing at speed×): chamberInstances(level) × chamberState(t + ci·0.017, s, pattern, true, true, psi).out; clockCalculation(); #centerRead, #orbitRead, #chamberCount, #partCount; fitRadius(level, 'all')",
-    params: [waveLevel, wavePattern, waveSpeed],
+      "draw() with #level, #pattern at time t (advancing at speed×): chamberInstances(level) × chamberState(t + ci·0.017, s, pattern, true, true, psi).out; clockCalculation(); #centerRead, #orbitRead, #chamberCount, #partCount; fitRadius(level, 'all'); his trails chamberState(t − 0.12·(1 − j/n) + ci·0.017, …) for j = 0…n, n = 104·detail at level 1, 52·detail at level 2, 24·detail at level 3 (his own 26/26/12 are among them), his shells circle3(0.4 + a, …, ch.s) and guides",
+    params: [waveLevel, wavePattern, waveSpeed, RESOLUTION],
     pages: [WAVE],
     animate: true,
     dims: 3,
@@ -991,13 +1038,14 @@ const waveDefs: PlotDef[] = [
     topics: ["time-chamber", "time-cube"],
     source: { file: WAVE, lines: [42, 48] },
     calls:
-      "draw() with the orbit tab, #level, #pattern, #orbitHz, #chamberMass at time t (advancing at speed×): orbitState(level, t).p; liveCalc(level, solids, t) → renderCalc readouts #liveRadius, #liveSpeed, #liveGravity, #liveMotion, #liveTotal, #liveDifference, #liveMeanMotion, #liveProper, #liveClearance",
+      "draw() with the orbit tab, #level, #pattern, #orbitHz, #chamberMass at time t (advancing at speed×): orbitState(level, t).p; liveCalc(level, solids, t) → renderCalc readouts #liveRadius, #liveSpeed, #liveGravity, #liveMotion, #liveTotal, #liveDifference, #liveMeanMotion, #liveProper, #liveClearance; his trails (n = 104·detail / 52·detail / 24·detail samples of the last 0.12 s at levels 1/2/3), shells and guides",
     params: [
       waveLevel,
       wavePattern,
       sl("orbitHz", "orbitHz: orbit frequency (Hz)", 0, 50, 0.000001, 0.05),
       sl("chamberMass", "chamberMass: mass per chamber (kg)", 0, 505000000, 1000, 5050000),
       waveSpeed,
+      RESOLUTION,
     ],
     pages: [WAVE],
     animate: true,
@@ -1597,12 +1645,12 @@ export const visuals: Visual[] = [
     where: `${WAVE}:22`,
     shows:
       "A 3D-style canvas of level 1 (one full chamber), 2 (8-chamber cube) or 3 (full 3-level network, 48 chambers): every gravity sphere, orbiting magnet and central magnet in motion with short motion trails, dashed chamber shells, X/Y/Z axes, hierarchy guide lines, chamber labels, a gold dot at the centre; optional gold/purple “conceptual” wave-contour rings. Side boxes: live clock-rate estimates (centre, orbit), displayed chambers, total moving solids, explanatory text. Controls: level, wave overlay, time, speed, radial pattern, zoom, Pause/Reset, fit and view buttons, six checkboxes, wave gain, centre/orbit emphasis tabs. It plays from load.",
-    live: "A 3D plot in metres of the same solids from his chamberInstances × chamberState at his time t, with the centre point; his centre and orbit delay readouts, chamber count, solid count and fit radius are in the labels. Controls: level, radial pattern, speed.",
+    live: "A 3D plot in metres of the same solids from his chamberInstances × chamberState at his time t, in his three colours, with his motion trails (his chamberState over the last 0.12 s, sampled finer than his), his dashed chamber shells and hierarchy guides, and the centre point; his centre and orbit delay readouts, chamber count, solid count and fit radius are in the labels. Controls: level, radial pattern, speed, resolution.",
     differences: [
       cos("his camera fits the scene to fitRadius; the plot's three axes scale on their own"),
-      miss("motion trails are not drawn"),
+      cos("trails are solid lines in his colour, not his faded ones"),
       miss(
-        "chamber shells, reference axes with X/Y/Z labels, hierarchy guides and “Chamber n” labels are not drawn",
+        "reference axes with X/Y/Z labels and “Chamber n” labels are not drawn (the plot's own axes stand in)",
       ),
       miss(
         "the wave-contour overlay (gold gravitational / purple clock-rate rings) and its gain control are not offered: his legend calls them conceptual, nothing computes them",
@@ -1631,7 +1679,7 @@ export const visuals: Visual[] = [
     where: `${WAVE}:24`,
     shows:
       "With the orbit tab selected: the same 3D-style scene with a purple moving clock probe on its orbit, and a calculator panel printing the live orbit delay, radius, speed, gravity term, motion term, total, orbit − centre difference, mean motion delay, proper time per hour and a clearance note. Controls: orbit frequency (Hz), Original speed, Match 2.420 ns/h speed*, mass per chamber (kg), plus the page's level/pattern/speed controls.",
-    live: "The same 3D plot in metres with the probe at his orbitState position; all nine calculator readouts are in the probe's label exactly as his renderCalc prints them. Controls: level, radial pattern, orbit frequency, mass per chamber, speed.",
+    live: "The same 3D plot in metres with the probe at his orbitState position; all nine calculator readouts are in the probe's label exactly as his renderCalc prints them. Controls: level, radial pattern, orbit frequency, mass per chamber, speed, resolution.",
     differences: [
       cos("the calculator readouts are one long series label, not a panel"),
       miss(

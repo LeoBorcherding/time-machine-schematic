@@ -234,7 +234,9 @@ describe("pg: his pages' demos", () => {
       for (const q of d.params ?? []) {
         if (
           !q.options ||
-          ["play", "motion", "outerPlay", "probeOrbit", "probeWobble", "run", "probe"].includes(q.id)
+          ["play", "motion", "outerPlay", "probeOrbit", "probeWobble", "run", "probe", "detail"].includes(
+            q.id,
+          )
         )
           continue;
         const id = el[q.id] ?? q.id;
@@ -639,6 +641,23 @@ describe("pg: interplanetary lattice and magnetic lattice data", () => {
     expect(s[2]?.label).toBe("Center 233.5 ns/h · near probe 6.018 µs/h · far probe 115.5 ns/h");
     expect(T.frames[0].centerNsHour).toBeCloseTo(233.5279, 4);
     expect(s[0]?.label).toContain("1.45e+22 N");
+    // his drawFormation(): near probe at nearDirection × (spacing + nearGapAU), 2 AU probe, rings of model.ring
+    const r = T.frames[0].spacingAU;
+    const near = s.find((q) => q.label === "Near outside probe");
+    expect(P3(near, 0)).toEqual(T.nearDirection.map((v: number) => v * (r + T.nearGapAU)));
+    expect(
+      P3(
+        s.find((q) => q.label === "2 AU probe"),
+        0,
+      ),
+    ).toEqual(T.farPosition);
+    const lat = s.find((q) => q.label.startsWith("Lattices on each ring"));
+    const k = Math.min(0.097, 0.15 * r);
+    expect(P3(lat, 1)).toEqual([
+      T.sites[0][0] * r + k * T.ring[1][0],
+      T.sites[0][1] * r + k * T.ring[1][1],
+      T.sites[0][2] * r,
+    ]);
   });
 
   it("ml-ring-case shows his stored frames: 0.0501%, 247,588 km, 14.445 µs/h", () => {
@@ -963,8 +982,13 @@ describe("pg: level-8 lab (lab globals + level8-checks.js)", () => {
     now.forEach((p: number[], i: number) => {
       expect(P3(dotsNow, i)).toEqual(p.map((v) => v / LD));
     });
-    const track = lev().centers(d, (30 / 90) * d.geodesic.cycle);
-    expect(P3(s[4], 30)).toEqual(track[4].map((v: number) => v / LD));
+    const track = lev().centers(d, (120 / 360) * d.geodesic.cycle);
+    expect(P3(s[4], 120)).toEqual(track[4].map((v: number) => v / LD));
+    expect(xy(s[4]).x.length).toBe(361);
+    for (const t of [0.4, 3.3, 8.8]) {
+      const q = lev().centers(d, (t / 10) * d.geodesic.cycle);
+      expect(P3(at("l8-scene-3d", { play: 1 }, t)[12], 7)).toEqual(q[7].map((v: number) => v / LD));
+    }
     expect(P3(s[14], 0)).toEqual(
       g("orbitLab")
         .scale(d.nearDirection, d.nearDistance)
@@ -1032,20 +1056,39 @@ describe("pg: orbit lab page", () => {
     const pts = ev<number[][]>("O.integrateFrame(O.system(6),'wide',0.3).points");
     expect(pts.length).toBe(7);
     pts.slice(1).forEach((p, i) => {
-      expect(P3(s[1], i)).toEqual(p.map((v) => v * 1e-3));
+      expect(P3(s[0], i)).toEqual(p.map((v) => v * 1e-3));
     });
-    expect(P3(s[0], 40)).toEqual(
+    // positions at several play times are his integrateFrame at u = t/12 (continuous, not stepped)
+    for (const t of [0.37, 2.9, 7.25, 11.6]) {
+      const q = ev<number[][]>(`O.integrateFrame(O.system(6),'wide',${t / 12}).points`);
+      expect(P3(at("orb-gravity-scene", { play: 1 }, t)[0], 3)).toEqual(q[4]?.map((v) => v * 1e-3));
+    }
+    // a trail for every body, his integrateFrame at j/384 (his 97 samples are every 4th)
+    const trails = s.filter((q) => q.label.startsWith("Path of body"));
+    expect(trails.length).toBe(6);
+    expect(xy(trails[0]).x.length).toBe(385);
+    expect(P3(trails[0], 160)).toEqual(
       ev<number[]>("O.integrateFrame(O.system(6),'wide',40/96).points[1]").map((v) => v * 1e-3),
     );
+    expect(P3(trails[5], 7)).toEqual(
+      ev<number[]>("O.integrateFrame(O.system(6),'wide',7/384).points[6]").map((v) => v * 1e-3),
+    );
+    expect(xy(at("orb-gravity-scene", { detail: 2 })[4]).x.length).toBe(769);
+    // his surface and nearby probe clocks at his state.near
+    const probes = ev<number[][]>(
+      "(sys=>{const p=O.integrateFrame(sys,'wide',0.3).points;return O.probes(sys,p,fieldLab.LIGHT_DAY,state.near).slice(0,2).map(q=>q.p)})(O.system(6))",
+    );
+    expect(P3(s[2], 0)).toEqual(probes[0]?.map((v) => v * 1e-3));
+    expect(P3(s[3], 0)).toEqual(probes[1]?.map((v) => v * 1e-3));
     const nested = at("orb-gravity-scene", { system: 2, layout: 3 });
-    expect(xy(nested[1]).x.length).toBe(12);
-    expect(P3(nested[1], 4)).toEqual(
+    expect(xy(nested[0]).x.length).toBe(12);
+    expect(P3(nested[0], 4)).toEqual(
       ev<number[]>("O.integrateFrame(O.system(12),'nested',0).points[5]").map((v) => v * 1e-3),
     );
     // "nested" exists for 12 rings only; for 6 planets he falls back to the staggered layout
-    expect(P3(at("orb-gravity-scene", { layout: 3, play: 1 }, 3.6)[1], 2)).toEqual(P3(s[1], 2));
+    expect(P3(at("orb-gravity-scene", { layout: 3, play: 1 }, 3.6)[0], 2)).toEqual(P3(s[0], 2));
     // page load: paused at his phase slider
-    expect(P3(at("orb-gravity-scene", { phase: 300 }, 9)[1], 2)).toEqual(P3(s[1], 2));
+    expect(P3(at("orb-gravity-scene", { phase: 300 }, 9)[0], 2)).toEqual(P3(s[0], 2));
   });
 
   it("orb-gravity-trace is his setup(): 51.667 µs/h, 1.1617 µs/h, 122.47 ps/h, 554 ps/h swing", () => {
@@ -1077,17 +1120,30 @@ describe("pg: orbit lab page", () => {
     );
     expect(direct.same).toBe(true); // the choice his own setup() makes for the default "formation" radius
     direct.pts.slice(1).forEach((p: number[], i: number) => {
-      expect(P3(s[1], i)).toEqual(p.map((v) => v * 1e-3));
+      expect(P3(s[0], i)).toEqual(p.map((v) => v * 1e-3));
     });
-    expect(s[1]?.label).toContain(`${(3600 * direct.loss).toExponential(4)} s/h`);
+    for (const t of [0.5, 4.4, 10.1]) {
+      const q = ev<number[][]>(
+        `(sys=>{const g=O.radialBench(sys,.6,Math.PI*12/180).physical;return kerrPoints(g,sys,g.cycle*${t / 12})})(O.system(6))`,
+      );
+      expect(P3(at("orb-kerr-scene", { play: 1 }, t)[0], 2)).toEqual(q[3]?.map((v) => v * 1e-3));
+    }
+    const tracks = s.filter((q) => q.label.startsWith("Track of body"));
+    expect(tracks.length).toBe(6);
+    expect(P3(tracks[3], 100)).toEqual(
+      ev<number[]>(
+        "(sys=>{const g=O.radialBench(sys,.6,Math.PI*12/180).physical;return kerrPoints(g,sys,g.cycle*100/384)[4]})(O.system(6))",
+      ).map((v) => v * 1e-3),
+    );
+    expect(s[0]?.label).toContain(`${(3600 * direct.loss).toExponential(4)} s/h`);
     const compact = at("orb-kerr-scene", { kerr: 1, spin: 0.9 }, 0);
-    expect(P3(compact[1], 0)).toEqual(
+    expect(P3(compact[0], 0)).toEqual(
       ev<number[]>(
         "(sys=>kerrPoints(O.radialBench(sys,.9,Math.PI*12/180).compact,sys,0)[1])(O.system(6))",
       ).map((v) => v * 1e-3),
     );
     const five = at("orb-kerr-scene", { kerr: 2 }, 0);
-    expect(P3(five[1], 0)).toEqual(
+    expect(P3(five[0], 0)).toEqual(
       ev<number[]>(
         "(sys=>kerrPoints(O.kerr(5,.6,Math.PI*12/180,sys.primaryMass),sys,0)[1])(O.system(6))",
       ).map((v) => v * 1e-3),
@@ -1113,6 +1169,20 @@ describe("pg: orbit lab page", () => {
     pts.forEach((p, i) => {
       expect(P3(scene[0], i)).toEqual(p.map((v) => v * 1e-3));
     });
+    const trails = scene.filter((q) => q.label.startsWith("Path of body"));
+    expect(trails.length).toBe(6);
+    expect(P3(trails[2], 50)).toEqual(
+      ev<number[]>(
+        "(sys=>{const d=O.rateExperiment(sys,.75,.35,1,1,1,'formation',.5);return O.drivenPoint(sys,d.settings,d.settings.window*50/384,2).orbit.p})(O.system(6))",
+      ).map((v) => v * 1e-3),
+    );
+    // his Preview clock "Outer rotation": one turn of the faster outer axis
+    const turn = at("orb-driven-scene", { timescale: 1, phase: 500 });
+    expect(P3(turn[0], 1)).toEqual(
+      ev<number[]>(
+        "(sys=>{const d=O.rateExperiment(sys,.75,.35,1,1,1,'formation',.5),s=d.settings;return O.drivenPoint(sys,s,.5*L.TAU/Math.max(s.a.z,s.a.x),1).orbit.p})(O.system(6))",
+      ).map((v) => v * 1e-3),
+    );
     const other = at("orb-driven-trace", { system: 1, outer: 50, axes: 4, drive: 0 });
     expect(hline(other).y).toBe(
       ev<number>("O.rateExperiment(O.system(7),.5,.35,4,.25,1,'formation',.5).mean"),
