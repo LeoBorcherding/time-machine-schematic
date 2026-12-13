@@ -31,6 +31,8 @@ export interface ExportOptions {
   look?: Look;
   /** 3D box and grid walls (default true). */
   box?: boolean;
+  /** Interpolate heatmaps between samples. */
+  smooth?: boolean;
   /** Grid lines on 3D surfaces. */
   wireframe?: boolean;
 }
@@ -81,6 +83,7 @@ async function engineFigure(
       eng.wasm.set_window(win.x[0], win.x[1], win.y[0], win.y[1], !!o.window);
     }
     eng.wasm.set_box(o.box !== false);
+    eng.wasm.set_smooth(!!o.smooth);
     const q = useQuality.getState();
     eng.wasm.set_quality(true, q.lineWidth, q.lineGlow);
     eng.wasm.set_wireframe(!!o.wireframe);
@@ -185,6 +188,7 @@ export function engineJSON(
       look: spec.dims === 3 ? resolveLook(spec, o.look) : undefined,
       box: o.box,
       wireframe: !!o.wireframe,
+      smooth: !!o.smooth,
     },
   } as typeof json);
 }

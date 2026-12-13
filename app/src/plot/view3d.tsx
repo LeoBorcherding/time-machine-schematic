@@ -42,6 +42,7 @@ export function View3D({
   forceWebGL,
   look,
   animator,
+  smooth,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -56,6 +57,8 @@ export function View3D({
   look?: Look;
   /** Moves an animated plot in time from the engine's own frame loop. */
   animator?: React.RefObject<Animator | null>;
+  /** Interpolate heatmaps between samples. */
+  smooth?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -132,6 +135,11 @@ export function View3D({
   }));
 
   // Data, styles and theme. Buffers that did not change are not sent again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-applies it to a new engine
+  useEffect(() => {
+    act((e) => e.wasm.set_smooth(!!smooth));
+  }, [smooth, view.ready]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {
     act((e) => feed.send(e));

@@ -80,6 +80,7 @@ export function View2D({
   onWindow,
   forceWebGL,
   animator,
+  smooth,
 }: {
   model: PlotModel;
   hidden: Set<number>;
@@ -93,6 +94,8 @@ export function View2D({
   forceWebGL?: boolean;
   /** Moves an animated plot in time from the engine's own frame loop. */
   animator?: React.RefObject<Animator | null>;
+  /** Interpolate heatmaps between samples. */
+  smooth?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -180,6 +183,11 @@ export function View2D({
       act((e) => e.wasm.set_window(w.x[0], w.x[1], w.y[0], w.y[1], true));
     },
   }));
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-applies it to a new engine
+  useEffect(() => {
+    act((e) => e.wasm.set_smooth(!!smooth));
+  }, [smooth, view.ready]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view.ready` re-runs this once the engine exists
   useEffect(() => {

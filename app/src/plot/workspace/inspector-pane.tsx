@@ -19,10 +19,10 @@ import type { Formula, SymbolDef } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
 import { SymbolKey } from "@/symbols/key";
 import { Tex } from "@/symbols/tex";
-import { COLORMAPS, cssColor, sampleColormap } from "../colormap";
 import type { Param, PlotSpec } from "../contract";
-import type { AxisKey, Scales } from "../data";
+import type { AxisKey, Extent, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
+import { GraphSection, isDetail } from "../graph-panel";
 import { LookSections } from "../look-panel";
 import { OptionPicker } from "../option-picker";
 import { isLayerParam, paramLabel, paramOptions } from "../options";
@@ -30,7 +30,6 @@ import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
 import { Section } from "../section";
-import { isGrid } from "../style";
 import { type LibraryEntry, parseKey } from "./library";
 
 /** The formulas, symbol key and colors that go with a plot. Research plots use the app-wide registry. */
@@ -168,6 +167,7 @@ export function InspectorPane({
   colormap,
   onColormap,
   overlay,
+  extent,
 }: {
   entry: LibraryEntry;
   spec: PlotSpec | null;
@@ -185,17 +185,17 @@ export function InspectorPane({
   onColormap: (c: string | undefined) => void;
   /** Overlay compare: view and export act on the combined plot. */
   overlay?: boolean;
+  /** What the plot draws now (the range placeholders). */
+  extent?: Extent;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const math = useMemo(() => plotMath(entry, spec), [entry, spec]);
   const symById = useMemo(() => new Map(math.symbols.map((s) => [s.id, s])), [math.symbols]);
   const def = entry.kind === "research" ? plotDefById.get(parseKey(entry.key).id) : undefined;
-  const paramDefs = spec?.params ?? entry.params;
-  const anyChanged = paramDefs.some((p) => (params[p.id] ?? p.value) !== p.value);
-  const axes = spec
-    ? (["x", "y", "z"] as AxisKey[]).filter((k) => spec.axes[k] && (k !== "z" || spec.dims === 3))
-    : [];
-  const hasGrid = !!spec?.series.some(isGrid);
+  const allParams = spec?.params ?? entry.params;
+  // The resolution param lives in the Graph section.
+  const paramDefs = spec ? allParams.filter((p) => !isDetail(p)) : allParams;
+  const anyChanged = allParams.some((p) => (params[p.id] ?? p.value) !== p.value);
   const live = !!spec;
 
   const run = async (what: string, f: () => Promise<unknown>, done?: string) => {
@@ -212,11 +212,23 @@ export function InspectorPane({
 
   return (
     <div className="flex flex-col gap-1" data-inspector-sections>
-      {paramDefs.filter(isLayerParam).map((p) => (
+      {allParams.filter(isLayerParam).map((p) => (
         <Section key={`layers-${p.id}`} id="layers" title="Layers">
           <OptionPicker p={p} value={params[p.id] ?? p.value} onChange={(v) => onParam(p.id, v)} vertical />
         </Section>
       ))}
+      {spec && (
+        <GraphSection
+          spec={spec}
+          params={params}
+          onParam={onParam}
+          scales={scales}
+          onScale={onScale}
+          extent={extent}
+          colormap={colormap}
+          onColormap={onColormap}
+        />
+      )}
       <Section id="parameters" title="Parameters" always onReset={anyChanged ? onResetParams : undefined}>
         {paramDefs.length === 0 ? (
           <p className="text-xs text-ink-muted">
@@ -310,77 +322,6 @@ export function InspectorPane({
                   Reset view
                 </button>
                 <span className="text-[11px] text-ink-muted">Drag to pan, click then scroll to zoom.</span>
-              </div>
-            )}
-            <div className="flex flex-col gap-1">
-              {axes.map((k) => {
-                const a = spec.axes[k]!;
-                const sc = scales[k] ?? a.scale ?? "linear";
-                return (
-                  <div key={k} className="flex items-center gap-2 text-xs">
-                    <span className="w-3 font-mono text-ink-muted uppercase">{k}</span>
-                    <span
-                      className="min-w-0 flex-1 truncate"
-                      style={{ color: a.sym ? math.colors[a.sym] : undefined }}
-                      title={a.label}
-                    >
-                      {a.label}
-                    </span>
-                    <div className="flex rounded-md bg-surface p-0.5 text-[10px]">
-                      {(["linear", "log"] as const).map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          aria-pressed={sc === s}
-                          aria-label={`${k} axis ${s}`}
-                          onClick={() => onScale(k, s)}
-                          className={cn(
-                            "rounded px-1.5 py-0.5",
-                            sc === s
-                              ? "bg-surface-raised text-ink shadow-sm"
-                              : "text-ink-muted hover:text-ink",
-                          )}
-                        >
-                          {s === "linear" ? "lin" : "log"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {hasGrid && (
-              <div className="flex flex-col gap-1">
-                <span className="text-[11px] text-ink-muted">Colormap</span>
-                <div className="grid grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    className={small}
-                    aria-pressed={!colormap}
-                    onClick={() => onColormap(undefined)}
-                  >
-                    Plot's own
-                  </button>
-                  {Object.keys(COLORMAPS).map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      title={name}
-                      aria-label={`Colormap ${name}`}
-                      aria-pressed={colormap === name}
-                      onClick={() => onColormap(name)}
-                      className={cn(
-                        "h-6 rounded-md border",
-                        colormap === name ? "border-accent ring-1 ring-accent" : "border-line",
-                      )}
-                      style={{
-                        background: `linear-gradient(90deg,${[0, 0.25, 0.5, 0.75, 1]
-                          .map((t) => cssColor(sampleColormap(name, t)))
-                          .join(",")})`,
-                      }}
-                    />
-                  ))}
-                </div>
               </div>
             )}
           </div>

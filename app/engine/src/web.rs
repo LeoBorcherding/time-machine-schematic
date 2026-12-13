@@ -356,6 +356,10 @@ impl Engine {
     pub fn set_box(&self, on: bool) {
         self.inner.borrow_mut().core.show_box = on;
     }
+    /// Interpolate every heatmap between its samples (big ones always are).
+    pub fn set_smooth(&self, on: bool) {
+        self.inner.borrow_mut().core.smooth_grids = on;
+    }
     /// Antialiasing, series line width multiplier and line glow (0..1).
     pub fn set_quality(&self, aa: bool, line_width: f64, line_glow: f64) {
         self.inner.borrow_mut().core.quality = crate::core::Quality {

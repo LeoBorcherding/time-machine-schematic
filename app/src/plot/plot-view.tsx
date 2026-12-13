@@ -16,13 +16,14 @@ import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
+import { GraphSection } from "./graph-panel";
 import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
 import { optionSummary } from "./options";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
+import { registerStepper, usePlaying, usePlotPrefs, withColorPrefs, withUserRanges } from "./prefs";
 import { stageTheme, useStage } from "./stage";
 import { recordExport, savePlot } from "./store";
-import { isGrid } from "./style";
 import { type Animator, perf } from "./use-engine";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
@@ -57,7 +58,7 @@ const union = (a: Extent, b: Extent): Extent => ({
  * with an outliner (T), a properties panel (N), live sliders from `spec.params`, export and save.
  */
 export function PlotView({
-  spec,
+  spec: specIn,
   height = 460,
   className,
   colors,
@@ -68,7 +69,7 @@ export function PlotView({
   onParamsChange,
   scales: scalesProp,
   onScalesChange,
-  colormap,
+  colormap: colormapProp,
   fill,
   noProperties,
   workspaceLink = true,
@@ -109,6 +110,10 @@ export function PlotView({
   /** Extra header buttons, before the export menu. */
   headerExtra?: React.ReactNode;
 }) {
+  const { prefs, patch: patchPrefs } = usePlotPrefs(specIn.id);
+  // The user's axis ranges from the Graph section are part of the spec everything below sees.
+  const spec = useMemo(() => withUserRanges(specIn, prefs.range), [specIn, prefs.range]);
+  const colormap = colormapProp ?? prefs.colormap;
   const { look } = usePlotLook(spec);
   const root = useRef<HTMLDivElement>(null);
   const [paramsLocal, setParamsLocal] = useState(() => defaultParams(spec.params));
@@ -118,8 +123,9 @@ export function PlotView({
     if (!paramsProp) setParamsLocal(p);
   };
   const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(!!spec.animate);
-  const [speed, setSpeed] = useState(1);
+  const playing = usePlaying((s) => s.on[spec.id]) ?? !!spec.animate;
+  const togglePlay = () => usePlaying.getState().set(spec.id, !playing);
+  const speed = prefs.speed ?? 1;
   const [hiddenSet, setHidden] = useState<Set<number>>(() => new Set());
   const [solo, setSolo] = useState<number | null>(null);
   const [scalesLocal, setScalesLocal] = useState<Scales>({});
@@ -178,7 +184,7 @@ export function PlotView({
     const t0 = performance.now();
     const m = plotModel(spec, { params, t: tt, scales, hidden, symbolColors });
     perf.build += (performance.now() - t0 - perf.build) * 0.1;
-    if (colormap) m.series = m.series.map((s) => (isGrid(s) ? { ...s, colormap } : s));
+    m.series = withColorPrefs(m.series, colormap, prefs.cRange);
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
     // A window that follows time (axisRange) has to move, so it never grows-only.
     if (spec.animate && !spec.axisRange && ext.current?.key === key)
@@ -191,7 +197,7 @@ export function PlotView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `build` reads these; `t` re-runs it when the clock is set
   const model: PlotModel = useMemo(
     () => build(clock.current.t),
-    [spec, params, t, scales, hidden, symbolColors, colormap],
+    [spec, params, t, scales, hidden, symbolColors, colormap, prefs.cRange],
   );
   const animator = useRef<Animator | null>(null);
   const speedRef = useRef(speed);
@@ -212,6 +218,18 @@ export function PlotView({
     clock.current.last = 0;
     if (!playing) setT(clock.current.t);
   }, [playing]);
+  // The Graph section's step buttons, here or in the workspace inspector: pause, move one frame.
+  useEffect(
+    () =>
+      registerStepper(spec.id, (frames) => {
+        usePlaying.getState().set(spec.id, false);
+        const c = clock.current;
+        c.t = Math.max(0, c.t + (frames / 30) * speedRef.current);
+        c.last = 0;
+        setT(c.t);
+      }),
+    [spec.id],
+  );
   const resetTime = () => {
     clock.current.t = 0;
     clock.current.last = 0;
@@ -226,14 +244,13 @@ export function PlotView({
   }, [symHover, model.series]);
   const hovered = hoverLocal ?? symHovered;
 
-  // What is on screen, with the colormap override baked in for the exporter and the store.
+  // What is on screen, with the color overrides baked in for the exporter and the store.
   const shown = (): PlotSpec =>
-    colormap
+    colormap || prefs.cRange
       ? {
           ...spec,
-          series: spec.series.map((s) => (isGrid(s) ? { ...s, colormap } : s)),
-          build:
-            spec.build && ((p, tt) => spec.build!(p, tt).map((s) => (isGrid(s) ? { ...s, colormap } : s))),
+          series: withColorPrefs(spec.series, colormap, prefs.cRange),
+          build: spec.build && ((p, tt) => withColorPrefs(spec.build!(p, tt), colormap, prefs.cRange)),
         }
       : spec;
   const renderBlob = (format: "png" | "svg" | "pdf") => {
@@ -253,6 +270,7 @@ export function PlotView({
       theme,
       box: stageBox,
       wireframe: surfaceGrid,
+      smooth: !!prefs.smooth,
     });
   };
   const doExport = async (format: "png" | "svg" | "pdf") => {
@@ -323,7 +341,7 @@ export function PlotView({
       setShowOutliner((v) => !v);
     } else if (e.code === "Space" && spec.animate) {
       e.preventDefault();
-      setPlaying((v) => !v);
+      togglePlay();
     }
   };
 
@@ -384,25 +402,10 @@ export function PlotView({
           <HeaderButton
             active={playing}
             title={playing ? "Pause (space)" : "Play (space)"}
-            onClick={() => setPlaying((v) => !v)}
+            onClick={togglePlay}
           >
             {playing ? <Square /> : <Play />}
           </HeaderButton>
-        )}
-        {spec.animate && !showProps && (
-          <select
-            value={speed}
-            aria-label="Speed"
-            title="Speed"
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            className="h-6 shrink-0 rounded bg-surface-sunken px-1 text-[11px] text-ink"
-          >
-            {[0.25, 0.5, 1, 2, 4].map((v) => (
-              <option key={v} value={v}>
-                {v}×
-              </option>
-            ))}
-          </select>
         )}
         <HeaderButton title="Frame all (. or Home)" onClick={() => api.current?.frameAll()}>
           <FrameIcon />
@@ -488,6 +491,7 @@ export function PlotView({
               forceWebGL={forceWebGL}
               look={look}
               animator={animator}
+              smooth={!!prefs.smooth}
             />
           ) : (
             <View2D
@@ -498,6 +502,7 @@ export function PlotView({
               windowRef={windowRef}
               apiRef={api}
               animator={animator}
+              smooth={!!prefs.smooth}
               onWindow={onWindow}
               onHoverSeries={(i) => {
                 setHoverLocal(i);
@@ -519,14 +524,22 @@ export function PlotView({
             params={params}
             onParam={(id, v) => setParams({ ...params, [id]: v })}
             onResetParams={() => setParams(defaultParams(spec.params))}
-            clock={<ClockReadout clock={clock} />}
-            playing={playing}
-            onPlay={() => setPlaying((v) => !v)}
-            onResetTime={resetTime}
-            speed={speed}
-            onSpeed={setSpeed}
-            scales={scales}
-            onScale={(k: AxisKey, s) => setScales({ ...scales, [k]: s })}
+            graph={
+              <GraphSection
+                spec={spec}
+                panel
+                params={params}
+                onParam={(id, v) => setParams({ ...params, [id]: v })}
+                scales={scales}
+                onScale={(k: AxisKey, sc) => setScales({ ...scales, [k]: sc })}
+                extent={model.extent}
+                axisColor={model.axisColor}
+                colormap={colormap}
+                onColormap={(c) => patchPrefs({ colormap: c })}
+                clock={<ClockReadout clock={clock} />}
+                onResetTime={resetTime}
+              />
+            }
           />
         )}
       </div>

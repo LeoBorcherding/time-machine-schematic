@@ -87,6 +87,8 @@ pub struct Core {
     /// The 3D box: edges, grid walls, ticks and axis titles.
     pub show_box: bool,
     pub quality: Quality,
+    /// Interpolate every heatmap between samples, not only the big ones.
+    pub smooth_grids: bool,
     layout: Option<Layout2D>,
     px: Option<PxScale>,
     packed_view: Option<[f64; 4]>,
@@ -279,6 +281,7 @@ impl Core {
             look: scene::Look::default(),
             show_box: true,
             quality: Quality::default(),
+            smooth_grids: false,
             layout: None,
             px: None,
             packed_view: None,
@@ -977,7 +980,7 @@ impl Core {
                 g.batch.count = if drawable && g.nx > 1 && g.ny > 1 { cols * 2 } else { 0 };
                 g.batch.strips = rows - 1;
             } else {
-                let smooth = g.nx as u64 * g.ny as u64 >= 40_000;
+                let smooth = self.smooth_grids || g.nx as u64 * g.ny as u64 >= 40_000;
                 u.p[0] = [s.x[0] as f32, s.x[1] as f32, s.y[0] as f32, s.y[1] as f32];
                 u.p[4] = [g.nx as f32, g.ny as f32, smooth as u8 as f32, row];
                 u.p[5] = [

@@ -140,6 +140,8 @@ pub struct RenderJson {
     /// The 3D box; shown unless false.
     #[serde(rename = "box")]
     pub show_box: Option<bool>,
+    /// Interpolate every heatmap between samples.
+    pub smooth: bool,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct WindowJson {
@@ -173,6 +175,7 @@ pub struct Scene {
     pub contours: u32,
     pub look: Look,
     pub show_box: bool,
+    pub smooth: bool,
 }
 
 /// Ids of the `\sym{id}{tex}` occurrences in a formula, nested ones included.
@@ -526,6 +529,7 @@ impl PlotJson {
             contours: r.contours,
             look: r.look.or(self.look).unwrap_or_default(),
             show_box: r.show_box.unwrap_or(true),
+            smooth: r.smooth,
         }
     }
 }
