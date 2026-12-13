@@ -110,8 +110,25 @@ export const level6Readouts = (get: LabGetter) =>
 
 /** His chamber at his research size (5) with his default pattern and precession. */
 const chamber = (get: LabGetter, t: number): Any[] => lab(get).chamberLocal(t * SLOW, lab(get).research.s);
-const trail = (get: LabGetter, t: number, i: number, n = 49): V[] =>
-  lin(-0.5 / SLOW, 0, n).map((dt) => chamber(get, t + dt)[i].p);
+/**
+ * The loop a part is on right now: with the orbit plane held where his model has it at this
+ * instant, one turn about the part's own axis n (his .n). For an Orbit Magnet that is the circle of
+ * radius .track in the plane normal to n; a heavy mass sits 54.7° off its pair's spin axis, so it
+ * circles that axis on a ring offset from the center, and its partner on the mirrored ring.
+ */
+const orbitLoop = (q: Any, m = 97): V[] => {
+  const d = q.p[0] * q.n[0] + q.p[1] * q.n[1] + q.p[2] * q.n[2];
+  const c = times(q.n, d);
+  const a: V = [q.p[0] - c[0], q.p[1] - c[1], q.p[2] - c[2]];
+  const b: V = [q.n[1] * a[2] - q.n[2] * a[1], q.n[2] * a[0] - q.n[0] * a[2], q.n[0] * a[1] - q.n[1] * a[0]];
+  return lin(0, 2 * Math.PI, m).map((th) => {
+    const co = Math.cos(th);
+    const si = Math.sin(th);
+    return [c[0] + a[0] * co + b[0] * si, c[1] + a[1] * co + b[1] * si, c[2] + a[2] * co + b[2] * si] as V;
+  });
+};
+// His GIF's three part colors (pink central magnet, blue electromagnets, orange masses).
+const HIS = { core: "#ff9aa2", magnet: "#67bbec", body: "#ffc46b" };
 
 // The 12 edges of a cube as one stroke; corner index = 4·x + 2·y + z (his cubePlacements order).
 const EDGE_PATH = [0, 4, 6, 2, 0, 1, 5, 4, 5, 7, 6, 7, 3, 2, 3, 1];
@@ -289,7 +306,7 @@ export const defs: PlotDef[] = [
       y: { label: "y", unit: "m", ...cube(1) },
       z: { label: "z", unit: "m", ...cube(1) },
     },
-    note: "Each goes around the center as it spins. Each orbit plane can turn on two axes. Each path is the magnet's true trail over his last half second (the trail does not close: the planes keep turning). Each magnet's long axis is drawn as a stub 0.15 m long each way, the Core Magnet's 0.3 m. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop.",
+    note: "Each goes around the center as it spins. Each orbit plane can turn on two axes. Each loop is the magnet's orbit right now: the circle of radius .track in the plane normal to its .n, which turns as the plane turns. Each magnet's long axis is drawn as a stub 0.15 m long each way, the Core Magnet's 0.3 m. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop.",
     series: (get, _p, t) => {
       const parts = chamber(get, t);
       const names = ["XY", "YZ", "ZX"];
@@ -297,16 +314,20 @@ export const defs: PlotDef[] = [
       for (const i of [7, 8, 9]) {
         const m = parts[i];
         const name = names[m.plane];
-        out.push(path(`${name} orbit`, trail(get, t, i)));
-        out.push(pts(`${name} electromagnet`, [m.p], { size: 6 }));
+        out.push(path(`${name} orbit`, orbitLoop(m), { color: HIS.magnet }));
+        out.push(pts(`${name} electromagnet`, [m.p], { size: 6, color: HIS.magnet }));
         out.push(
-          path(`${name} magnet body`, [
-            m.p.map((c: number, k: number) => c - 0.15 * m.n[k]),
-            m.p.map((c: number, k: number) => c + 0.15 * m.n[k]),
-          ]),
+          path(
+            `${name} magnet body`,
+            [
+              m.p.map((c: number, k: number) => c - 0.15 * m.n[k]),
+              m.p.map((c: number, k: number) => c + 0.15 * m.n[k]),
+            ],
+            { color: HIS.magnet },
+          ),
         );
       }
-      out.push(path("Core Magnet", [times(parts[6].n, -0.3), times(parts[6].n, 0.3)]));
+      out.push(path("Core Magnet", [times(parts[6].n, -0.3), times(parts[6].n, 0.3)], { color: HIS.core }));
       return out;
     },
   },
@@ -324,30 +345,42 @@ export const defs: PlotDef[] = [
       y: { label: "y", unit: "m", ...cube(2.4) },
       z: { label: "z", unit: "m", ...cube(2.4) },
     },
-    note: "Ten moving parts. Each body can spin about two axes. The outer bodies also travel on orbit planes that can turn. Motion shown schematically (the GIF). Paths are each part's true trail over his last half second (one turn of his 2 Hz precession), slowed so that turn plays in 4.8 s, the GIF's loop. Dot sizes are not to scale.",
+    note: "Ten moving parts. Each body can spin about two axes. The outer bodies also travel on orbit planes that can turn. Motion shown schematically (the GIF). Each loop is the orbit that part is on right now: one turn about its own axis (his .n) with the orbit plane where chamberLocal has it at this instant, so the loops stay closed and turn with their planes. A heavy mass sits 54.7° off its pair's spin axis, so each mass has its own loop and its partner the mirrored one. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop. Dot sizes are not to scale.",
     series: (get, _p, t) => {
       const parts = chamber(get, t);
       const of = (type: string) => parts.filter((q) => q.type === type);
       const out: Series[] = [];
-      parts.forEach((q, i) => {
-        if (q.type === "body") out.push(path(`Heavy mass pair ${q.pair + 1} orbit`, trail(get, t, i, 25)));
-        if (q.type === "magnet") out.push(path(`Electromagnet ${q.plane + 1} orbit`, trail(get, t, i, 25)));
+      parts.forEach((q) => {
+        if (q.type === "body")
+          out.push(path(`Heavy mass pair ${q.pair + 1} orbit`, orbitLoop(q), { color: HIS.body }));
+        if (q.type === "magnet") {
+          out.push(path(`Electromagnet ${q.plane + 1} orbit`, orbitLoop(q), { color: HIS.magnet }));
+          out.push(
+            path(
+              `Electromagnet ${q.plane + 1} body`,
+              [-0.18, 0.18].map((h) => q.p.map((v: number, k: number) => v + h * q.n[k]) as V),
+              { color: HIS.magnet },
+            ),
+          );
+        }
+        if (q.type === "core")
+          out.push(path("Central magnet body", [times(q.n, -0.3), times(q.n, 0.3)], { color: HIS.core }));
       });
       out.push(
         pts(
           `${of("core").length} central magnet`,
           of("core").map((q) => q.p),
-          { size: 6 },
+          { size: 6, color: HIS.core },
         ),
         pts(
           `${of("magnet").length} outer electromagnets`,
           of("magnet").map((q) => q.p),
-          { size: 5 },
+          { size: 5, color: HIS.magnet },
         ),
         pts(
           `${of("body").length} heavy masses`,
           of("body").map((q) => q.p),
-          { size: 9 },
+          { size: 9, color: HIS.body },
         ),
       );
       return out;
@@ -1013,7 +1046,7 @@ export const visuals: Visual[] = [
     differences: [
       {
         severity: "value",
-        text: "His material: the GIF draws each orbit as a closed ellipse that re-orients, schematically; his chamberLocal gives each magnet's true trail, an open curve, and that is what is drawn.",
+        text: "His material: the GIF draws each orbit as a closed loop that re-orients, schematically; the loop drawn is the circle of radius .track normal to chamberLocal's .n at each instant.",
       },
       {
         severity: "missing-feature",
@@ -1033,7 +1066,7 @@ export const visuals: Visual[] = [
     plots: ["orbit-magnets-paths"],
     status: "live",
     reason:
-      "The GIF's closed loops and the magnets' spin about their own axes are not model outputs; the model's true trail is what is drawn.",
+      "The magnets' spin about their own axes is not a model output; each orbit loop is the circle of radius .track normal to the model's .n.",
   },
   {
     id: "01-chamber.gif",
@@ -1042,11 +1075,11 @@ export const visuals: Visual[] = [
     where: where(229),
     shows:
       "'Ten moving parts': 1 central magnet (pink bar), 3 outer electromagnets (blue bars) and 6 heavy masses (orange balls), with the thin orbit loops of the magnets and the masses turning. Note 'Motion shown schematically.' No numbers beyond the counts, no axes, no controls.",
-    live: "A 3D plot in his chamber frame (meters): the ten parts from chamberLocal as dots with the same three legend entries and counts, and each outer part's path over the last half second. No controls.",
+    live: "A 3D plot in his chamber frame (meters): the ten parts from chamberLocal as dots with the same three legend entries and counts, and each outer part's current orbit loop. No controls.",
     differences: [
       {
         severity: "value",
-        text: "His material: the GIF says 'Motion shown schematically': its closed loops and positions are not a time series of chamberLocal. The drawn paths are his true recent trails (open curves).",
+        text: "His material: the GIF says 'Motion shown schematically' and draws one loop through both masses of a pair. In chamberLocal each mass circles its pair's spin axis 54.7° off it, so each mass is on its own closed loop, mirrored for its partner; those loops are what is drawn.",
       },
       {
         severity: "missing-feature",

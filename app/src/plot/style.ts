@@ -11,6 +11,7 @@ export function seriesColors(series: Series[], colors: Record<SymbolId, string>)
   let k = 0;
   return series.map((s) => {
     if (s.kind === "hline") return s.bad ? BAD : GREY;
+    if ("color" in s && s.color) return s.color;
     if (s.sym && colors[s.sym]) return colors[s.sym]!;
     // Grids draw with their colormap; the color only tints their chip, so don't spend a spare one.
     if (isGrid(s)) return GREY;

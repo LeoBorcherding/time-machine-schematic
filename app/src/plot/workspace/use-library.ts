@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listPlots as listAgentPlots, type PlotRecord } from "@/agent/api";
 import { useBackend } from "@/lib/backend";
+import { CORE_PLOTS } from "@/research/core";
 import { groups, makeSpec, plotDefById, plotDefs, topics } from "@/research/registry";
 import * as loader from "@/research/ui/use-research";
 import { loadResearch, research } from "@/tm/runtime";
@@ -64,7 +65,17 @@ export function useLibrary(): { entries: LibraryEntry[]; agent: PlotRecord[] } {
   const saved = useSavedPlots();
   const formulas = useUserFormulas((s) => s.formulas);
   const entries = useMemo(
-    () => buildLibrary({ defs: plotDefs, topics, groups, agent, saved: saved ?? [], formulas, visuals }),
+    () =>
+      buildLibrary({
+        defs: plotDefs,
+        topics,
+        groups,
+        agent,
+        saved: saved ?? [],
+        formulas,
+        visuals,
+        core: CORE_PLOTS,
+      }),
     [agent, saved, formulas],
   );
   return { entries, agent };

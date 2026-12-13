@@ -94,6 +94,21 @@ export function memo<T>(get: LabGetter, key: string, make: () => T): T {
   return m.get(key) as T;
 }
 
+/** Like memo, but each slot keeps only its latest key: for values that follow the animation clock. */
+const lasts = new WeakMap<LabGetter, Map<string, { key: string; value: unknown }>>();
+export function memoLast<T>(get: LabGetter, slot: string, key: string, make: () => T): T {
+  let m = lasts.get(get);
+  if (!m) {
+    m = new Map();
+    lasts.set(get, m);
+  }
+  const hit = m.get(slot);
+  if (hit && hit.key === key) return hit.value as T;
+  const value = make();
+  m.set(slot, { key, value });
+  return value;
+}
+
 /** A regular nx×ny grid of f(x, y), row-major with x fastest (the engine's surface/heatmap layout). */
 export function grid(
   x: [number, number],

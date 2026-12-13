@@ -21,6 +21,8 @@ export type Series =
       kind: "line";
       sym?: SymbolId;
       label: string;
+      /** A fixed color (his own part colors); wins over the palette. Additive, optional. */
+      color?: string;
       x: Num;
       y: Num;
       z?: Num;
@@ -35,6 +37,8 @@ export type Series =
       kind: "points";
       sym?: SymbolId;
       label: string;
+      /** A fixed color (his own part colors); wins over the palette. Additive, optional. */
+      color?: string;
       x: Num;
       y: Num;
       z?: Num;

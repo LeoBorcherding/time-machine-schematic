@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { type Backend, PlotEngine } from "./engine";
 
+/** Smoothed frame timing of the plot drawn most recently (ms). */
+export const perf = { frame: 0, draw: 0, build: 0, last: 0 };
+
 export interface ViewSize {
   w: number;
   h: number;
@@ -55,8 +58,14 @@ export function useEngine(o: {
       if (!dirty.current && !moving) return;
       dirty.current = false;
       try {
+        const a = performance.now();
         eng.render();
         cb.current.onFrame?.(eng, size);
+        const b = performance.now();
+        // Rolling frame stats for the header readout: time between drawn frames, and our own draw cost.
+        if (perf.last) perf.frame += ((b - perf.last > 250 ? perf.frame : b - perf.last) - perf.frame) * 0.1;
+        perf.draw += (b - a - perf.draw) * 0.1;
+        perf.last = b;
       } catch (e) {
         console.error("plot engine: frame failed", e);
       }

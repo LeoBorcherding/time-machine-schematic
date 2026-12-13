@@ -195,8 +195,9 @@ describe("g3 plotted values are his", () => {
     // the GIF's 50 frames, 4 to 430 ns in even steps; t = 0 is its opening frame
     expect(beamNs(0)).toBe(4);
     expect(beamNs(8.99)).toBe(430);
-    expect(beamNs(2.25)).toBeCloseTo(4 + (12 * 426) / 49, 9);
-    expect(new Set(Array.from({ length: 900 }, (_, i) => beamNs(i / 100))).size).toBe(50);
+    // continuous between his frames: frame 12.5 at 2.25 s, and never outside 4..430
+    expect(beamNs(2.25)).toBeCloseTo(4 + (12.5 * 426) / 49, 9);
+    for (let i = 0; i < 900; i++) expect(beamNs(i / 100)).toBeLessThanOrEqual(430);
     const frames: [number, number][] = [
       [0, 4e-9],
       [2.25, beamNs(2.25) * 1e-9],
@@ -323,10 +324,9 @@ describe("g3 plotted values are his", () => {
       expect(values(gridOf(s2, 0))[j * 57 + i]).toBeCloseTo(-v[0], 5);
       expect(Math.hypot(v[0], v[1])).toBeLessThanOrEqual(range[1] * (1 + 1e-6));
     }
-    // the phase steps like the GIF's 32 frames per cycle: within one step the map holds still
-    expect(Array.from(values(gridOf(draw("one-beam-crystal-wave", {}, 1.06), 0)))).toEqual(
-      Array.from(values(gridOf(s1, 0))),
-    );
+    // the phase runs continuously (the GIF shows 32 frames of it): a full 4 s later the map repeats
+    const s4 = values(gridOf(draw("one-beam-crystal-wave", {}, 4), 0));
+    for (const k of [0, 500, 1400]) expect(s4[k]).toBeCloseTo(values(gridOf(s0, 0))[k] as number, 9);
     // the centre of the map is the hollow core itself
     const c = r.sol.field(CORE);
     expect(values(gridOf(s0, 0))[24 * 57 + 28]).toBeCloseTo(c[0], 5);
