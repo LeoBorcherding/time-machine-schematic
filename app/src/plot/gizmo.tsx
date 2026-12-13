@@ -196,12 +196,13 @@ export function Gizmo({
         {onBox && (
           <button
             type="button"
-            className={cn(BTN, box && ON)}
-            title="Box and grid walls (Shift B)"
-            aria-pressed={!!box}
+            className={cn(BTN, !box && ON)}
+            title="Shape only: hide the box, grid walls, axes and labels (Shift B)"
+            aria-label="Shape only"
+            aria-pressed={!box}
             onClick={onBox}
           >
-            <BoxGlyph />
+            <ShapeGlyph />
           </button>
         )}
         {onWireframe && (
@@ -329,10 +330,10 @@ const CameraGlyph = () => (
     <path d="m11 7.5 3-1.5v5l-3-1.5" />
   </svg>
 );
-const BoxGlyph = () => (
+const ShapeGlyph = () => (
   <svg {...G} aria-hidden="true">
-    <rect x="2.5" y="2.5" width="11" height="11" />
-    <path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11" opacity=".5" />
+    <rect x="1.5" y="1.5" width="13" height="13" strokeDasharray="2 2" opacity=".45" />
+    <path d="M8 4 12 6.5v3.5L8 12.5 4 10V6.5z" fill="currentColor" fillOpacity=".35" />
   </svg>
 );
 const WireGlyph = () => (

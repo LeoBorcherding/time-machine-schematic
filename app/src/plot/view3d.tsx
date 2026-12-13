@@ -291,7 +291,7 @@ export function View3D({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a 3D viewport is a pointer + keyboard surface
       tabIndex={0}
       role="application"
-      aria-label="3D plot viewport. Drag to orbit, shift-drag to pan, scroll to zoom, numpad 1 3 7 for views, 5 for ortho, period to frame, shift Z for surface grid, shift C for contours, shift B for the box, R to auto-rotate."
+      aria-label="3D plot viewport. Drag to orbit, shift-drag to pan, scroll to zoom, numpad 1 3 7 for views, 5 for ortho, period to frame, shift Z for surface grid, shift C for contours, shift B for shape only, R to auto-rotate."
       className="relative h-full w-full touch-none overflow-hidden outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/50"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

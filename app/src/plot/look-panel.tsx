@@ -128,10 +128,23 @@ const GRIT_TO_SHINE =
 const near = (a: Look["material"], b: Look["material"]) =>
   (Object.keys(a) as (keyof Look["material"])[]).every((k) => Math.abs(a[k] - b[k]) < 0.005);
 
-function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+function Switch({
+  label,
+  hint,
+  on,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  on: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 text-[12px]">
-      <span className="min-w-0 flex-1 truncate text-ink">{label}</span>
+    <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 text-[12px]" title={hint}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-ink">{label}</span>
+        {hint && <span className="text-[10px] leading-tight text-ink-muted">{hint}</span>}
+      </span>
       <input
         type="checkbox"
         checked={on}
@@ -177,7 +190,12 @@ function ScenePanel({ dims }: { dims: number }) {
       </div>
       {dims === 3 && (
         <>
-          <Switch label="Box and grid walls" on={box} onChange={(v) => set({ box: v })} />
+          <Switch
+            label="Shape only"
+            hint="Hides the box, grid walls, axes, ticks and labels."
+            on={!box}
+            onChange={(v) => set({ box: !v })}
+          />
           <Switch label="Grid lines on surfaces" on={surfaceGrid} onChange={(v) => set({ surfaceGrid: v })} />
         </>
       )}
