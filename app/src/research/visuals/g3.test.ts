@@ -107,8 +107,12 @@ describe("g3 structure", () => {
           expect(d.text.startsWith("His material:"), `${v.id}: ${d.text}`).toBe(true);
     }
   });
-  it("no sliders: his GIFs have no controls", () => {
-    for (const d of defs) expect(d.params ?? [], d.id).toEqual([]);
+  it("no sliders but Resolution: his GIFs have no controls", () => {
+    for (const d of defs)
+      expect(
+        (d.params ?? []).filter((q) => q.id !== "detail"),
+        d.id,
+      ).toEqual([]);
   });
 });
 
@@ -178,19 +182,24 @@ describe("g3 plotted values are his", () => {
         expect(d.at(q).earliest).toBeLessThanOrEqual(now + 1e-15);
         // early on, the nearest emitter is the front's own: his arrival time there is the clock
         if (t === 0.8) expect(d.at(q).earliest * 1e9).toBeCloseTo(now * 1e9, 6);
+        // each front has travelled at his c since its own launch
+        expect(Math.hypot(q[0]! - e.p[0]!, q[1]! - e.p[1]!, q[2]! - e.p[2]!)).toBeCloseTo(
+          L().C * Math.max(0, now - e.delay),
+          6,
+        );
       });
     }
     expect(Math.max(...d.emitters.map((e: { delay: number }) => e.delay))).toBeLessThan(2e-12);
     expect(xy(done, 0).label).toBe("equal 48.1 m wave paths");
   });
 
-  it("beam-pulse-slice: heatmap equals at(p).sample(t, true) on his fixed scale", () => {
+  it("beam-pulse-slice: heatmap is his viewer's √min(1, at(p).sample(t, true) / compareScale)", () => {
     const d = dish();
     const cells = [
-      [40, 34],
-      [10, 5],
-      [60, 50],
-      [36, 30],
+      [60, 51],
+      [15, 8],
+      [90, 75],
+      [54, 51],
     ] as const;
     // the GIF's 50 frames, 4 to 430 ns in even steps; t = 0 is its opening frame
     expect(beamNs(0)).toBe(4);
@@ -206,11 +215,15 @@ describe("g3 plotted values are his", () => {
     ];
     for (const [t, now] of frames) {
       const hm = gridOf(draw("beam-pulse-slice", {}, t), 0);
-      expect(hm.range).toEqual([0, d.compareScale]);
+      expect(hm.range).toEqual([0, 1]);
       expect(hm.label).toContain(`${(now * 1e9).toFixed(0)} ns`);
       for (const [i, j] of cells) {
-        const p = [-36 + (108 * i) / 72, -51 + (102 * j) / 68, 0];
-        expect(values(hm)[j * 73 + i]).toBeCloseTo(Math.min(d.at(p).sample(now, true), d.compareScale), 9);
+        const p = [-36 + i, -51 + j, 0]; // 1 m apart on the 109 × 103 grid
+        expect([hm.nx, hm.ny]).toEqual([109, 103]);
+        expect(values(hm)[j * 109 + i]).toBeCloseTo(
+          Math.sqrt(Math.min(1, d.at(p).sample(now, true) / d.compareScale)),
+          6,
+        );
       }
     }
     const s = draw("beam-pulse-slice");
@@ -302,8 +315,8 @@ describe("g3 plotted values are his", () => {
     expect(r.sites.length).toBe(178);
     expect(r.core).toBeCloseTo(216.56, 1);
     const s0 = draw("one-beam-crystal-wave", {}, 0);
-    const s1 = draw("one-beam-crystal-wave", {}, 1); // a quarter of the 4 s phase loop
-    const s2 = draw("one-beam-crystal-wave", {}, 2); // half of it
+    const s1 = draw("one-beam-crystal-wave", {}, 0.56); // a quarter of the GIF's 2.24 s cycle
+    const s2 = draw("one-beam-crystal-wave", {}, 1.12); // half of it
     expect(gridOf(s0, 0).kind).toBe("heatmap");
     expect(xy(s0, 1).x.length).toBe(36);
     expect(Array.from(xy(s0, 1).x)).toEqual(
@@ -319,17 +332,19 @@ describe("g3 plotted values are his", () => {
       [28, 24],
     ] as const) {
       const v = r.sol.field([10 + (28 * i) / 56, -12 + (24 * j) / 48, 0]);
-      expect(values(gridOf(s0, 0))[j * 57 + i]).toBeCloseTo(v[0], 5);
-      expect(values(gridOf(s1, 0))[j * 57 + i]).toBeCloseTo(-v[1], 5);
-      expect(values(gridOf(s2, 0))[j * 57 + i]).toBeCloseTo(-v[0], 5);
+      // the GIF-era 57 × 49 grid point (i, j) is (2i, 2j) of the 113 × 97 grid
+      const k = 2 * j * 113 + 2 * i;
+      expect(values(gridOf(s0, 0))[k]).toBeCloseTo(v[0], 5);
+      expect(values(gridOf(s1, 0))[k]).toBeCloseTo(-v[1], 5);
+      expect(values(gridOf(s2, 0))[k]).toBeCloseTo(-v[0], 5);
       expect(Math.hypot(v[0], v[1])).toBeLessThanOrEqual(range[1] * (1 + 1e-6));
     }
-    // the phase runs continuously (the GIF shows 32 frames of it): a full 4 s later the map repeats
-    const s4 = values(gridOf(draw("one-beam-crystal-wave", {}, 4), 0));
+    // the phase runs continuously (the GIF shows 32 frames of it): a full cycle later the map repeats
+    const s4 = values(gridOf(draw("one-beam-crystal-wave", {}, 2.24), 0));
     for (const k of [0, 500, 1400]) expect(s4[k]).toBeCloseTo(values(gridOf(s0, 0))[k] as number, 9);
     // the centre of the map is the hollow core itself
     const c = r.sol.field(CORE);
-    expect(values(gridOf(s0, 0))[24 * 57 + 28]).toBeCloseTo(c[0], 5);
+    expect(values(gridOf(s0, 0))[48 * 113 + 56]).toBeCloseTo(c[0], 5);
   });
 
   it("one-beam-crystal-tune: the GIF's four readouts, the peak, and the stepping marker", () => {
@@ -385,17 +400,19 @@ describe("g3 plotted values are his", () => {
     expect(v[0]).toBeCloseTo(-0.808, 3);
     expect(v[1]).toBeCloseTo(0.103, 3);
     const c0 = draw("one-chamber-wave");
-    const c1 = draw("one-chamber-wave", {}, 1);
+    const c1 = draw("one-chamber-wave", {}, 0.4); // a quarter of his 1.6 s cycle
     expect(gridOf(c0, 0).range).toEqual([-1.6, 1.6]);
-    expect(values(gridOf(c0, 0))[22 * 71 + 30]).toBeCloseTo(v[0], 6); // x = −3, z = 0
+    const node = (i: number, j: number) => 2 * j * 141 + 2 * i; // GIF-era 71 × 45 point on 141 × 89
+    expect(gridOf(c0, 0).nx).toBe(141);
+    expect(values(gridOf(c0, 0))[node(30, 22)]).toBeCloseTo(v[0], 6); // x = −3, z = 0
     for (const [i, j] of [
       [4, 20],
       [40, 10],
       [66, 31],
     ] as const) {
       const w = one.field(at(i, j));
-      expect(values(gridOf(c0, 0))[j * 71 + i]).toBeCloseTo(w[0], 6);
-      expect(values(gridOf(c1, 0))[j * 71 + i]).toBeCloseTo(-w[1], 6);
+      expect(values(gridOf(c0, 0))[node(i, j)]).toBeCloseTo(w[0], 6);
+      expect(values(gridOf(c1, 0))[node(i, j)]).toBeCloseTo(-w[1], 6);
     }
 
     // his toolkit scene with Layers 3: 13 × 13 chambers per layer, 3 m apart, tuning −1.2
@@ -404,7 +421,7 @@ describe("g3 plotted values are his", () => {
       for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) sites.push([l * 3, (i - 6) * 3, (j - 6) * 3]);
     const sol = g("temporalCrystal").solve(sites, k, -1.2, inc);
     const s0 = draw("reflector-sheet-wave");
-    const s1 = draw("reflector-sheet-wave", {}, 1);
+    const s1 = draw("reflector-sheet-wave", {}, 0.4);
     expect(gridOf(s0, 0).range).toEqual([-1.6, 1.6]);
     for (const [i, j] of [
       [4, 28],
@@ -413,12 +430,15 @@ describe("g3 plotted values are his", () => {
       [20, 22],
     ] as const) {
       const w = sol.field(at(i, j));
-      expect(values(gridOf(s0, 0))[j * 71 + i]).toBeCloseTo(w[0], 6);
-      expect(values(gridOf(s1, 0))[j * 71 + i]).toBeCloseTo(-w[1], 6);
+      expect(values(gridOf(s0, 0))[node(i, j)]).toBeCloseTo(w[0], 6);
+      expect(values(gridOf(s1, 0))[node(i, j)]).toBeCloseTo(-w[1], 6);
     }
     // three columns of the chambers inside his window (z from −12 to 12 m)
-    expect(xy(s0, 1).x.length).toBe(27);
-    expect([...new Set(xy(s0, 1).x)]).toEqual([0, 3, 6]);
+    expect(xy(s0, 1).x.length).toBe(9);
+    expect([...new Set(xy(s0, 1).x)]).toEqual([0]);
+    expect(xy(s0, 2).x.length).toBe(18);
+    expect([...new Set(xy(s0, 2).x)]).toEqual([3, 6]);
+    expect(xy(s0, 1).color).toBe("#5a7390");
   });
 
   it("sculpt plots: 462 Mantle sites at 11.2-18.7 m, 4,488 reflector sites out to 40 m", () => {

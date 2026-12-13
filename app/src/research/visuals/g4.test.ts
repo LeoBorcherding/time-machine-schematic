@@ -6,7 +6,7 @@ import { nodeLab } from "../lab-node";
 import type { PlotDef } from "../plot-def";
 import { defaultParams, makeSpec } from "../plots";
 import envelope from "./data/g4-stasis-envelope.json";
-import { defs, GIF_FRAMES, gifFrame, visuals } from "./g4";
+import { defs, GIF_FRAMES, gifClock, gifFrame, visuals } from "./g4";
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
@@ -15,8 +15,8 @@ const inv = g("calmChamber").inventory;
 const all = g("calmChamber").create("calm-all");
 const C: number = g("fieldLab").C;
 
-/** A moment inside frame k of one of his GIFs. */
-const tOf = (durs: number[], k: number) => durs.slice(0, k).reduce((a, b) => a + b, 0) + 0.01;
+/** The start of frame k of one of his GIFs, where the continuous clock is exactly k. */
+const tOf = (durs: number[], k: number) => durs.slice(0, k).reduce((a, b) => a + b, 0);
 const smooth = (u: number) => 3 * u * u - 2 * u * u * u;
 
 const def = (id: string) => {
@@ -69,8 +69,8 @@ describe("g4 defs build finite series from his code", () => {
         );
     });
 
-  it("no def has a slider: a GIF has no controls", () => {
-    for (const d of defs) expect(d.params ?? [], d.id).toEqual([]);
+  it("the only control is the shared Resolution: a GIF has no controls", () => {
+    for (const d of defs) for (const p of d.params ?? []) expect(p.id, d.id).toBe("detail");
   });
 
   it("ids are unique and every visual points at real defs", async () => {
@@ -440,14 +440,15 @@ describe("g4 plotted values are his numbers", () => {
       const h = s[0];
       if (h?.kind !== "heatmap") throw new Error("no heatmap");
       expect(h.range).toEqual([0, 1]);
-      expect(h.v[40 * 81 + 40]).toBe(f32(all.rateAt(0, fill))); // the passenger
-      const step = 6.8 / 80;
+      expect(h.nx).toBe(121);
+      expect(h.v[60 * 121 + 60]).toBe(f32(all.rateAt(0, fill))); // the passenger
+      const step = 6.8 / 120;
       for (const [i, j] of [
-        [70, 40],
-        [12, 33],
-        [55, 61],
+        [105, 60],
+        [18, 48],
+        [84, 90],
       ] as const)
-        expect(h.v[j * 81 + i]).toBe(
+        expect(h.v[j * 121 + i]).toBe(
           f32(all.rateAt(10 ** Math.hypot(-3.4 + i * step, -3.4 + j * step) - 1, fill)),
         );
       const r = s.slice(1).map(xy);
@@ -497,9 +498,55 @@ describe("g4 plotted values are his numbers", () => {
 
   it("the GIF frame clock loops through every frame", () => {
     const d = GIF_FRAMES.fill;
-    for (const k of [0, 1, 30, 60]) expect(gifFrame(tOf(d, k), d)).toBe(k);
+    for (const k of [0, 1, 30, 60]) expect(gifFrame(tOf(d, k) + 0.01, d)).toBe(k);
     const total = d.reduce((a, b) => a + b, 0);
     expect(gifFrame(total + 0.01, d)).toBe(0);
+  });
+
+  it("the plots run that clock continuously: k at a frame's start, in between inside it", () => {
+    const d = GIF_FRAMES.fill;
+    for (const k of [0, 1, 30, 59]) {
+      expect(gifClock(tOf(d, k), d)).toBe(k);
+      expect(gifClock(tOf(d, k) + 0.045, d)).toBeCloseTo(k + 0.5, 9);
+    }
+    expect(gifClock(tOf(d, 60) + 2, d)).toBe(60); // the last frame holds
+    // held frames sit still, then move over the base frame time
+    const st = GIF_FRAMES.stored;
+    expect(gifClock(0.3, st)).toBe(0);
+    expect(gifClock(0.52, st)).toBeCloseTo(0.5, 9);
+    // in between frames each moving part is his function at the in-between time
+    for (const t of [0.137, 1.91, 3.333]) {
+      const u = gifClock(t, d);
+      expect(Number.isInteger(u)).toBe(false);
+      const s = (inv.fill_seconds * u) / 60;
+      const dot = xy(at("fill-the-chamber-clock", t)[1]);
+      expect(dot.x[0]).toBe(s);
+      expect(dot.y[0]).toBe(all.rateAt(0, all.fillAt(s)));
+      const v = gifClock(t, GIF_FRAMES.stored);
+      const room = xy(at("stored-waves-clock-profile", t)[0]);
+      expect(room.y[0]).toBe(all.rateAt(room.x[0], smooth(v / 50)));
+      const g = gifClock(t, GIF_FRAMES.graded);
+      const mark = xy(at("graded-crystal-cell-size", t)[2]);
+      expect(mark.x[0]).toBeCloseTo(inv.outer_radius * (inv.waves_start / inv.outer_radius) ** (g / 56), 9);
+    }
+  });
+
+  it("Resolution adds his function's values between his own samples, keeping them", () => {
+    const one = xy(at("stored-waves-clock-profile", 1)[0]);
+    const two = xy(at("stored-waves-clock-profile", 1, { detail: 2 })[0]);
+    expect(two.x.length).toBe(2 * one.x.length - 1);
+    one.x.forEach((r, i) => {
+      expect(two.x[2 * i]).toBe(r);
+      expect(two.y[2 * i]).toBe(one.y[i]);
+    });
+    expect(Math.sqrt((one.x[3] ?? 0) * (one.x[4] ?? 0))).toBeCloseTo(two.x[7] ?? 0, 9);
+    expect(xy(at("fill-the-chamber-clock", 0, { detail: 4 })[0]).x.length).toBe(801);
+    expect(xy(at("stasis-core-flat-clock", 0, { detail: 2 })[0]).x.length).toBe(401);
+    const h = at("chamber-cutaway-clock-rate", 0, { detail: 2 })[0];
+    expect(h?.kind === "heatmap" && h.nx).toBe(241);
+    expect(xy(at("three-sevenths-compactness", 100, { detail: 2 })[0]).x.length).toBeGreaterThan(
+      xy(at("three-sevenths-compactness", 100)[0]).x.length,
+    );
   });
 
   it("calm-room-hour reproduces the GIF's three clocks", () => {

@@ -2,7 +2,17 @@
 // lattice, clocks outside the lattice, Temporal Field Lab, level-8 lab, orbit lab). Archive pages run
 // unmodified and are read through `get("page:<path>")`; everything else is his lab globals and data.
 import type { Param, Series } from "@/plot/contract";
-import { type Any, type LabGetter, lin, log, memo, type PageEval, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  type LabGetter,
+  lin,
+  log,
+  memo,
+  type PageEval,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import * as g1 from "./g1";
 import * as g2 from "./g2";
 import * as g3 from "./g3";
@@ -81,6 +91,25 @@ const playParam = (label = "play: his Play button"): Param =>
 const playing = (p: Any) => (p.play ?? 0) >= 0.5;
 const cos = (text: string): Difference => ({ severity: "cosmetic", text });
 const miss = (text: string): Difference => ({ severity: "missing-feature", text });
+
+/**
+ * Equal x/y/z ranges for a 3D scene, so his isotropic camera's proportions survive (a circle stays a
+ * circle): `series` stores the half-width of everything it draws, `axisRange` reads it back.
+ */
+const cubes = new Map<string, number>();
+const cubeKey = (id: string, p: Any) =>
+  `${id}:${JSON.stringify(Object.entries(p).filter(([k]) => !["phase", "play", "detail", "time"].includes(k)))}`;
+const cube = (id: string, p: Any, sets: P3[][]): void => {
+  let r = 0;
+  for (const set of sets) for (const q of set) for (const v of q) r = Math.max(r, Math.abs(v));
+  if (r > 0) cubes.set(cubeKey(id, p), 1.05 * r);
+};
+const cubeRange = (id: string) => (p: Any) => {
+  const r = cubes.get(cubeKey(id, p));
+  return r
+    ? { x: [-r, r] as [number, number], y: [-r, r] as [number, number], z: [-r, r] as [number, number] }
+    : {};
+};
 
 /** One polyline that covers every edge by walking out and back along real edges only. */
 function wire(sites: P3[], edges: number[][]): P3[] {
@@ -189,7 +218,7 @@ export const olOrbitDelay = (get: LabGetter, p: Any) =>
        const ph=motionTimes(0),pattern=$('pattern').value;
        const s=chamberInstances(a.level,ph).flatMap((c,i)=>worldSolids(c,i,pattern,ph));
        const out={x:[],total:[],grav:[],motion:[]};let last;
-       for(let k=0;k<=80;k++){const x=20*k/80;last=liveCalc(a.level,ph,orbitState(a.level,ph,x),s);
+       for(let k=0;k<=a.n;k++){const x=20*k/a.n;last=liveCalc(a.level,ph,orbitState(a.level,ph,x),s);
          out.x.push(x);out.total.push(last.total);out.grav.push(last.grav);out.motion.push(last.motion);}
        const first=liveCalc(a.level,ph,orbitState(a.level,ph,0),s);
        return {...out,speed:first.speed,mean:first.mean,text:[delayFormat(first.total),delayFormat(first.grav),delayFormat(first.motion)]};
@@ -216,7 +245,7 @@ export const olLattice = (get: LabGetter, p: Any) =>
     get,
     OL,
     `const s=latticeState(${LATTICE_SETTINGS});const r=[],lag=[];
-     for(let i=0;i<=150;i++){const x=1.5*s.radius*i/150;r.push(x);lag.push(3600*latticePotential(s,x));}
+     for(let i=0;i<=a.n;i++){const x=1.5*s.radius*i/a.n;r.push(x);lag.push(3600*latticePotential(s,x));}
      return {r,lag,centerDelay:s.centerDelay,count:s.count,mass:s.mass,inner:s.inner,boundary:s.boundary,radius:s.radius,
        orbitRadius:s.orbitRadius,orbit:s.orbit&&{total:s.orbit.total,gravity:s.orbit.gravity,motion:s.orbit.motion,speed:s.orbit.speed}};`,
     p,
@@ -246,15 +275,15 @@ const olGap = (get: LabGetter, key: string) =>
       key,
     ),
   );
-const olGapTrace = (get: LabGetter, key: string) =>
-  memo(get, `pg-ol-gap-trace-${key}`, () =>
+const olGapTrace = (get: LabGetter, key: string, n = 400) =>
+  memo(get, `pg-ol-gap-trace-${key}-${n}`, () =>
     inPage<{ t: number[]; gravity: number[]; speed: number[] }>(
       get,
       OL,
       `const t=[],gravity=[],speed=[];
-       for(let i=0;i<=400;i++){const x=10*i/400,f=gapSnapshot(gapConfigurations[a],x);t.push(x);gravity.push(f.gravity);speed.push(f.speed);}
+       for(let i=0;i<=a.n;i++){const x=10*i/a.n,f=gapSnapshot(gapConfigurations[a.key],x);t.push(x);gravity.push(f.gravity);speed.push(f.speed);}
        return {t,gravity,speed};`,
-      key,
+      { key, n },
     ),
   );
 
@@ -395,7 +424,7 @@ const olDefs: PlotDef[] = [
     topics: ["time-cube"],
     source: { file: OL, lines: [670, 707] },
     calls:
-      "liveCalc(level, phases, orbitState(level, phases, time), solids).{total, grav, motion} with #orbitHz = orbitHz, #chamberMass = chamberMass and his probe motions 'Travel along orbit' (probeOrbit) and 'Vertical wobble' (probeWobble) ticked or not",
+      "liveCalc(level, phases, orbitState(level, phases, time), solids).{total, grav, motion} with #orbitHz = orbitHz, #chamberMass = chamberMass and his probe motions 'Travel along orbit' (probeOrbit) and 'Vertical wobble' (probeWobble) ticked or not; time = 20·k/n, k = 0…n, n = 80·detail (his page has no trace; 81 points at 1×)",
     pages: [OL],
     params: [
       levelParam,
@@ -418,6 +447,7 @@ const olDefs: PlotDef[] = [
       },
       choice("probeOrbit", "probeOrbit: his “Travel along orbit” checkbox", ["off", "on"], 0),
       choice("probeWobble", "probeWobble: his “Vertical wobble” checkbox", ["off", "on"], 0),
+      RESOLUTION,
     ],
     axes: {
       x: { label: "simulation time", sym: "t", unit: "s", range: [0, 20] },
@@ -425,7 +455,7 @@ const olDefs: PlotDef[] = [
     },
     note: "His inputs are set for the call and put back afterwards. With the probe motions unticked (his opening state) the motion term is 0 and has no line on the log axis.",
     series: (get, p) => {
-      const r = olOrbitDelay(get, { ...p, level: Math.round(p.level) });
+      const r = olOrbitDelay(get, { ...p, level: Math.round(p.level), n: detailed(p, 81) - 1 });
       const positive = (y: number[]) => r.x.map((x, i) => [x, y[i] ?? 0]).filter((q) => (q[1] ?? 0) > 0);
       return (
         [
@@ -445,7 +475,7 @@ const olDefs: PlotDef[] = [
     topics: ["time-planet"],
     source: { file: OL, lines: [505, 537] },
     calls:
-      "state = latticeState({module: latticeModules.chamber, pitch, radius: 1000·radius, cavity: cavity/100, unitMass: latticeModules.chamber.mass, layerRatio, altitude: 1000·altitude, circular: true}); 3600·latticePotential(state, r); state.centerDelay; state.orbit.total",
+      "state = latticeState({module: latticeModules.chamber, pitch, radius: 1000·radius, cavity: cavity/100, unitMass: latticeModules.chamber.mass, layerRatio, altitude: 1000·altitude, circular: true}); 3600·latticePotential(state, r) for r = 1.5·radius·i/n, i = 0…n, n = 150·detail; state.centerDelay; state.orbit.total",
     pages: [OL],
     params: [
       { id: "pitch", label: "site spacing (m)", min: 0.01, max: 1e12, step: 0.01, value: 10 },
@@ -461,6 +491,7 @@ const olDefs: PlotDef[] = [
       { id: "cavity", label: "cavity radius (% of outer)", min: 0, max: 99, step: 1, value: 25 },
       { id: "layerRatio", label: "outer / inner layer density", min: 0.01, max: 100, step: 0.01, value: 0.6 },
       { id: "altitude", label: "outer clock altitude (km)", min: 0.01, max: 1e12, step: 0.01, value: 300 },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "radius", sym: "r", unit: "km" },
@@ -468,7 +499,8 @@ const olDefs: PlotDef[] = [
     },
     note: "µs/h is his s/h × 1e6. Slider limits are the ones his latticeSettings() applies (safeInput caps at 1e12, floors at 0.01).",
     series: (get, p) => {
-      const s = olLattice(get, p);
+      const n = detailed(p, 151) - 1;
+      const s = olLattice(get, { ...p, n });
       const out: Series[] = [
         xy(
           `Held clock at radius r · ${sig(s.count)} sites, ${sig(s.mass)} kg`,
@@ -480,7 +512,7 @@ const olDefs: PlotDef[] = [
           "Cavity wall, layer boundary, outer surface",
           [s.inner, s.boundary, s.radius].map((v) => v / 1000),
           [s.inner, s.boundary, s.radius].map((v) => {
-            const i = Math.min(150, Math.round((150 * v) / (1.5 * s.radius)));
+            const i = Math.min(n, Math.round((n * v) / (1.5 * s.radius)));
             return (s.lag[i] ?? 0) * 1e6;
           }),
           5,
@@ -559,9 +591,9 @@ const olDefs: PlotDef[] = [
     topics: ["time-cube"],
     source: { file: OL, lines: [1099, 1125] },
     calls:
-      "gapSnapshot(gapConfigurations[outerCase], time).gravity for time 0..10 s; gapComparison()[outerCase].{gravity, motion, rate}",
+      "gapSnapshot(gapConfigurations[outerCase], time).gravity for time = 10·i/n, i = 0…n, n = 400·detail; gapComparison()[outerCase].{gravity, motion, rate}",
     pages: [OL],
-    params: [choice("outerCase", "outerCase: configuration", GAP_LABELS, 1)],
+    params: [choice("outerCase", "outerCase: configuration", GAP_LABELS, 1), RESOLUTION],
     axes: {
       x: { label: "time in his test window", sym: "t", unit: "s", range: [0, 10] },
       y: { label: "gravity delay per hour", sym: "Lam", unit: "s/h" },
@@ -569,7 +601,7 @@ const olDefs: PlotDef[] = [
     series: (get, p) => {
       const key = pick(GAP_CASES, p.outerCase);
       const sum = olGap(get, key);
-      const tr = olGapTrace(get, key);
+      const tr = olGapTrace(get, key, detailed(p, 401) - 1);
       return [
         xy(
           `${sum.label} · motion ${sig(sum.motion * 1e9, 5)} ns/h at ${sig(sum.rate)}× rate`,
@@ -698,7 +730,8 @@ const olDefs: PlotDef[] = [
     title: "Near-zero clock-rate limit",
     topics: ["black-hole-clocks"],
     source: { file: OL, lines: [585, 589] },
-    calls: "schwarzschildClockTarget(rate).{orbitRadius, hoverGap}",
+    calls:
+      "schwarzschildClockTarget(rate).{orbitRadius, hoverGap} on 249·detail + 1 rates from 0.001 to 0.999",
     pages: [OL],
     params: [
       {
@@ -710,32 +743,34 @@ const olDefs: PlotDef[] = [
         step: 0.000001,
         value: 0.01,
       },
+      RESOLUTION,
     ],
     axes: {
       x: { label: "clock rate", sym: "nu", unit: "s/s", range: [0, 1] },
       y: { label: "Schwarzschild radii", unit: "r_s", scale: "log" },
     },
     series: (get, p) => {
-      const rates = [...lin(0.001, 0.999, 250), p.rate, Math.SQRT1_2];
+      const n = detailed(p, 250);
+      const rates = [...lin(0.001, 0.999, n), p.rate, Math.SQRT1_2];
       const rows = inPage<{ orbitRadius: number; hoverGap: number }[]>(
         get,
         OL,
         "return a.map(r=>{const s=schwarzschildClockTarget(r);return {orbitRadius:s.orbitRadius,hoverGap:s.hoverGap};});",
         rates,
       );
-      const at = rows[250] ?? { orbitRadius: Number.NaN, hoverGap: Number.NaN };
-      const stable = rows[251] ?? at;
-      const curve = rows.slice(0, 250);
+      const at = rows[n] ?? { orbitRadius: Number.NaN, hoverGap: Number.NaN };
+      const stable = rows[n + 1] ?? at;
+      const curve = rows.slice(0, n);
       return [
         xy(
           "Circular orbit radius",
-          rates.slice(0, 250),
+          rates.slice(0, n),
           curve.map((s) => s.orbitRadius),
           { sym: "r" },
         ),
         xy(
           "Hover gap above the horizon",
-          rates.slice(0, 250),
+          rates.slice(0, n),
           curve.map((s) => s.hoverGap),
           { dashed: true },
         ),
@@ -826,6 +861,37 @@ const auBox = (half: number) => ({
   z: { label: "z", unit: "AU", range: [-half, half] as [number, number] },
 });
 
+/** His drawFormation() ring schematic: each site drawn as a ring of radius min(0.097, 0.15·radius) AU with model.ring's lattices on it. */
+const I3D_COLOR = {
+  edge: "#587ea2",
+  ring: "#5986a2",
+  core: "#e7a866",
+  lattice: "#9ee1cc",
+  star: "#f2c88a",
+  probe: "#fff1b6",
+};
+function i3dRings(T: Any, sites: P3[], radius: number): Series[] {
+  const r = Math.min(0.097, 0.15 * radius);
+  const circle = lin(0, 2 * Math.PI, 73);
+  return [
+    ...sites.map((q, i) =>
+      path(
+        `Ring ${i + 1} (drawn enlarged, as his)`,
+        circle.map((a) => [(q[0] ?? 0) + r * Math.cos(a), (q[1] ?? 0) + r * Math.sin(a), q[2] ?? 0]),
+        { color: I3D_COLOR.ring },
+      ),
+    ),
+    pts(
+      "Lattices on each ring (his model.ring)",
+      sites.flatMap((q) =>
+        (T.ring as number[][]).map(([x = 0, y = 0]) => [(q[0] ?? 0) + r * x, (q[1] ?? 0) + r * y, q[2] ?? 0]),
+      ),
+      2,
+      { color: I3D_COLOR.lattice },
+    ),
+  ];
+}
+
 const i3dDefs: PlotDef[] = [
   {
     id: "i3d-natural-orbit-scene",
@@ -833,7 +899,7 @@ const i3dDefs: PlotDef[] = [
     topics: ["planetary-lattice"],
     source: { file: LATTICE, lines: [1, 1] },
     calls:
-      "latticeTest.natural.sites × natural.radiusAU, natural.edges, natural.frames[i].{years, nearNsHour, farNsHour}; probes as his drawFormation(): scale(sites[0], radiusAU + nearGapAU), farPosition (rotateXY by −angle in the co-rotating view); i = his time slider, advancing one orbit per 10.5 s to the last frame with play, as his tick(); inertial = 1: his rotateXY(site, 2π·i/192) (viewer.js:46)",
+      "latticeTest.natural.sites × natural.radiusAU, natural.edges, natural.frames[i].{years, nearNsHour, farNsHour}; probes as his drawFormation(): scale(sites[0], radiusAU + nearGapAU), farPosition (rotateXY by −angle in the co-rotating view); rings of latticeTest.ring at min(0.097, 0.15·radiusAU) AU; i = his time slider, advancing one orbit per 10.5 s to the last frame with play, as his tick(); inertial = 1: his rotateXY(site, 2π·i/192) (viewer.js:46)",
     extraScripts: [LATTICE],
     pages: [I3D],
     dims: 3,
@@ -870,14 +936,22 @@ const i3dDefs: PlotDef[] = [
         pts(
           `12 assemblies, ${sig(N.spacingAU)} AU apart · ${sig(f.years, 3)} of ${sig(N.periodYears)} years`,
           sites,
-          7,
+          4,
+          { color: I3D_COLOR.core },
         ),
-        path("Neighbor links", wire(sites, N.edges)),
-        pts(`Central primary (${N.primaryMassRatio}× one assembly)`, [[0, 0, 0]], 10),
+        path("Neighbor links", wire(sites, N.edges), { color: I3D_COLOR.edge }),
+        pts(`Central primary (${N.primaryMassRatio}× one assembly)`, [[0, 0, 0]], 10, {
+          color: I3D_COLOR.star,
+        }),
         pts(`Near outside · near-outside probe ${sig(f.nearNsHour / 1000, 5)} µs/h`, [probes.near], 5, {
           sym: "Lam",
+          color: I3D_COLOR.probe,
         }),
-        pts(`2 AU · far probe ${sig(f.farNsHour / 1000, 5)} µs/h`, [probes.far], 5, { sym: "Lam" }),
+        pts(`2 AU · far probe ${sig(f.farNsHour / 1000, 5)} µs/h`, [probes.far], 5, {
+          sym: "Lam",
+          color: I3D_COLOR.probe,
+        }),
+        ...i3dRings(get<Any>("latticeTest"), sites, N.radiusAU),
       ];
     },
   },
@@ -917,29 +991,45 @@ const i3dDefs: PlotDef[] = [
     topics: ["planetary-lattice"],
     source: { file: LATTICE, lines: [1, 1] },
     calls:
-      "latticeTest.sites × latticeTest.frames[0].spacingAU, latticeTest.edges, latticeTest.frames[0].{centerNsHour, nearNsHour, farNsHour, compactness}, latticeTest.holdingForceN",
+      "latticeTest.sites × latticeTest.frames[0].spacingAU, latticeTest.edges, latticeTest.frames[0].{centerNsHour, nearNsHour, farNsHour, compactness}, latticeTest.holdingForceN; probes as his viewer draws them: centre, nearDirection × (spacing + nearGapAU), farPosition; rings of latticeTest.ring at min(0.097, 0.15·spacing) AU",
     extraScripts: [LATTICE],
     dims: 3,
-    axes: auBox(1.1),
-    note: "Each site is one seven-lattice ring; his page draws those rings enlarged, they are not drawn here.",
+    axes: auBox(2.1),
+    note: "Each site is one seven-lattice ring, drawn enlarged as his page does (radius min(0.097, 0.15·spacing) AU).",
     series: (get) => {
       const T = get<Any>("latticeTest");
       const f = T.frames[0];
-      const sites = scaled(T.sites, f.spacingAU);
-      return [
+      const radius: number = f.spacingAU;
+      const sites = scaled(T.sites, radius);
+      const out: Series[] = [
         pts(
-          `12 held rings, ${sig(f.spacingAU)} AU apart · holding force ${T.holdingForceN.toExponential(2)} N each`,
+          `12 held rings, ${sig(radius)} AU apart · holding force ${T.holdingForceN.toExponential(2)} N each`,
           sites,
-          7,
+          4,
+          { color: I3D_COLOR.core },
         ),
-        path("Neighbor links", wire(sites, T.edges)),
+        path("Neighbor links", wire(sites, T.edges), { color: I3D_COLOR.edge }),
         pts(
           `Center ${sig(f.centerNsHour, 4)} ns/h · near probe ${sig(f.nearNsHour / 1000, 4)} µs/h · far probe ${sig(f.farNsHour, 4)} ns/h`,
           [[0, 0, 0]],
           5,
-          { sym: "Lam" },
+          { sym: "Lam", color: I3D_COLOR.probe },
         ),
       ];
+      // his drawFormation(): the unit-spacing links dashed when the held spacing is under 0.97 AU, the near probe past 0.2 AU
+      if (radius < 0.97)
+        out.push(path("Unit-spacing links", wire(T.sites, T.edges), { color: "#32475f", dashed: true }));
+      if (radius > 0.2)
+        out.push(
+          pts(
+            "Near outside probe",
+            [(T.nearDirection as number[]).map((v) => v * (radius + T.nearGapAU))],
+            5,
+            { sym: "Lam", color: I3D_COLOR.probe },
+          ),
+        );
+      out.push(pts("2 AU probe", [T.farPosition], 5, { sym: "Lam", color: I3D_COLOR.probe }));
+      return [...out, ...i3dRings(T, sites, radius)];
     },
   },
 ];
@@ -1221,7 +1311,7 @@ function ofMap(ring: boolean): PlotDef {
 /** His drawProfile decade bounds per mode and frame, kept by `series` for `axisRange`. */
 const ofBounds = new Map<string, [number, number]>();
 const ofBoundsKey = (ring: boolean, p: Any, t: number) =>
-  `${ring}:${ring ? Math.min(864, ofFrame(p, t)) : 0}`;
+  `${ring}:${ring ? Math.min(864, ofFrame(p, t)) : 0}:${p.detail ?? 1}`;
 
 function ofProfile(ring: boolean): PlotDef {
   const unit = ring ? "R" : "AU";
@@ -1233,11 +1323,11 @@ function ofProfile(ring: boolean): PlotDef {
     topics: [ring ? "time-ring" : "planetary-lattice"],
     source: { file: `${ML_DIR}/outside-field.js`, lines: [172, 214] },
     calls: ring
-      ? "lagAt(r, 0, ringViews[round(48·time)], radiusM).{total, lattices} for 120 r from outerEdge to 3.25; fixedProbes.ring[probe]; fmt() readouts; time = his time slider, 0.8 orbits per second with play"
-      : "lagAt(r, 0, arrayBodies, AU).{total, lattices} for 120 r from 0 to 3.25; fixedProbes.array[probe]; fmt() readouts",
+      ? "lagAt(r, 0, ringViews[round(48·time)], radiusM).{total, lattices} for 119·detail + 1 r from outerEdge to 3.25 (his 120 at 1×); fixedProbes.ring[probe]; fmt() readouts; time = his time slider, 0.8 orbits per second with play"
+      : "lagAt(r, 0, arrayBodies, AU).{total, lattices} for 119·detail + 1 r from 0 to 3.25 (his 120 at 1×); fixedProbes.array[probe]; fmt() readouts",
     pages: [OF],
     ...(ring ? { animate: true } : {}),
-    params: [ofProbeParam(ring), ...(ring ? ofTimeParams : [])],
+    params: [ofProbeParam(ring), ...(ring ? ofTimeParams : []), RESOLUTION],
     // his decade bounds (drawProfile), recomputed each frame: floor of the smallest lattice-only lag to ceil of the largest total
     axisRange: (p, t) => {
       const y = ofBounds.get(ofBoundsKey(ring, p, t));
@@ -1271,12 +1361,12 @@ function ofProfile(ring: boolean): PlotDef {
         get,
         OF,
         `const src=${ofSources(ring)},start=${ring ? "outerEdge" : "0"},r=[],total=[],lattices=[];
-         for(let i=0;i<120;i++){const x=start+(3.25-start)*i/119,v=lagAt(x,0,src,${ofLength(ring)});r.push(x);total.push(v.total);lattices.push(v.lattices);}
+         for(let i=0;i<a.n;i++){const x=start+(3.25-start)*i/(a.n-1),v=lagAt(x,0,src,${ofLength(ring)});r.push(x);total.push(v.total);lattices.push(v.lattices);}
          const at=fixedProbes.${ring ? "ring" : "array"}[a.probe],probe=lagAt(at,0,src,${ofLength(ring)}),m0=mode;mode=${ring ? "'ring'" : "'array'"};
          const text=[fmt(probe.total),fmt(probe.lattices),at===0?'Empty center':fmt(at*frameLengths[mode]/1000,0)+' km from center'];mode=m0;
          const lo=10**Math.floor(Math.log10(Math.min(...lattices))),hi=10**Math.ceil(Math.log10(Math.max(...total)));
          return {r,total,lattices,at,probe,text,lo,hi};`,
-        { i: ring ? Math.min(864, ofFrame(p, t)) : 0, probe: Math.round(p.probe) },
+        { i: ring ? Math.min(864, ofFrame(p, t)) : 0, probe: Math.round(p.probe), n: detailed(p, 120) },
       );
       ofBounds.set(ofBoundsKey(ring, p, t), [r.lo, r.hi]);
       const keep = (y: (number | null)[]) =>
@@ -1555,7 +1645,7 @@ const l8Defs: PlotDef[] = [
     topics: ["held-structures", "ring-array"],
     source: { file: L8_JS, lines: [298, 318] },
     calls:
-      "c = clockDesigns.cluster({suns: 1e12, radius: clockDesigns.PC·radius, hole: hole/100, unit, beta: 0}); 3600·c.loss(r); c.atCenter, c.outer, c.far",
+      "c = clockDesigns.cluster({suns: 1e12, radius: clockDesigns.PC·radius, hole: hole/100, unit, beta: 0}); 3600·c.loss(r) on 159·detail + 1 log-spaced r; c.atCenter, c.outer, c.far",
     params: [
       {
         id: "radius",
@@ -1574,6 +1664,7 @@ const l8Defs: PlotDef[] = [
         7,
         [1, 4, 7],
       ),
+      RESOLUTION,
     ],
     axes: {
       x: { label: "distance from center", sym: "r", unit: "pc", scale: "log" },
@@ -1587,7 +1678,7 @@ const l8Defs: PlotDef[] = [
       if (!c.valid)
         return [dots("Inside his radial-stability screen: no supported clock result", [p.radius], [0], 1)];
       const u = 3600e3;
-      const rs = log(c.inner / 3, 10 * R, 160);
+      const rs = log(c.inner / 3, 10 * R, detailed(p, 160));
       return [
         xy(
           "Held clock at distance r",
@@ -1613,42 +1704,48 @@ const l8Defs: PlotDef[] = [
     title: "Level 8 in 3D · twelve formations around the black hole",
     topics: ["ring-array", "black-hole-clocks"],
     source: { file: L8_JS, lines: [402, 432] },
-    calls: `${SETUP_CALL}; levelEight.centers(data, t) for t over data.geodesic.cycle; t = his phase slider (0–1000) × cycle/1000, advancing a cycle per 10 s with play (his tick()); orbitLab.scale(data.nearDirection, data.nearDistance)`,
+    calls: `${SETUP_CALL}; levelEight.centers(data, cycle·j/(m − 1)) tracks, m = 90·4·detail + 1 (his 91 samples are every 4th); t = his phase slider (0–1000) × cycle/1000, advancing a cycle per 10 s with play (his tick()); orbitLab.scale(data.nearDirection, data.nearDistance)`,
     dims: 3,
     animate: true,
     params: [
       ...holeParams.slice(1),
       { id: "phase", label: "phase (0–1000 of one cycle)", min: 0, max: 1000, step: 1, value: 0 },
       playParam(),
+      RESOLUTION,
     ],
+    axisRange: cubeRange("l8-scene-3d"),
     axes: {
       x: { label: "x", unit: "light-days" },
       y: { label: "y", unit: "light-days" },
       z: { label: "z", unit: "light-days" },
     },
-    note: "Light-days are his metres ÷ fieldLab.LIGHT_DAY. His page loads paused at phase 0; play runs one cycle per 10 s, as his tick(). The three axes scale on their own, so the tilt reads steeper than it is.",
+    note: "Light-days are his metres ÷ fieldLab.LIGHT_DAY. His page loads paused at phase 0; play runs one cycle per 10 s, as his tick(). The three axes share one range, as his camera does. His black hole is a dark disc; it is drawn here in his label colour.",
     series: (get, p, t) => {
       const E = get<Any>("levelEight");
       const LD: number = get<Any>("fieldLab").LIGHT_DAY;
       const s = l8Data(get, { ...p, mass: 10 });
-      const tracks = memo(get, `pg-l8-tracks-${p.spin}/${p.inclination}`, () => {
-        const frames: P3[][] = Array.from({ length: 91 }, (_, j) =>
-          E.centers(s, (j / 90) * s.geodesic.cycle),
+      const m = detailed(p, 361);
+      const tracks = memo(get, `pg-l8-tracks-${p.spin}/${p.inclination}/${m}`, () => {
+        const frames: P3[][] = Array.from({ length: m }, (_, j) =>
+          E.centers(s, (j / (m - 1)) * s.geodesic.cycle),
         );
         return index(12).map((i) => frames.map((f) => (f[i - 1] ?? []).map((v) => v / LD)));
       });
       const u = playing(p) ? (p.phase / 1000 + t / 10) % 1 : p.phase / 1000;
       const now: P3[] = E.centers(s, u * s.geodesic.cycle);
       const receiver: P3 = get<Any>("orbitLab").scale(s.nearDirection, s.nearDistance);
+      const near = receiver.map((v) => v / LD);
+      cube("l8-scene-3d", p, [...tracks, [near]]);
       return [
-        ...tracks.map((track, i) => path(`Track ${i + 1}`, track)),
+        ...tracks.map((track, i) => path(`Track ${i + 1}`, track, { color: "#6390b4" })),
         pts(
           `12 Level 7 formations · cycle ${sig(s.geodesic.cycle / E.YEAR, 4)} years`,
           now.map((q) => q.map((v) => v / LD)),
           6,
+          { color: "#adcfe8" },
         ),
-        pts("Black hole", [[0, 0, 0]], 10),
-        pts("Nearby held clock", [receiver.map((v) => v / LD)], 5, { sym: "Lam" }),
+        pts("Black hole", [[0, 0, 0]], 10, { color: "#ffd486" }),
+        pts("Nearby held clock", [near], 5, { sym: "Lam", color: "#f1bce9" }),
       ];
     },
   },
@@ -1860,6 +1957,8 @@ export const orbDriven = (get: LabGetter, p: Any) => {
     ),
   );
 };
+/** His trace and probe tones (orbits.js:6). */
+const ORB_TONES = ["#f4c381", "#9be9cb", "#a9d9fc"];
 const ORB_KEYS = [
   "6-flat",
   "6-tilted",
@@ -1880,37 +1979,54 @@ const orbDefs: PlotDef[] = [
     topics: ["time-ring", "ring-array"],
     source: { file: ORB_JS, lines: [34, 97] },
     calls:
-      "orbitLab.integrateFrame(orbitLab.system([6, 7, 12][system]), layout, u).points at u = his phase/1000, advancing a preview per 12 s with play, over the saved preview (integratedOrbits[count-layout])",
+      "orbitLab.integrateFrame(orbitLab.system([6, 7, 12][system]), layout, u).points at u = his phase/1000, advancing a preview per 12 s with play, over the saved preview (integratedOrbits[count-layout]); trails: his trails(), integrateFrame(…, j/(m − 1)).points[i] for every body, m = 96·4·detail + 1 (his 97 samples are every 4th); probes: orbitLab.probes(sys, points, far, state.near)[0, 1] as his render()",
     pages: [ORB],
     dims: 3,
     animate: true,
-    params: [systemParam, layoutParam, ...orbPhaseParams],
+    params: [systemParam, layoutParam, ...orbPhaseParams, RESOLUTION],
+    axisRange: cubeRange("orb-gravity-scene"),
     axes: { x: { label: "x", unit: "km" }, y: { label: "y", unit: "km" }, z: { label: "z", unit: "km" } },
-    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs the saved preview once per 12 s, as his tick(). The three axes scale on their own.",
+    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs the saved preview once per 12 s, as his tick(). The three axes share one range, as his camera does. His far clock (1 light-day out) is off his canvas, so he does not draw it; neither is it drawn here.",
     series: (get, p, t) => {
       const { n, kind } = layoutOf(p);
-      const trail = memo(get, `pg-orb-trail-${n}-${kind}`, () =>
-        inPage<{ path: P3[]; contact: boolean; orbits: number }>(
+      const run = orbGravity(get, n, kind);
+      const m = detailed(p, 385);
+      const trails = memo(get, `pg-orb-trails-${n}-${kind}-${m}`, () =>
+        inPage<{ paths: P3[][]; contact: boolean; orbits: number }>(
           get,
           ORB,
           `const sys=O.system(a.n),r=integratedOrbits[sys.count+'-'+a.kind];
-           return {path:Array.from({length:97},(_,j)=>O.integrateFrame(sys,a.kind,j/96).points[1]),contact:r.contact,orbits:r.orbits};`,
-          { n, kind },
+           const F=Array.from({length:a.m},(_,j)=>O.integrateFrame(sys,a.kind,j/(a.m-1)).points);
+           return {paths:F[0].slice(1).map((_,i)=>F.map(f=>f[i+1])),contact:r.contact,orbits:r.orbits};`,
+          { n, kind, m },
         ),
       );
-      const points = inPage<P3[]>(get, ORB, "return O.integrateFrame(O.system(a.n),a.kind,a.u).points;", {
-        n,
-        kind,
-        u: orbPhase(p, t),
-      });
+      const now = inPage<{ points: P3[]; probes: P3[] }>(
+        get,
+        ORB,
+        `const sys=O.system(a.n),points=O.integrateFrame(sys,a.kind,a.u).points;
+         return {points,probes:O.probes(sys,points,a.far,a.near).slice(0,2).map(q=>q.p)};`,
+        { n, kind, u: orbPhase(p, t), near: run.near, far: get<Any>("fieldLab").LIGHT_DAY },
+      );
+      const points = now.points;
+      const planet = n === 12 ? "#b9e7fa" : "#c6f5de";
+      cube("orb-gravity-scene", p, [scaled(points, 1e-3), ...trails.paths.map((q) => scaled(q, 1e-3))]);
       return [
-        path("Path of body 1 over the preview", scaled(trail.path, 1e-3), { dashed: true }),
         pts(
-          `${points.length - 1} bodies · ${trail.contact ? "reached contact" : "no contact"} in ${sig(trail.orbits)} periods tested`,
+          `${points.length - 1} bodies · ${trails.contact ? "reached contact" : "no contact"} in ${sig(trails.orbits)} periods tested`,
           scaled(points.slice(1), 1e-3),
           kind === "nested" ? 3 : 7,
+          { color: planet },
         ),
-        pts("Central mass", scaled(points.slice(0, 1), 1e-3), 10),
+        pts("Central mass", scaled(points.slice(0, 1), 1e-3), 10, { color: "#ffdf9e" }),
+        ...["Surface clock", "Nearby clock"].map((name, i) =>
+          pts(name, scaled([now.probes[i] as P3], 1e-3), 4, { color: ORB_TONES[i] }),
+        ),
+        ...trails.paths.map((q, i) =>
+          path(`Path of body ${i + 1} over the preview`, scaled(q, 1e-3), {
+            color: trails.contact ? "#edb489" : "#7ab3cd",
+          }),
+        ),
       ];
     },
   },
@@ -1960,7 +2076,7 @@ const orbDefs: PlotDef[] = [
     topics: ["black-hole-clocks", "ring-array"],
     source: { file: ORB_JS, lines: [124, 133] },
     calls:
-      "b = orbitLab.radialBench(orbitLab.system([6, 7, 12][system]), spin, inclination); geodesic = [b.physical, b.compact, orbitLab.kerr(5, spin, inclination, sys.primaryMass)][kerr]; kerrPoints(geodesic, sys, cycle·u), u = his phase/1000 (a preview per 12 s with play); geodesic.{cycle, meanLoss, stable}",
+      "b = orbitLab.radialBench(orbitLab.system([6, 7, 12][system]), spin, inclination); geodesic = [b.physical, b.compact, orbitLab.kerr(5, spin, inclination, sys.primaryMass)][kerr]; kerrPoints(geodesic, sys, cycle·u), u = his phase/1000 (a preview per 12 s with play); geodesic.{cycle, meanLoss, stable}; tracks: his trails(), kerrPoints(geodesic, sys, cycle·j/(m − 1)) for every body, m = 96·4·detail + 1",
     pages: [ORB],
     dims: 3,
     animate: true,
@@ -1975,9 +2091,11 @@ const orbDefs: PlotDef[] = [
         0,
       ),
       ...orbPhaseParams,
+      RESOLUTION,
     ],
+    axisRange: cubeRange("orb-kerr-scene"),
     axes: { x: { label: "x", unit: "km" }, y: { label: "y", unit: "km" }, z: { label: "z", unit: "km" } },
-    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs one polar cycle per 12 s, as his tick(). The three axes scale on their own.",
+    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs one polar cycle per 12 s, as his tick(). The three axes share one range, as his camera does.",
     series: (get, p, t) => {
       const arg = {
         n: pick(SYSTEMS, p.system),
@@ -1986,29 +2104,45 @@ const orbDefs: PlotDef[] = [
         kerr: Math.round(p.kerr),
       };
       const still = memo(get, `pg-orb-kerr-${JSON.stringify(arg)}`, () =>
-        inPage<{ ok: boolean; cycle: number; meanLoss: number; stable: boolean; track: P3[] }>(
+        inPage<{ ok: boolean; cycle: number; meanLoss: number; stable: boolean }>(
           get,
           ORB,
           `${KERR_PICK}if(!g)return {ok:false,cycle:0,meanLoss:0,stable:false,track:[]};
-           return {ok:true,cycle:g.cycle,meanLoss:g.meanLoss,stable:g.stable,
-             track:Array.from({length:97},(_,j)=>kerrPoints(g,sys,g.cycle*j/96)[1])};`,
+           return {ok:true,cycle:g.cycle,meanLoss:g.meanLoss,stable:g.stable};`,
           arg,
         ),
       );
       if (!still.ok) return [pts("No bound prograde solution at this radius", [[0, 0, 0]], 6)];
+      const m = detailed(p, 385);
+      const tracks = memo(get, `pg-orb-kerr-tracks-${JSON.stringify(arg)}-${m}`, () =>
+        inPage<P3[][]>(
+          get,
+          ORB,
+          `${KERR_PICK}const F=Array.from({length:a.m},(_,j)=>kerrPoints(g,sys,g.cycle*j/(a.m-1)));
+           return F[0].slice(1).map((_,i)=>F.map(f=>f[i+1]));`,
+          { ...arg, m },
+        ),
+      );
       const points = inPage<P3[]>(get, ORB, `${KERR_PICK}return kerrPoints(g,sys,g.cycle*a.u);`, {
         ...arg,
         u: orbPhase(p, t),
       });
+      cube(
+        "orb-kerr-scene",
+        p,
+        tracks.map((q) => scaled(q, 1e-3)),
+      );
       return [
-        path("Track of body 1 over one polar cycle", scaled(still.track, 1e-3), { dashed: true }),
         pts(
           `${points.length - 1} test bodies · ${still.stable ? "radially stable" : "radially unstable"} · rider's mean lag ${(3600 * still.meanLoss).toExponential(4)} s/h`,
           scaled(points.slice(1), 1e-3),
           7,
-          { sym: "Lam" },
+          { sym: "Lam", color: arg.n === 12 ? "#b9e7fa" : "#c6f5de" },
         ),
-        pts("Central mass", [[0, 0, 0]], 10),
+        pts("Central mass", [[0, 0, 0]], 10, { color: "#ffdf9e" }),
+        ...tracks.map((q, i) =>
+          path(`Track of body ${i + 1} over one polar cycle`, scaled(q, 1e-3), { color: "#7ab3cd" }),
+        ),
       ];
     },
   },
@@ -2017,28 +2151,54 @@ const orbDefs: PlotDef[] = [
     title: "Orbit & Frequency Experiments · driven dual axes",
     topics: ["time-ring", "rule-3"],
     source: { file: ORB_JS, lines: [143, 146] },
-    calls: `${DRIVEN_CALL}; orbitLab.drivenPoint(sys, d.settings, u·d.settings.window, i).orbit.p, u = his phase/1000 (a window per 12 s with play)`,
+    calls: `${DRIVEN_CALL}; D = [d.settings.window, 2π / max(d.settings.a.z, d.settings.a.x)][timescale] (his frame()); orbitLab.drivenPoint(sys, d.settings, u·D, i).orbit.p, u = his phase/1000 (a preview per 12 s with play); trails: his trails(), drivenPoint(…, D·j/(m − 1), i).orbit.p, m = 96·4·detail + 1`,
     pages: [ORB],
     dims: 3,
     animate: true,
-    params: [...drivenParams, ...orbPhaseParams],
+    params: [
+      ...drivenParams,
+      choice("timescale", "timescale: his Preview clock menu", ["Fast window", "Outer rotation"], 0),
+      ...orbPhaseParams,
+      RESOLUTION,
+    ],
+    axisRange: cubeRange("orb-driven-scene"),
     axes: { x: { label: "x", unit: "km" }, y: { label: "y", unit: "km" }, z: { label: "z", unit: "km" } },
-    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs his fast trace window once per 12 s, as his tick(). Frequency reference 'formation' and a 0.5 m dipole probe are his defaults.",
+    note: "km is his metres ÷ 1000. His page loads paused at phase 0; play runs the chosen preview clock (his fast trace window by default, or one outer rotation) once per 12 s, as his tick(). Frequency reference 'formation' and a 0.5 m dipole probe are his defaults.",
     series: (get, p, t) => {
       const run = orbDriven(get, p);
+      const n = pick(SYSTEMS, p.system);
+      const m = detailed(p, 385);
+      const DUR = "const s=a.settings,outer=Math.max(s.a.z,s.a.x),D=a.orbit&&outer?L.TAU/outer:s.window;";
+      const arg = { n, settings: run.settings, orbit: p.timescale >= 0.5 };
+      const trails = memo(get, `pg-orb-driven-trails-${JSON.stringify(drivenArg(p))}-${arg.orbit}-${m}`, () =>
+        inPage<P3[][]>(
+          get,
+          ORB,
+          `${DUR}const sys=O.system(a.n);
+           return Array.from({length:sys.count},(_,i)=>Array.from({length:a.m},(_,j)=>O.drivenPoint(sys,s,D*j/(a.m-1),i).orbit.p));`,
+          { ...arg, m },
+        ),
+      );
       const points = inPage<P3[]>(
         get,
         ORB,
-        "const sys=O.system(a.n);return Array.from({length:sys.count},(_,i)=>O.drivenPoint(sys,a.settings,a.e,i).orbit.p);",
-        { n: pick(SYSTEMS, p.system), settings: run.settings, e: orbPhase(p, t) * run.window },
+        `${DUR}const sys=O.system(a.n);return Array.from({length:sys.count},(_,i)=>O.drivenPoint(sys,s,a.u*D,i).orbit.p);`,
+        { ...arg, u: orbPhase(p, t) },
+      );
+      cube(
+        "orb-driven-scene",
+        p,
+        trails.map((q) => scaled(q, 1e-3)),
       );
       return [
         pts(
           `${points.length} driven bodies · peak rider speed ${sig(100 * run.maxBeta, 5)}% of c`,
           scaled(points, 1e-3),
           7,
+          { color: n === 12 ? "#b9e7fa" : "#c6f5de" },
         ),
-        pts("Central mass", [[0, 0, 0]], 10),
+        pts("Central mass", [[0, 0, 0]], 10, { color: "#ffdf9e" }),
+        ...trails.map((q, i) => path(`Path of body ${i + 1}`, scaled(q, 1e-3), { color: "#7ab3cd" })),
       ];
     },
   },
@@ -2166,6 +2326,9 @@ const live = (
 
 const NO_CAMERA = cos(
   "His canvas is a projected 3D drawing with drag, zoom and focus controls; the plot uses the app's own 3D box, whose axes scale independently.",
+);
+const NO_CAMERA_EQUAL = cos(
+  "His canvas is a projected 3D drawing with drag, zoom and focus controls; the plot uses the app's own 3D box, with one range on all three axes so his proportions hold.",
 );
 const TFL_NOTE: [string, Difference[]] = [
   "The root toolkit's live plots listed here, which call the same lab scripts this page loads.",
@@ -2330,12 +2493,10 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "i3d-natural-orbit": [
-    "A 3D scene of the 12 assemblies at 1 AU with their links and the central primary at his frame (paused on frame 0 at load; his Play button runs the orbit in 10.5 s and stops), with his near-outside and 2 AU probe markers and their lags in µs/h, and a 2D plot of both lags over the orbit; his view menu and time slider.",
+    "A 3D scene of the 12 assemblies at 1 AU with their links, his enlarged seven-lattice ring around each site and the central primary, in his colours, at his frame (paused on frame 0 at load; his Play button runs the orbit in 10.5 s and stops), with his near-outside and 2 AU probe markers and their lags in µs/h, and a 2D plot of both lags over the orbit; his view menu and time slider.",
     [
       NO_CAMERA,
-      miss(
-        "Each assembly is one point; his enlarged seven-lattice ring glyphs around each site are not drawn.",
-      ),
+      cos("Ring centres and lattices are points of one size, not his shaded spheres."),
       miss("The 2D lag plot is not on his page (he prints the two numbers for the current frame)."),
       miss(
         "Readouts for compactness, Schwarzschild radius, body compactness and the four findings are not shown; zoom, reset view and component picker are not offered.",
@@ -2343,11 +2504,12 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "i3d-held-stasis": [
-    "A 3D scene of the 12 held rings at 1 AU with their links, the holding force and the centre, near and far lags in the legend; and the lattice with the pull on each ring.",
+    "A 3D scene of the 12 held rings at 1 AU with their links, his enlarged seven-lattice ring around each site, in his colours, his centre, near-outside and 2 AU probe markers, the holding force and the three lags in the legend; and the lattice with the pull on each ring.",
     [
       NO_CAMERA,
-      miss("Each ring is one point; his enlarged seven-lattice ring glyphs are not drawn."),
-      miss("Near and far probe markers are not drawn; the three lags sit on a point at the centre."),
+      cos(
+        "Ring centres and lattices are points of one size, not his shaded spheres; the three lags are on the centre marker's legend entry.",
+      ),
       miss("Compactness, Schwarzschild radius and magnetic support ratio readouts are not shown."),
       cos("The linked lattice-pull-held-still plot adds force arrows his page does not draw."),
     ],
@@ -2475,13 +2637,13 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "l8-scene-3d": [
-    "A 3D scene in light-days of the 12 formation centres moving along their 12 tracks around the black hole, with the nearby held clock, at his phase (paused at 0 on load; his Play button runs a cycle per 10 s); spin, inclination, phase and play controls.",
+    "A 3D scene in light-days of the 12 formation centres moving along their 12 tracks around the black hole, with the nearby held clock, in his track, formation and clock colours, at his phase (paused at 0 on load; his Play button runs a cycle per 10 s); spin, inclination, phase, play and resolution controls.",
     [
-      NO_CAMERA,
+      NO_CAMERA_EQUAL,
       miss("The inside view of one formation (focus menu, transported axes) is not offered."),
       miss("Mass, limit, margin, hover, near, far and speed inputs are fixed at his defaults."),
       cos("Positions are in light-days (his metres ÷ fieldLab.LIGHT_DAY); his canvas has no axis units."),
-      miss("The black hole is a point, not a disc of his horizon radius."),
+      cos("The black hole is a point in his label colour, not a dark disc of his horizon radius."),
     ],
   ],
   "l8-tide-check": [
@@ -2504,10 +2666,10 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "orb-gravity": [
-    "A 3D scene in km of the bodies and central mass at his phase (paused at 0 on load; his Play button runs the saved preview once per 12 s), with the path of body 1, and a 2D plot of each probe clock's variation around its mean in ns/h; formation, layout, phase and play controls.",
+    "A 3D scene in km of the bodies and central mass at his phase (paused at 0 on load; his Play button runs the saved preview once per 12 s), with every body's path over the preview and his surface and nearby clocks in his colours, and a 2D plot of each probe clock's variation around its mean in ns/h; formation, layout, phase, play and resolution controls.",
     [
-      NO_CAMERA,
-      miss("Only body 1's path is drawn; his canvas draws a trail for every body."),
+      NO_CAMERA_EQUAL,
+      cos("His far clock is off his canvas at 1 light-day and is not drawn in either."),
       miss(
         "The far-clock distance input is fixed at his default 1 light-day; focus and fit controls are not offered.",
       ),
@@ -2520,10 +2682,10 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "orb-kerr": [
-    "A 3D scene in km of the test bodies on his Kerr orbit at his phase (paused at 0 on load; his Play button runs a polar cycle per 12 s), with the track of body 1, stability and the rider's mean lag in the legend; formation, spin, inclination, orbit radius, phase and play controls.",
+    "A 3D scene in km of the test bodies on his Kerr orbit at his phase (paused at 0 on load; his Play button runs a polar cycle per 12 s), with every body's track over one polar cycle in his colours, stability and the rider's mean lag in the legend; formation, spin, inclination, orbit radius, phase, play and resolution controls.",
     [
-      NO_CAMERA,
-      miss("Only body 1's track is drawn; his canvas draws one per body."),
+      NO_CAMERA_EQUAL,
+      cos("The central body is a fixed-size marker, not a sphere of his model radius."),
       miss("His trace panel (a flat line at the mean lag) is given as a legend number."),
       miss(
         "Polar cycle, nodal precession, radial stability coefficient and the nested-track rows are not shown.",
@@ -2531,12 +2693,14 @@ const NOTES: Record<string, [string, Difference[]]> = {
     ],
   ],
   "orb-driven": [
-    "A 3D scene in km of the driven bodies at his phase of his fast trace window (paused at 0 on load; his Play button runs it once per 12 s), a 2D trace of the rider's lag in s/h with its mean, and a 2D trace of the dipole clock's magnetic contribution; formation, the two speed bounds, axis ratio, drive ratio, phase and play controls.",
+    "A 3D scene in km of the driven bodies and every body's path at his phase of his preview clock (fast trace window or one outer rotation; paused at 0 on load; his Play button runs it once per 12 s), a 2D trace of the rider's lag in s/h with its mean, and a 2D trace of the dipole clock's magnetic contribution; formation, the two speed bounds, axis ratio, drive ratio, preview clock, phase, play and resolution controls.",
     [
-      NO_CAMERA,
-      miss("No trails are drawn; inner planet orbits and surface rotation are not drawn."),
+      NO_CAMERA_EQUAL,
       miss(
-        "Frequency reference, dipole probe distance, timescale, swap and invert controls are not offered (his defaults).",
+        "Inner planet orbits, surface rotation and the focused rider are not drawn (his focus menu is not offered).",
+      ),
+      miss(
+        "Frequency reference, dipole probe distance, swap and invert controls are not offered (his defaults).",
       ),
       cos(
         "The two traces are separate plots with absolute axes; his are stacked, each on its own scale around its mean.",

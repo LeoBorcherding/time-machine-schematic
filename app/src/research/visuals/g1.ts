@@ -1,7 +1,17 @@
 // Group g1: the first 13 GIFs of the explainer (index.html order), redrawn live. Every plotted number
 // is a call of his fieldLab / orbitLab functions or a read of his ringExperiment / inspectionData files.
 import type { Series } from "@/plot/contract";
-import { type Any, grid, type LabGetter, lin, memo, type PageEval, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  grid,
+  type LabGetter,
+  lin,
+  memo,
+  type PageEval,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import type { Visual } from "./types";
 
 const MODEL = "lab/model.js";
@@ -26,6 +36,31 @@ export function gifFrame(t: number, n: number, holds: Record<number, number> = {
   for (let k = 0; k < n; k++) {
     u -= d(k);
     if (u < 0) return k;
+  }
+  return n - 1;
+}
+/**
+ * The GIF's frame clock run continuously: exactly k at the start of frame k, held through a frame's
+ * extra hold, then moving on to k + 1 over the last GIF_DT of the frame. `loop` scenes run on to n
+ * (the same picture as 0); others stop on n − 1 for its whole frame, as the GIF does.
+ */
+export function gifClock(t: number, n: number, holds: Record<number, number> = {}, loop = true): number {
+  const d = (k: number) => holds[k] ?? GIF_DT;
+  let total = 0;
+  for (let k = 0; k < n; k++) total += d(k);
+  let u = t % total;
+  if (u < 0) u += total;
+  let start = 0;
+  for (let k = 0; k < n; k++) {
+    const dk = d(k);
+    if (u < start + dk || k === n - 1) {
+      if (k === n - 1 && !loop) return k;
+      const move = Math.min(dk, GIF_DT);
+      const pos = k + Math.min(1, Math.max(0, (u - start - (dk - move)) / move));
+      const r = Math.round(pos);
+      return Math.abs(pos - r) < 1e-9 ? r : pos;
+    }
+    start += dk;
   }
   return n - 1;
 }
@@ -116,7 +151,7 @@ const chamber = (get: LabGetter, t: number): Any[] => lab(get).chamberLocal(t * 
  * radius .track in the plane normal to n; a heavy mass sits 54.7° off its pair's spin axis, so it
  * circles that axis on a ring offset from the center, and its partner on the mirrored ring.
  */
-const orbitLoop = (q: Any, m = 97): V[] => {
+const orbitLoop = (q: Any, m: number): V[] => {
   const d = q.p[0] * q.n[0] + q.p[1] * q.n[1] + q.p[2] * q.n[2];
   const c = times(q.n, d);
   const a: V = [q.p[0] - c[0], q.p[1] - c[1], q.p[2] - c[2]];
@@ -128,7 +163,21 @@ const orbitLoop = (q: Any, m = 97): V[] => {
   });
 };
 // His GIF's three part colors (pink central magnet, blue electromagnets, orange masses).
-const HIS = { core: "#ff9aa2", magnet: "#67bbec", body: "#ffc46b" };
+const HIS = { core: "#ff9a9f", magnet: "#76d2ff", body: "#ffc979" };
+// The other colours his GIFs use (sampled from assets/*.gif).
+const GIF = {
+  green: "#77ddbe",
+  purple: "#d1aaff",
+  sweep: "#446882",
+  loop: "#44789b",
+  ring: "#6ce3b4",
+  sun: "#f7c57d",
+  lilac: "#d8b4fd",
+  cube: "#73a2c9",
+  arm: "#6595c0",
+  outer: "#7596c2",
+  boundary: "#6185a4",
+};
 
 // The 12 edges of a cube as one stroke; corner index = 4·x + 2·y + z (his cubePlacements order).
 const EDGE_PATH = [0, 4, 6, 2, 0, 1, 5, 4, 5, 7, 6, 7, 3, 2, 3, 1];
@@ -137,10 +186,10 @@ const EDGE_PATH = [0, 4, 6, 2, 0, 1, 5, 4, 5, 7, 6, 7, 3, 2, 3, 1];
 
 const lagAt = (get: LabGetter, c: Any, phase: number, x: number, y: number): number =>
   NS_H * lab(get).gravity(c, lab(get).snapshot(c, phase), x, y, 0);
-/** Lag of a clock fixed at (x, 0) over one orbit of the binary (phase 0..2), 201 samples. */
-const orbitTrace = (get: LabGetter, x: number) =>
-  memo(get, `g1-trace-${x}`, () => {
-    const f = lin(0, 1, 201);
+/** Lag of a clock fixed at (x, 0) over one orbit of the binary (phase 0..2), n samples (201 at 1×). */
+const orbitTrace = (get: LabGetter, x: number, n = 201) =>
+  memo(get, `g1-trace-${x}-${n}`, () => {
+    const f = lin(0, 1, n);
     const y = f.map((v) => lagAt(get, binary(get), 2 * v, x, 0));
     return { f, y, min: Math.min(...y), max: Math.max(...y) };
   });
@@ -182,7 +231,7 @@ export function frameAt(run: Any, o: number) {
   };
 }
 /** magnetic-feedback.gif: 71 frames, frame k at orbit 18·k/70, the last held 0.6 s. */
-const nudgeOrbit = (t: number) => (18 * gifFrame(t, 71, { 70: 0.6 })) / 70;
+const nudgeOrbit = (t: number) => (18 * gifClock(t, 71, { 70: 0.6 }, false)) / 70;
 const pct = (v: number) => (v >= 10 ? v.toFixed(0) : v.toFixed(2));
 function nudgeCard(get: LabGetter, key: string, name: string, t: number): Series[] {
   const E = get<Any>("ringExperiment");
@@ -240,15 +289,15 @@ const heldTrace = (get: LabGetter, position: number) =>
       max: Math.max(...lag),
     };
   });
-/** Lag of the held clock along the run, at 192 blended frames per orbit (his stored frames are 48). */
-const heldFine = (get: LabGetter, position: number) =>
-  memo(get, `g1-heldfine-${position}`, () => {
+/** Lag of the held clock along the run, at 192 blended frames per orbit at 1× (his stored frames are 48). */
+const heldFine = (get: LabGetter, position: number, n = 18 * 192 + 1) =>
+  memo(get, `g1-heldfine-${position}-${n}`, () => {
     const run = ringRun(get, "ideal");
-    const orbit = lin(0, 18, 18 * 192 + 1);
+    const orbit = lin(0, 18, n);
     return { orbit, lag: orbit.map((o) => heldLag(get, frameAt(run, o), position)) };
   });
 /** exterior-clocks.gif: 80 frames, frame k at orbit 18·k/79. */
-const heldOrbit = (t: number) => (18 * gifFrame(t, 80)) / 79;
+const heldOrbit = (t: number) => (18 * gifClock(t, 80, {}, false)) / 79;
 /** His held clock: twice the ring radius (600,000 km). */
 export const HELD_AT = 2;
 
@@ -266,7 +315,8 @@ export const defs: PlotDef[] = [
     topics: ["time-chamber"],
     source: { file: MODEL, lines: [43, 58] },
     calls:
-      "fieldLab.chamberLocal(t, 5)[6] (.n, .p); fieldLab.chamberFrame(t, 5)([0, 0, 1]); sweep: fieldLab.chamberLocal(t + 0.5, 5, research.pattern, h)[6].n for h from 0 to 1/(t + 0.5)",
+      "fieldLab.chamberLocal(t, 5)[6] (.n, .p); fieldLab.chamberFrame(t, 5)([0, 0, 1]); sweep: fieldLab.chamberLocal(t + 0.5, 5, research.pattern, h)[6].n for h from 0 to 1/(t + 0.5), at 72·detail + 1 values of h",
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: {
@@ -275,20 +325,20 @@ export const defs: PlotDef[] = [
       z: { label: "z", unit: "m", ...cube(0.5) },
     },
     note: "The white stripe shows the magnet spinning. The tilted spin axis also sweeps around the blue chamber axis. chamberLocal returns the parts after the whole-chamber turn Q, so the chamber axis is drawn as Q applied to z (his chamberFrame), and the spin axis stays 45° from it. The sweep is the cone of his central axis around that chamber axis at the current Q: chamberLocal with its precessionHz argument stepped through one turn, at t + 0.5 s (Q repeats every 0.5 s at size 5). Axes drawn 0.4 m long each way so they can be seen. Slowed so that one turn of his 2 Hz plays in 4.8 s, the GIF's loop.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const tau = t * SLOW;
       const core = chamber(get, t)[6];
       const axis: V = lab(get).chamberFrame(tau, lab(get).research.s)([0, 0, 1]);
       const L = 0.4;
       const later = tau + 0.5;
-      const cone = lin(0, 1 / later, 73).map((h) =>
+      const cone = lin(0, 1 / later, detailed(p, 73)).map((h) =>
         times(lab(get).chamberLocal(later, lab(get).research.s, lab(get).research.pattern, h)[6].n, L),
       );
       return [
-        path("Chamber axis", [times(axis, -L), times(axis, L)]),
-        path("Spin axis of the magnet", [times(core.n, -L), times(core.n, L)]),
-        path("Sweep of the tilted spin axis", cone),
-        pts("Core Magnet", [core.p], { size: 8 }),
+        path("Chamber axis", [times(axis, -L), times(axis, L)], { color: HIS.magnet }),
+        path("Spin axis of the magnet", [times(core.n, -L), times(core.n, L)], { color: HIS.core }),
+        path("Sweep of the tilted spin axis", cone, { color: GIF.sweep }),
+        pts("Core Magnet", [core.p], { size: 8, color: HIS.core }),
       ];
     },
   },
@@ -298,7 +348,8 @@ export const defs: PlotDef[] = [
     title: "Give it three Orbit Magnets",
     topics: ["time-chamber"],
     source: { file: MODEL, lines: [43, 66] },
-    calls: "fieldLab.chamberLocal(t, 5)[6..9] (.p, .n, .plane)",
+    calls: "fieldLab.chamberLocal(t, 5)[6..9] (.p, .n, .plane), each loop at 96·detail + 1 points",
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: {
@@ -307,15 +358,18 @@ export const defs: PlotDef[] = [
       z: { label: "z", unit: "m", ...cube(1) },
     },
     note: "Each goes around the center as it spins. Each orbit plane can turn on two axes. Each loop is the magnet's orbit right now: the circle of radius .track in the plane normal to its .n, which turns as the plane turns. Each magnet's long axis is drawn as a stub 0.15 m long each way, the Core Magnet's 0.3 m. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const parts = chamber(get, t);
       const names = ["XY", "YZ", "ZX"];
+      const colors = [HIS.magnet, GIF.green, GIF.purple];
+      const m97 = detailed(p, 97);
       const out: Series[] = [];
       for (const i of [7, 8, 9]) {
         const m = parts[i];
         const name = names[m.plane];
-        out.push(path(`${name} orbit`, orbitLoop(m), { color: HIS.magnet }));
-        out.push(pts(`${name} electromagnet`, [m.p], { size: 6, color: HIS.magnet }));
+        const color = colors[m.plane];
+        out.push(path(`${name} orbit`, orbitLoop(m, m97), { color }));
+        out.push(pts(`${name} electromagnet`, [m.p], { size: 6, color }));
         out.push(
           path(
             `${name} magnet body`,
@@ -323,7 +377,7 @@ export const defs: PlotDef[] = [
               m.p.map((c: number, k: number) => c - 0.15 * m.n[k]),
               m.p.map((c: number, k: number) => c + 0.15 * m.n[k]),
             ],
-            { color: HIS.magnet },
+            { color },
           ),
         );
       }
@@ -337,7 +391,8 @@ export const defs: PlotDef[] = [
     title: "Inside one Time Chamber",
     topics: ["time-chamber"],
     source: { file: MODEL, lines: [43, 66] },
-    calls: "fieldLab.chamberLocal(t, 5)",
+    calls: "fieldLab.chamberLocal(t, 5), each loop at 96·detail + 1 points",
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: {
@@ -346,15 +401,16 @@ export const defs: PlotDef[] = [
       z: { label: "z", unit: "m", ...cube(2.4) },
     },
     note: "Ten moving parts. Each body can spin about two axes. The outer bodies also travel on orbit planes that can turn. Motion shown schematically (the GIF). Each loop is the orbit that part is on right now: one turn about its own axis (his .n) with the orbit plane where chamberLocal has it at this instant, so the loops stay closed and turn with their planes. A heavy mass sits 54.7° off its pair's spin axis, so each mass has its own loop and its partner the mirrored one. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop. Dot sizes are not to scale.",
-    series: (get, _p, t) => {
+    series: (get, p, t) => {
       const parts = chamber(get, t);
       const of = (type: string) => parts.filter((q) => q.type === type);
+      const m97 = detailed(p, 97);
       const out: Series[] = [];
       parts.forEach((q) => {
         if (q.type === "body")
-          out.push(path(`Heavy mass pair ${q.pair + 1} orbit`, orbitLoop(q), { color: HIS.body }));
+          out.push(path(`Heavy mass pair ${q.pair + 1} orbit`, orbitLoop(q, m97), { color: HIS.body }));
         if (q.type === "magnet") {
-          out.push(path(`Electromagnet ${q.plane + 1} orbit`, orbitLoop(q), { color: HIS.magnet }));
+          out.push(path(`Electromagnet ${q.plane + 1} orbit`, orbitLoop(q, m97), { color: GIF.loop }));
           out.push(
             path(
               `Electromagnet ${q.plane + 1} body`,
@@ -409,8 +465,9 @@ export const defs: PlotDef[] = [
         path(
           "One cube",
           EDGE_PATH.map((k) => c[k]),
+          { color: HIS.magnet },
         ),
-        pts("A chamber at each corner", c, { size: 8 }),
+        pts("A chamber at each corner", c, { size: 8, color: HIS.magnet }),
       ];
     },
   },
@@ -434,25 +491,28 @@ export const defs: PlotDef[] = [
       const ids = [...new Set(all.map((q) => q.cube as number))];
       const out: Series[] = [];
       const arms: V[] = [[0, 0, 0]];
-      for (const id of ids) {
+      const cubes = ids.map((id) => {
         const c: V[] = all.filter((q) => q.cube === id).map((q) => q.c);
+        return { id, c, mid: [0, 1, 2].map((k) => c.reduce((s, v) => s + v[k], 0) / c.length) as V };
+      });
+      // the GIF draws the cube out along +x in orange
+      const lit = cubes.reduce((a, b) => (b.mid[0] > a.mid[0] ? b : a)).id;
+      for (const { id, c, mid } of cubes) {
         out.push(
           path(
             `Cube ${id + 1}`,
             EDGE_PATH.map((k) => c[k]),
+            { color: id === lit ? HIS.body : GIF.cube },
           ),
         );
-        arms.push(
-          [0, 1, 2].map((k) => c.reduce((s, v) => s + v[k], 0) / c.length),
-          [0, 0, 0],
-        );
+        arms.push(mid, [0, 0, 0]);
       }
-      out.push(path("One cube on each side of the center", arms));
+      out.push(path("One cube on each side of the center", arms, { color: GIF.arm }));
       out.push(
         pts(
           "A chamber at each corner",
           all.map((q) => q.c),
-          { size: 5 },
+          { size: 5, color: HIS.magnet },
         ),
       );
       return out;
@@ -478,10 +538,10 @@ export const defs: PlotDef[] = [
       const inner: V[] = I.sites.filter((s: Any) => s.inner).map((s: Any) => s.p);
       const outer: V[] = I.sites.filter((s: Any) => !s.inner).map((s: Any) => s.p);
       return [
-        pts("Inner band", inner, { size: 4 }),
-        pts("Outer band", outer, { size: 4 }),
-        path("Cavity", circle(I.inner)),
-        path("Band boundary", circle(I.boundary)),
+        pts("Inner band", inner, { size: 4, color: HIS.magnet }),
+        pts("Outer band", outer, { size: 4, color: GIF.outer }),
+        path("Cavity", circle(I.inner), { color: GIF.green }),
+        path("Band boundary", circle(I.boundary), { color: GIF.boundary }),
       ];
     },
   },
@@ -492,7 +552,8 @@ export const defs: PlotDef[] = [
     topics: ["wells-and-waves", "time-pair"],
     source: { file: MODEL, lines: [291, 315] },
     calls:
-      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, phase), x, y, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}; fixed clocks at (0, 0) and (9e7, 0)",
+      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, phase), x, y, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}; fixed clocks at (0, 0) and (9e7, 0), on a (96·detail + 1) × (64·detail + 1) grid",
+    params: [RESOLUTION],
     extraScripts: [RING_DATA],
     dims: 3,
     animate: true,
@@ -501,55 +562,63 @@ export const defs: PlotDef[] = [
       y: { label: "y", sym: "r", unit: "m", ...cube(1.2e8) },
       z: { label: "−clock lag (nanoseconds per distant hour)", sym: "Lam" },
     },
-    note: "Deeper on the surface means more time lost per hour. Two fixed probes sample different parts of the field. The central reading stays constant. c5 is his Level 5 binary (two planets, 30,000 km from the barycenter each) with the planet mass his orbit benchmarks use, ringExperiment.latticeMassKg = 7.615e24 kg; that reproduces the GIF's 1,357 and 509 to 429 ns/h (his native lattice mass gives 1,027 and 385 to 325). The outer clock sits 90,000 km out, the place that reproduces 509 and 429. ns/h is his fractional lag × 3600e9; inside a planet it reaches about 4,800. One orbit in the GIF's 80 frames of 0.06 s. Each clock is drawn at zero lag with a stem down to its value on the surface.",
-    series: (get, _p, t) => {
+    note: "Deeper on the surface means more time lost per hour. Two fixed probes sample different parts of the field. The central reading stays constant. c5 is his Level 5 binary (two planets, 30,000 km from the barycenter each) with the planet mass his orbit benchmarks use, ringExperiment.latticeMassKg = 7.615e24 kg; that reproduces the GIF's 1,357 and 509 to 429 ns/h (his native lattice mass gives 1,027 and 385 to 325). The outer clock sits 90,000 km out, the place that reproduces 509 and 429. ns/h is his fractional lag × 3600e9; inside a planet it reaches about 4,800. One orbit in the GIF's 80 frames of 0.06 s, played continuously: phase = 2 × (frames elapsed) / 80. Each clock is drawn at zero lag with a stem down to its value on the surface.",
+    series: (get, p, t) => {
       const L = lab(get);
       const c5 = binary(get);
-      const phase = (2 * gifFrame(t, 80)) / 80;
+      const phase = (2 * gifClock(t, 80)) / 80;
+      const nx = detailed(p, 97);
+      const ny = detailed(p, 65);
       const scene = L.snapshot(c5, phase);
       const xl: [number, number] = [-1.2e8, 1.2e8];
       const yl: [number, number] = [-0.8e8, 0.8e8];
       const lag = (x: number, y: number) => NS_H * L.gravity(c5, scene, x, y, 0);
       const center = lag(0, 0);
       const outer = lag(PROBE_X, 0);
-      const stem = (label: string, x: number, v: number) =>
-        path(label, [
-          [x, 0, 0],
-          [x, 0, -v],
-        ]);
-      const clock = (label: string, x: number, v: number) =>
+      const stem = (label: string, x: number, v: number, color: string) =>
+        path(
+          label,
+          [
+            [x, 0, 0],
+            [x, 0, -v],
+          ],
+          { color },
+        );
+      const clock = (label: string, x: number, v: number, color: string) =>
         pts(
           label,
           [
             [x, 0, 0],
             [x, 0, -v],
           ],
-          { size: 7 },
+          { size: 7, color },
         );
       return [
         {
           kind: "surface",
           sym: "Lam",
           label: "Clock rates in a fixed view",
-          nx: 49,
-          ny: 33,
+          nx,
+          ny,
           x: xl,
           y: yl,
-          z: grid(xl, yl, 49, 33, (x, y) => -lag(x, y)),
+          z: grid(xl, yl, nx, ny, (x, y) => -lag(x, y)),
+          colormap: "magma",
         },
         path(
           "Orbit",
           memo(get, "g1-orbit5", () => circle(c5.r)),
+          { color: GIF.purple },
         ),
         pts(
           "Orbiting lattices",
           scene.bodies.map((b: Any) => b.p),
-          { size: 9 },
+          { size: 9, color: GIF.green },
         ),
-        stem("Barycenter stem", 0, center),
-        clock(`Fixed barycenter ${fmt(center)} ns/h`, 0, center),
-        stem("Outer clock stem", PROBE_X, outer),
-        clock(`Fixed outer clock ${fmt(outer)} ns/h`, PROBE_X, outer),
+        stem("Barycenter stem", 0, center, GIF.green),
+        clock(`Fixed barycenter ${fmt(center)} ns/h`, 0, center, GIF.green),
+        stem("Outer clock stem", PROBE_X, outer, GIF.purple),
+        clock(`Fixed outer clock ${fmt(outer)} ns/h`, PROBE_X, outer, GIF.purple),
       ];
     },
   },
@@ -560,17 +629,18 @@ export const defs: PlotDef[] = [
     topics: ["wells-and-waves", "time-pair"],
     source: { file: MODEL, lines: [291, 315] },
     calls:
-      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, 2·fraction), 9e7, 0, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}",
+      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, 2·fraction), 9e7, 0, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}, at 200·detail + 1 fractions",
+    params: [RESOLUTION],
     extraScripts: [RING_DATA],
     animate: true,
     axes: {
       x: { label: "Fraction of a binary orbit", range: [0, 1] },
       y: { label: "Nanoseconds of lag per distant hour", sym: "Lam", range: [420, 520] },
     },
-    note: "The marked clock lags most when either Time Planet passes close by. Same c5 and the same fixed clock, 90,000 km out, as Moving temporal wells. One orbit in the GIF's 90 frames of 0.06 s.",
-    series: (get, _p, t) => {
-      const tr = orbitTrace(get, PROBE_X);
-      const f = gifFrame(t, 90) / 90;
+    note: "The marked clock lags most when either Time Planet passes close by. Same c5 and the same fixed clock, 90,000 km out, as Moving temporal wells. One orbit in the GIF's 90 frames of 0.06 s, played continuously.",
+    series: (get, p, t) => {
+      const tr = orbitTrace(get, PROBE_X, detailed(p, 201));
+      const f = gifClock(t, 90) / 90;
       const now = lagAt(get, binary(get), 2 * f, PROBE_X, 0);
       const n = tr.f.findIndex((v) => v > f);
       const k = n < 0 ? tr.f.length : n;
@@ -595,39 +665,41 @@ export const defs: PlotDef[] = [
     topics: ["wells-and-waves", "time-pair"],
     source: { file: MODEL, lines: [291, 315] },
     calls:
-      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, 2·fraction), x, y, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}",
+      "3600e9 · fieldLab.gravity(c5, fieldLab.snapshot(c5, 2·fraction), x, y, 0), c5 = {...fieldLab.configuration(5, 0), m: ringExperiment.latticeMassKg}, on a (120·detail + 1)² grid",
+    params: [RESOLUTION],
     extraScripts: [RING_DATA],
     animate: true,
     axes: {
       x: { label: "x", sym: "r", unit: "m", ...cube(1.2e8) },
       y: { label: "y", sym: "r", unit: "m", ...cube(1.2e8) },
     },
-    note: "Top view. Contour lines at 450, 635, 915 and 1,315 ns/h: the GIF's lines carry no values, so these levels were estimated from where its lines cross the axes in its first frame. The colour scale under them runs to 2,500 ns/h. The fixed clock is 90,000 km out. One orbit in the GIF's 90 frames of 0.06 s.",
-    series: (get, _p, t) => {
+    note: "Top view. Contour lines at 450, 635, 915 and 1,315 ns/h: the GIF's lines carry no values, so these levels were estimated from where its lines cross the axes in its first frame. The colour scale under them runs to 2,500 ns/h. The fixed clock is 90,000 km out. One orbit in the GIF's 90 frames of 0.06 s, played continuously.",
+    series: (get, p, t) => {
       const L = lab(get);
       const c5 = binary(get);
-      const scene = L.snapshot(c5, (2 * gifFrame(t, 90)) / 90);
+      const scene = L.snapshot(c5, (2 * gifClock(t, 90)) / 90);
       const lim: [number, number] = [-1.2e8, 1.2e8];
+      const n = detailed(p, 121);
       return [
         {
           kind: "heatmap",
           sym: "Lam",
           label: "Clock lag (ns per distant hour)",
-          nx: 61,
-          ny: 61,
+          nx: n,
+          ny: n,
           x: lim,
           y: lim,
-          v: grid(lim, lim, 61, 61, (x, y) => NS_H * L.gravity(c5, scene, x, y, 0)),
+          v: grid(lim, lim, n, n, (x, y) => NS_H * L.gravity(c5, scene, x, y, 0)),
           range: [0, CLIP],
           contours: MAP_CONTOURS,
         },
         pts2(
           "Orbiting lattices",
           scene.bodies.map((b: Any) => b.p),
-          { size: 8 },
+          { size: 8, color: GIF.green },
         ),
         pts2("Barycenter", [[0, 0]], { size: 4 }),
-        pts2("Fixed clock", [[PROBE_X, 0]], { size: 7 }),
+        pts2("Fixed clock", [[PROBE_X, 0]], { size: 7, color: GIF.purple }),
       ];
     },
   },
@@ -638,7 +710,8 @@ export const defs: PlotDef[] = [
     topics: ["wells-and-waves"],
     source: { file: MODEL, lines: [291, 315] },
     calls:
-      "3600e9 · fieldLab.gravity(cfg, fieldLab.snapshot(cfg, phase), x, y, 0), cfg = fieldLab.configuration(5, 0)",
+      "3600e9 · fieldLab.gravity(cfg, fieldLab.snapshot(cfg, phase), x, y, 0), cfg = fieldLab.configuration(5, 0), on a (80·detail + 1)² grid",
+    params: [RESOLUTION],
     dims: 3,
     animate: true,
     axes: {
@@ -646,12 +719,13 @@ export const defs: PlotDef[] = [
       y: { label: "y", sym: "r", unit: "m", ...cube(7e7) },
       z: { label: "−potential, as clock lag (ns per distant hour)", sym: "Lam" },
     },
-    note: "Lower on the mesh means deeper potential. Vertical depth represents a value. The height and the shape change are exaggerated in the GIF to make both patterns visible; here the depth is his value. This is his Level 5 binary exactly as fieldLab builds it (lattice mass 5.76e24 kg); the GIF prints no numbers for this panel. One orbit in the GIF's 70 frames of 0.06 s.",
-    series: (get, _p, t) => {
+    note: "Lower on the mesh means deeper potential. Vertical depth represents a value. The height and the shape change are exaggerated in the GIF to make both patterns visible; here the depth is his value. This is his Level 5 binary exactly as fieldLab builds it (lattice mass 5.76e24 kg); the GIF prints no numbers for this panel. One orbit in the GIF's 70 frames of 0.06 s, played continuously.",
+    series: (get, p, t) => {
       const L = lab(get);
       const cfg = L.configuration(5, 0);
-      const scene = L.snapshot(cfg, (2 * gifFrame(t, 70)) / 70);
+      const scene = L.snapshot(cfg, (2 * gifClock(t, 70)) / 70);
       const lim: [number, number] = [-7e7, 7e7];
+      const n = detailed(p, 81);
       const lag = (x: number, y: number) => NS_H * L.gravity(cfg, scene, x, y, 0);
       const bodies: V[] = scene.bodies.map((b: Any) => b.p);
       const out: Series[] = [
@@ -659,20 +733,25 @@ export const defs: PlotDef[] = [
           kind: "surface",
           sym: "Lam",
           label: "Binary gravitational potential",
-          nx: 41,
-          ny: 41,
+          nx: n,
+          ny: n,
           x: lim,
           y: lim,
-          z: grid(lim, lim, 41, 41, (x, y) => -lag(x, y)),
+          z: grid(lim, lim, n, n, (x, y) => -lag(x, y)),
+          colormap: "inferno",
         },
-        pts("The two bodies", bodies, { size: 9 }),
+        pts("The two bodies", bodies, { size: 9, color: HIS.body }),
       ];
       bodies.forEach((b, i) => {
         out.push(
-          path(`Stem ${i + 1}`, [
-            [b[0], b[1], 0],
-            [b[0], b[1], -lag(b[0], b[1])],
-          ]),
+          path(
+            `Stem ${i + 1}`,
+            [
+              [b[0], b[1], 0],
+              [b[0], b[1], -lag(b[0], b[1])],
+            ],
+            { color: HIS.body },
+          ),
         );
       });
       return out;
@@ -690,11 +769,11 @@ export const defs: PlotDef[] = [
       x: { label: "x", sym: "r", unit: "m", ...cube(4.5e7) },
       y: { label: "y", sym: "r", unit: "m", ...cube(4.5e7) },
     },
-    note: "Sideways motion keeps the fall in orbit. Arrows point from each lattice toward the barycenter and are drawn 10,000 km long (a direction, not a size). One orbit in the GIF's 80 frames of 0.06 s.",
+    note: "Sideways motion keeps the fall in orbit. Arrows point from each lattice toward the barycenter and are drawn 10,000 km long (a direction, not a size). One orbit in the GIF's 80 frames of 0.06 s, played continuously.",
     series: (get, _p, t) => {
       const L = lab(get);
       const cfg = L.configuration(5, 0);
-      const bodies: V[] = L.snapshot(cfg, (2 * gifFrame(t, 80)) / 80).bodies.map((b: Any) => b.p);
+      const bodies: V[] = L.snapshot(cfg, (2 * gifClock(t, 80)) / 80).bodies.map((b: Any) => b.p);
       const origins = new Float32Array(bodies.flatMap((b) => [b[0], b[1]]));
       const dirs = new Float32Array(bodies.flatMap((b) => [(-b[0] / cfg.r) * 1e7, (-b[1] / cfg.r) * 1e7]));
       return [
@@ -721,7 +800,7 @@ export const defs: PlotDef[] = [
       x: { label: "x (horizon radii)", sym: "r", ...cube(4.6) },
       y: { label: "y (horizon radii)", sym: "r", ...cube(4.6) },
     },
-    note: "One small clock, nonspinning hole. Lengths are in horizon radii: his kerr takes GM/c² and returns null at or inside 2 GM/c² for spin 0 (orbit-model.js:28), so 8 GM/c² is the GIF's orbit at 4. The stability boundary is found by scanning his kerr(r, 0, 0).stable. One orbit in the GIF's 80 frames of 0.06 s. The clock example leaves its own gravity out. A full array around a hole needs a stability calculation.",
+    note: "One small clock, nonspinning hole. Lengths are in horizon radii: his kerr takes GM/c² and returns null at or inside 2 GM/c² for spin 0 (orbit-model.js:28), so 8 GM/c² is the GIF's orbit at 4. The stability boundary is found by scanning his kerr(r, 0, 0).stable. One orbit in the GIF's 80 frames of 0.06 s, played continuously. The clock example leaves its own gravity out. A full array around a hole needs a stability calculation.",
     series: (get, _p, t) => {
       const O = get<Any>("orbitLab");
       const k = O.kerr(BH_ORBIT, 0, 0, MBH);
@@ -730,7 +809,7 @@ export const defs: PlotDef[] = [
         "g1-isco",
         () => lin(5, 8, 301).find((r) => O.kerr(r, 0, 0, MBH)?.stable) ?? Number.NaN,
       );
-      const at: V = k.position((gifFrame(t, 80) / 80) * k.cycle);
+      const at: V = k.position((gifClock(t, 80) / 80) * k.cycle);
       const R = BH_ORBIT / HORIZON;
       return [
         path2(
@@ -752,10 +831,10 @@ export const defs: PlotDef[] = [
     calls: "distant seconds × (1 − orbitLab.kerr(8, 0, 0, 1.98847e40).meanLoss)",
     animate: true,
     axes: { x: { label: "", ...cube(2.4) }, y: { label: "", ...cube(2.4) } },
-    note: "Each clock ticks normally in its own frame. Left dial: the distant reference clock, far from the black hole. Right dial: the clock carried by the traveler on a circular orbit at 4 horizon radii (8 GM/c²); its elapsed time is the distant time × (1 − meanLoss): 10 s against 7.91 s. One turn of a hand is 10 s, as in the GIF. Timed as the GIF: frame k of 90 shows 10·k/89 distant seconds, frames of 0.06 s, the first held 0.65 s and the last 1.35 s.",
+    note: "Each clock ticks normally in its own frame. Left dial: the distant reference clock, far from the black hole. Right dial: the clock carried by the traveler on a circular orbit at 4 horizon radii (8 GM/c²); its elapsed time is the distant time × (1 − meanLoss): 10 s against 7.91 s. One turn of a hand is 10 s, as in the GIF. Timed as the GIF: frame k of 90 shows 10·k/89 distant seconds, frames of 0.06 s, the first held 0.65 s and the last 1.35 s; the hands sweep continuously between frames.",
     series: (get, _p, t) => {
       const k = get<Any>("orbitLab").kerr(BH_ORBIT, 0, 0, MBH);
-      const far = (10 * gifFrame(t, 90, { 0: 0.65, 89: 1.35 })) / 89;
+      const far = (10 * gifClock(t, 90, { 0: 0.65, 89: 1.35 }, false)) / 89;
       const carried = far * (1 - k.meanLoss);
       const dial = (cx: number, face: string, name: string, tau: number): Series[] => {
         const a = (TAU * tau) / 10;
@@ -793,7 +872,7 @@ export const defs: PlotDef[] = [
     extraScripts: [RING_DATA],
     animate: true,
     axes: { x: { label: "x (ring radii)", ...cube(1.45) }, y: { label: "y (ring radii)", ...cube(1.45) } },
-    note: "His stored run (simulate.py) of the 136:1 ring after a 30 km nudge, in the frame turning with the ring. Jupiter-scale magnets follow the same path. Frames between his 48 per orbit are blended linearly, as his animation.js does. The run ends when two planets touch, at 14.17 orbits. Hollow circles in the GIF are each planet's assigned slot. Planet sizes are enlarged so you can see them. Timed as the GIF: 71 frames of 0.06 s, frame k at orbit 18·k/70, the last held 0.6 s.",
+    note: "His stored run (simulate.py) of the 136:1 ring after a 30 km nudge, in the frame turning with the ring. Jupiter-scale magnets follow the same path. Frames between his 48 per orbit are blended linearly, as his animation.js does. The run ends when two planets touch, at 14.17 orbits. Hollow circles in the GIF are each planet's assigned slot. Planet sizes are enlarged so you can see them. Timed as the GIF: 71 frames of 0.06 s, frame k at orbit 18·k/70, the last held 0.6 s, played continuously between frames.",
     series: (get, _p, t) => nudgeCard(get, "gravity", "Gravity alone", t),
   },
   // magnetic-feedback.gif, right card
@@ -864,11 +943,11 @@ export const defs: PlotDef[] = [
       y: { label: "y", sym: "r", unit: "m", ...cube(3.7e8) },
       z: { label: "z", unit: "m", ...cube(3.7e8) },
     },
-    note: "Temporal drag in microseconds per distant hour. c is his Level 6 ring with his benchmark planet mass M = 7.615e24 kg at his 200:1 center ratio, the model of his orbital-levels page; his three clock spots are defined there for the ring at rest in its starting layout, so the three numbers do not change as the ring turns. Held outside a planet: 10,000 km above planet 1's surface (his fractional lag × 3600e6). On the central mass: on its surface, midway between two planets. Standing on a planet adds the planet's orbital motion, which only his page computes, so that number is read from his page: 3600e6 × the four-digit fraction it prints. Dot sizes are not to scale. One orbit in the GIF's 80 frames of 0.06 s (an 81st frame closes the loop).",
+    note: "Temporal drag in microseconds per distant hour. c is his Level 6 ring with his benchmark planet mass M = 7.615e24 kg at his 200:1 center ratio, the model of his orbital-levels page; his three clock spots are defined there for the ring at rest in its starting layout, so the three numbers do not change as the ring turns. Held outside a planet: 10,000 km above planet 1's surface (his fractional lag × 3600e6). On the central mass: on its surface, midway between two planets. Standing on a planet adds the planet's orbital motion, which only his page computes, so that number is read from his page: 3600e6 × the four-digit fraction it prints. Dot sizes are not to scale. One orbit in the GIF's 80 frames of 0.06 s (an 81st frame closes the loop), played continuously.",
     series: (get, _p, t) => {
       const L = lab(get);
       const { c, k } = ring200(get);
-      const s = L.snapshot(c, (c.count * gifFrame(t, 81)) / 80);
+      const s = L.snapshot(c, (c.count * gifClock(t, 81, {}, false)) / 80);
       const s0 = memo(get, "g1-ring200-s0", () => L.snapshot(c, 0));
       const polar = (r: number, a: number): V => [r * Math.cos(a), r * Math.sin(a), 0];
       const drag = (q: V) => US_H * L.gravity(c, s0, q[0], q[1], 0);
@@ -880,25 +959,27 @@ export const defs: PlotDef[] = [
         path(
           "Shared orbit",
           memo(get, "g1-orbit6", () => circle(c.r)),
-          { dashed: true },
+          { dashed: true, color: GIF.ring },
         ),
         pts(
           "Planet-sized lattices",
           s.bodies.filter((b: Any) => b.type === "planet").map((b: Any) => b.p),
-          { size: 7 },
+          { size: 7, color: GIF.ring },
         ),
         pts(
           `Center: ${fmt(k)} planets`,
           s.bodies.filter((b: Any) => b.type !== "planet").map((b: Any) => b.p),
-          { size: 16 },
+          { size: 16, color: GIF.sun },
         ),
         pts(`Held outside a planet ${drag(polar(heldR, 0)).toFixed(1)} µs/h`, [polar(heldR, s.angle)], {
           size: 5,
+          color: GIF.lilac,
         }),
         pts(`Standing on a planet ${rider.toFixed(1)} µs/h`, [polar(c.r + c.bodyRadius * eps, s.angle)], {
           size: 5,
+          color: GIF.green,
         }),
-        pts(`On the central mass ${drag(coreAt).toFixed(1)} µs/h`, [coreAt], { size: 5 }),
+        pts(`On the central mass ${drag(coreAt).toFixed(1)} µs/h`, [coreAt], { size: 5, color: HIS.body }),
       ];
     },
   },
@@ -916,7 +997,7 @@ export const defs: PlotDef[] = [
       x: { label: "x", sym: "r", unit: "m", ...cube(7.5e8) },
       y: { label: "y", sym: "r", unit: "m", ...cube(7.5e8) },
     },
-    note: "The ring turns. The clock stays put. The bodies are his stored 18-orbit feedback run of the 136:1 ring turned back into the fixed frame (angle = orbit × rotation × 2π), exactly as his outside-field.js builds it. Frames between his 48 per orbit are blended linearly. The heavy central mass never moves, so it sets almost all of the temporal drag. Timed as the GIF: 80 frames of 0.06 s, frame k at orbit 18·k/79.",
+    note: "The ring turns. The clock stays put. The bodies are his stored 18-orbit feedback run of the 136:1 ring turned back into the fixed frame (angle = orbit × rotation × 2π), exactly as his outside-field.js builds it. Frames between his 48 per orbit are blended linearly. The heavy central mass never moves, so it sets almost all of the temporal drag. Timed as the GIF: 80 frames of 0.06 s, frame k at orbit 18·k/79, played continuously between frames.",
     series: (get, _p, t) => {
       const E = get<Any>("ringExperiment");
       const Rm = E.radiusKm * 1000;
@@ -954,17 +1035,18 @@ export const defs: PlotDef[] = [
     topics: ["time-ring"],
     source: { file: MODEL, lines: [291, 315] },
     calls:
-      "3600e9 · fieldLab.gravity({kind: 'ring'}, scene(frame), 2 · ringExperiment.radiusKm · 1000, 0, 0) − its mean over ringExperiment.smallerCases['ideal'].frames",
+      "3600e9 · fieldLab.gravity({kind: 'ring'}, scene(frame), 2 · ringExperiment.radiusKm · 1000, 0, 0) − its mean over ringExperiment.smallerCases['ideal'].frames, at 192·detail frames per orbit",
+    params: [RESOLUTION],
     extraScripts: [RING_DATA],
     animate: true,
     axes: {
       x: { label: "orbits before now (the first orbit fills from the left)", range: [-1, 0] },
       y: { label: "wobble (ns per distant hour)", sym: "Lam", range: [-1.3, 1.3] },
     },
-    note: "Temporal drag of the clock held at twice the ring radius. scene(frame) is his stored feedback run in the fixed frame with masses and radii from ringExperiment; fieldLab.gravity on it gives the same number as lagAt in his outside-field.js. The strip samples the run at 192 frames per orbit, blended between his 48 stored frames per orbit as his animation.js does. The wobble is the lag minus its mean over his stored frames. Peak to peak is max − min over his stored frames, as outside-field.js computes it. Timed as the GIF: 80 frames of 0.06 s, frame k at orbit 18·k/79.",
-    series: (get, _p, t) => {
+    note: "Temporal drag of the clock held at twice the ring radius. scene(frame) is his stored feedback run in the fixed frame with masses and radii from ringExperiment; fieldLab.gravity on it gives the same number as lagAt in his outside-field.js. The strip samples the run at 192 frames per orbit (at 1×), blended between his 48 stored frames per orbit as his animation.js does. The wobble is the lag minus its mean over his stored frames. Peak to peak is max − min over his stored frames, as outside-field.js computes it. Timed as the GIF: 80 frames of 0.06 s, frame k at orbit 18·k/79, played continuously between frames.",
+    series: (get, p, t) => {
       const tr = heldTrace(get, HELD_AT);
-      const fine = heldFine(get, HELD_AT);
+      const fine = heldFine(get, HELD_AT, detailed(p, 18 * 192 + 1));
       const o = heldOrbit(t);
       const now = heldLag(get, frameAt(ringRun(get, "ideal"), o), HELD_AT);
       // as in the GIF, the first orbit fills the strip from its left edge
@@ -1008,7 +1090,7 @@ export const visuals: Visual[] = [
     where: where(210),
     shows:
       "One striped cylinder magnet (the white stripe shows it spinning about its long axis), a pink arrow along its spin axis, a blue arrow along the chamber axis, and the closed loop the tilted spin axis sweeps around the chamber axis. Legend 'Two axes': Spin axis of the magnet, Chamber axis. No numbers, no axes, no controls.",
-    live: "A 3D plot (x, y, z in meters) in the frame chamberLocal returns: the chamber axis (his chamberFrame applied to z), the magnet's spin axis from chamberLocal's core part, 45° from it, the closed cone its tip sweeps around the chamber axis, and the magnet as a dot at its position. No readouts, no controls.",
+    live: "A 3D plot (x, y, z in meters) in the frame chamberLocal returns: the chamber axis in blue (his chamberFrame applied to z), the magnet's spin axis in pink from chamberLocal's core part, 45° from it, the closed cone its tip sweeps around the chamber axis, and the magnet as a dot at its position. No readouts; a Resolution control for the cone.",
     differences: [
       {
         severity: "missing-feature",
@@ -1042,7 +1124,7 @@ export const visuals: Visual[] = [
     where: where(219),
     shows:
       "The Core Magnet at the center and three small cylinder magnets, each on its own orbit loop; the loops turn. Legend 'Starting planes': XY electromagnet, YZ electromagnet, ZX electromagnet. No numbers, no axes, no controls.",
-    live: "A 3D plot in his chamber frame (meters): the three magnets from chamberLocal at their positions, each with its recent path and a stub along its long axis, and the Core Magnet as a stub along its axis. Same three names. No readouts, no controls.",
+    live: "A 3D plot in his chamber frame (meters): the three magnets from chamberLocal at their positions, each on its current orbit loop with a stub along its long axis, in the GIF's three colours (blue XY, green YZ, purple ZX), and the Core Magnet as a pink stub along its axis. Same three names. No readouts; a Resolution control for the loops.",
     differences: [
       {
         severity: "value",
@@ -1075,7 +1157,7 @@ export const visuals: Visual[] = [
     where: where(229),
     shows:
       "'Ten moving parts': 1 central magnet (pink bar), 3 outer electromagnets (blue bars) and 6 heavy masses (orange balls), with the thin orbit loops of the magnets and the masses turning. Note 'Motion shown schematically.' No numbers beyond the counts, no axes, no controls.",
-    live: "A 3D plot in his chamber frame (meters): the ten parts from chamberLocal as dots with the same three legend entries and counts, and each outer part's current orbit loop. No controls.",
+    live: "A 3D plot in his chamber frame (meters): the ten parts from chamberLocal as dots in the GIF's pink, blue and orange with the same three legend entries and counts, each magnet's bar along its axis, and each outer part's current orbit loop. A Resolution control for the loops.",
     differences: [
       {
         severity: "value",
@@ -1115,7 +1197,10 @@ export const visuals: Visual[] = [
         severity: "value",
         text: "His material: the GIF's network arm lengths are schematic; the cubes sit where his placements({level: 3, layout: 'research'}) puts them.",
       },
-      { severity: "missing-feature", text: "No cube is highlighted (the GIF draws one orange)." },
+      {
+        severity: "cosmetic",
+        text: "Which cube is orange is a drawing choice: the one furthest along +x, where the GIF's sits.",
+      },
       { severity: "cosmetic", text: "The view does not turn by itself as the GIF's does." },
       {
         severity: "cosmetic",
@@ -1167,7 +1252,7 @@ export const visuals: Visual[] = [
     where: where(268),
     shows:
       "'Clock rates in a fixed view': a 3D mesh surface ('Deeper on the surface means more time lost per hour') with two dips that orbit with the two 'Orbiting lattices' on their orbit circle, and two fixed clocks on stems: 'Fixed barycenter' at the center and 'Fixed outer clock' off to one side. Card 'CLOCK LAG, Nanoseconds per distant hour': Fixed barycenter 1,357 ns/h (constant), Fixed outer clock 509 ns/h (lattices in line) to 429 ns/h (broadside). No axes or scales, no controls.",
-    live: "A 3D plot: the surface of −clock lag in ns per distant hour over x, y in meters from fieldLab.gravity on his binary, the orbit circle, the two orbiting lattices, and the two fixed clocks on stems with the same two live readouts in their labels (1,357; 509 to 429).",
+    live: "A 3D plot: the surface of −clock lag in ns per distant hour over x, y in meters from fieldLab.gravity on his binary, the orbit circle, the two orbiting lattices in green, and the two fixed clocks on stems (green barycenter, purple outer clock) with the same two live readouts in their labels (1,357; 509 to 429). The orbit plays continuously; a Resolution control sets the grid.",
     differences: [
       {
         severity: "value",
@@ -1195,7 +1280,7 @@ export const visuals: Visual[] = [
     where: where(277),
     shows:
       "Left, 'Clock held in one place': top view with nested contour lines of the lag around the two 'Orbiting lattices' (a peanut shape that turns), a barycenter dot and the 'Fixed clock' to the right. Right, 'Delay relative to a distant clock, Nanoseconds of lag per distant hour': the clock's lag against 'Fraction of a binary orbit' (0, ¼, ½, ¾, 1), y from 420 to 520, two peaks (509) and two troughs (429), the part already traversed drawn brighter, a moving marker with a drop line, and the live value (509, 429, ...) in the corner. No controls.",
-    live: "Two plots. Trace: the same lag curve against fraction of a binary orbit, y from 420 to 520 ns per distant hour, the traversed part redrawn solid, the marker with its drop line and the live value in its label. Map: top view in meters of the lag with contour lines, over a colour map of the same values, with the orbiting lattices, the barycenter and the fixed clock. Both step through the GIF's 90 frames.",
+    live: "Two plots. Trace: the same lag curve against fraction of a binary orbit, y from 420 to 520 ns per distant hour, the traversed part redrawn solid, the marker with its drop line and the live value in its label. Map: top view in meters of the lag with contour lines, over a colour map of the same values, with the orbiting lattices, the barycenter and the fixed clock. Both play the GIF's 90-frame orbit continuously; a Resolution control sets the curve's samples and the map's grid.",
     differences: [
       {
         severity: "cosmetic",
@@ -1229,7 +1314,7 @@ export const visuals: Visual[] = [
     where: where(286),
     shows:
       "Left, 'Binary gravitational potential': an orange wire mesh with two deep wells that turn, a ball on a stem over each ('Lower on the mesh means deeper potential. Vertical depth represents a value.'). Right, 'Passing gravitational wave': a ring of 8 markers stretched along one axis and squeezed along the other in turn, over a reference circle ('Strain exaggerated for visibility.'). Footer: the height and the shape change are exaggerated. No numbers, no axes, no controls.",
-    live: "One 3D plot for the left panel: the surface of −potential, as clock lag in ns per distant hour, over x, y in meters from fieldLab.gravity on his Level 5 binary, with the two bodies and their stems.",
+    live: "One 3D plot for the left panel: the surface of −potential, as clock lag in ns per distant hour, over x, y in meters from fieldLab.gravity on his Level 5 binary, with the two bodies and their stems in the GIF's orange. The orbit plays continuously; a Resolution control sets the grid.",
     differences: [
       {
         severity: "missing-feature",
@@ -1342,7 +1427,7 @@ export const visuals: Visual[] = [
     where: where(335),
     shows:
       "Left, 'Seven-planet ring, Center: 200 planets, about 0.8 of Jupiter': a tilted dashed orbit with seven 'Planet-sized lattices' turning around an orange center, and three clock spots highlighted in turn: one held just outside a planet, one on that planet, one fixed on the central mass. Right, 'TEMPORAL DRAG, Microseconds per distant hour': Held outside a planet 14.4 µs/h, Standing on a planet 24.0 µs/h, On the central mass 68.3 µs/h (constant). Footer: 'After a 300 km nudge the spacing wobbled by 3.4% and never grew over 36 orbits.' No axes, no controls.",
-    live: "A 3D plot in meters: the dashed shared orbit, the seven planet-sized lattices turning around the center ('Center: 200 planets'), and the three clock spots with the same three readouts in their labels (14.4, 24.0, 68.3 µs/h).",
+    live: "A 3D plot in meters: the dashed shared orbit, the seven green planet-sized lattices turning continuously around the orange center ('Center: 200 planets'), and the three clock spots in the card's colours with the same three readouts in their labels (14.4, 24.0, 68.3 µs/h).",
     differences: [
       {
         severity: "missing-feature",

@@ -2,11 +2,12 @@
 // The expected demo list is derived from his files (time_machine.html, lab/viewer.js,
 // lab/toolkit.js); the plots run against his unmodified lab scripts in a node vm.
 import { describe, expect, it } from "vitest";
+import { sampleColormap } from "@/plot/colormap";
 import type { Series } from "@/plot/contract";
 import { hisClosure, hisProgram, hisText, topLevel } from "../his-source";
 import { nodeLab, nodePage, readRepoFile } from "../lab-node";
 import { defaultParams, makeSpec, plotDefs } from "../plots";
-import { defs, LEVEL_TITLES, lagText, visuals } from "./tka";
+import { defs, fieldFrame, LEVEL_TITLES, lagText, visuals } from "./tka";
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
@@ -202,7 +203,7 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
         if (d.severity === "value") expect(d.text, v.id).toMatch(/^His material:/);
     // every plot of this group is used by some Visual
     const used = new Set(visuals.flatMap((v) => v.plots));
-    for (const d of defs) expect(used.has(d.id), d.id).toBe(true);
+    for (const d of defs) if (!d.unlisted) expect(used.has(d.id), d.id).toBe(true);
   });
 
   it("every slider opens on his page-load default", () => {
@@ -248,6 +249,10 @@ describe("tka covers every toolkit demo of levels 1-11", () => {
       rocking: 0,
       light: 0,
       limit: 0.75,
+      // his view select opens on the warped lattice, his field on "both" (viewer.js:16)
+      style: 0,
+      layer: 3,
+      detail: 1,
     };
     for (const d of defs)
       for (const p of d.params ?? []) {
@@ -379,33 +384,110 @@ describe("tka plots build from his functions", () => {
   const sideOf = (c: { viewExtent?: number; extent: number; near: number }) =>
     c.viewExtent || 1.06 * Math.max(c.extent, Math.min(1.35 * c.extent, c.near));
 
+  it("toolkit-level-scene field styles: every style and layer draws, arrows and lines follow his own field", {
+    timeout: 300_000,
+  }, () => {
+    const scene = (q: Record<string, number>, t = 0.9) => build("toolkit-level-scene", q, t);
+    for (const [level, layers] of [
+      [1, [0, 1, 2, 3]],
+      [10, [4]],
+    ] as const)
+      for (const layer of layers)
+        for (const style of [0, 1, 2, 3, 4]) {
+          const s = scene({ level, layer, style });
+          checkSeries(`toolkit-level-scene L${level} style ${style} layer ${layer}`, s);
+          expect(s.some((v) => v.kind === "vectors" || v.kind === "surface" || v.kind === "line")).toBe(true);
+        }
+    // magnetic field lines: each sampled segment runs along his summed source field at its midpoint
+    const p = { ...defaultParams(def("toolkit-level-scene")), level: 1, layer: 1, style: 2 };
+    const f = fieldFrame(get, p, 0.9);
+    const set = f.instant;
+    const sources = set.list.filter((s: { smeared?: boolean }) => !s.smeared);
+    const fieldB = (x: number[]) =>
+      sources.reduce(
+        (b: number[], s: { at?: unknown }) => {
+          const v = s.at ? T.field({ list: [s], t: set.t }, x, true) : T.fieldOf(s, x);
+          return b.map((u, i) => u + v[i]);
+        },
+        [0, 0, 0],
+      );
+    const lines = lp(labelled(scene({ level: 1, layer: 1, style: 2 }), "Field lines of his B"));
+    let checked = 0;
+    for (let k = 0; k + 1 < lines.x.length && checked < 40; k += 7) {
+      const a = [lines.x[k], lines.y[k], lines.z[k]] as number[];
+      const b = [lines.x[k + 1], lines.y[k + 1], lines.z[k + 1]] as number[];
+      if (![...a, ...b].every(Number.isFinite)) continue;
+      const d = b.map((v, i) => (v - (a[i] as number)) * f.side);
+      const mid = a.map((v, i) => ((v + (b[i] as number)) / 2) * f.side);
+      const bm = fieldB(mid);
+      const cos =
+        Math.abs(d.reduce((s, v, i) => s + v * (bm[i] as number), 0)) /
+        (Math.hypot(...d) * Math.hypot(...bm));
+      expect(cos, `segment ${k}`).toBeGreaterThan(0.99);
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(20);
+    // gravity arrows point toward slower clocks: his sampledField rises along each arrow
+    const sample = get<(v: object) => (f: object, q: number[]) => number>("his:sampledField|field")({
+      field: "gravity",
+    });
+    const fg = fieldFrame(get, { ...p, layer: 0, style: 1 }, 0.9);
+    const arrows = scene({ level: 1, layer: 0, style: 1 }).find((v) => v.kind === "vectors");
+    if (arrows?.kind !== "vectors") throw new Error("no arrows");
+    let rising = 0;
+    let total = 0;
+    for (let k = 0; k < arrows.origins.length / 3; k += 11) {
+      const o = [0, 1, 2].map((i) => (arrows.origins[3 * k + i] as number) * fg.side);
+      const d = [0, 1, 2].map((i) => (arrows.dirs[3 * k + i] as number) * fg.side);
+      if (Math.hypot(...d) < 1e-9 * fg.side) continue;
+      const step = d.map((v) => (0.05 * v) / Math.hypot(...d));
+      const before = sample(
+        fg,
+        o.map((v, i) => v - (step[i] as number)),
+      );
+      const after = sample(
+        fg,
+        o.map((v, i) => v + (step[i] as number)),
+      );
+      total++;
+      if (after > before) rising++;
+    }
+    expect(total).toBeGreaterThanOrEqual(20);
+    expect(rising / total).toBeGreaterThan(0.95);
+  });
+
   it("toolkit-level-scene draws labReadings.frame bodies at every level, with his clock numbers", {
     timeout: 60_000,
   }, () => {
     const counts = [10, 80, 4480, 0, 2, 8, 13, 24, 216, 88, 264];
-    for (let level = 1; level <= 11; level++) {
-      const t = 1.7;
-      const series = build("toolkit-level-scene", { level }, t);
-      checkSeries(`scene L${level}`, series);
-      const c = defaults(level);
-      const period = c.kind === "chamber" ? Math.min(c.period, 4 / T.defaultSpin(c)) : c.period;
-      const bodies: { p: number[]; type: string }[] = R.frame(c, ((t / 9.5) % 1) * period).bodies;
-      expect(bodies.length).toBe(counts[level - 1]);
-      const drawn = series
-        .filter(
-          (s) =>
-            s.kind === "points" && /^\d+ (heavy|central|orbiting e|planet|Level 6|orbiting u)/.test(s.label),
-        )
-        .map(lp);
-      expect(drawn.reduce((n, s) => n + s.x.length, 0)).toBe(bodies.length);
-      const type = bodies[0]?.type;
-      if (type) {
-        const first = drawn[0];
-        const b = bodies.find((q) => q.type === type);
-        expect(first?.x[0]).toBe((b?.p[0] ?? 0) / sideOf(c));
-        expect(first?.z[0]).toBe((b?.p[2] ?? 0) / sideOf(c));
+    for (let level = 1; level <= 11; level++)
+      for (const t of [1.7, 0.4, 6.2, 9.5 + 3.1]) {
+        const series = build("toolkit-level-scene", { level }, t);
+        checkSeries(`scene L${level}`, series);
+        const c = defaults(level);
+        const period = c.kind === "chamber" ? Math.min(c.period, 4 / T.defaultSpin(c)) : c.period;
+        const bodies: { p: number[]; type: string }[] = R.frame(c, ((t / 9.5) % 1) * period).bodies;
+        expect(bodies.length).toBe(counts[level - 1]);
+        const drawn = series
+          .filter(
+            (s) =>
+              s.kind === "points" &&
+              /^\d+ (heavy|central|orbiting e|planet|Level 6|orbiting u)/.test(s.label),
+          )
+          .map(lp);
+        expect(drawn.reduce((n, s) => n + s.x.length, 0)).toBe(bodies.length);
+        const type = bodies[0]?.type;
+        if (type) {
+          const first = drawn[0];
+          const b = bodies.find((q) => q.type === type);
+          expect(first?.x[0]).toBe((b?.p[0] ?? 0) / sideOf(c));
+          expect(first?.z[0]).toBe((b?.p[2] ?? 0) / sideOf(c));
+          // every drawn body of that kind, not just the first, sits at his frame's position
+          const all = bodies.filter((q) => q.type === type);
+          expect(first?.x).toEqual(all.map((q) => (q.p[0] ?? 0) / sideOf(c)));
+          expect(first?.y).toEqual(all.map((q) => (q.p[1] ?? 0) / sideOf(c)));
+        }
       }
-    }
     // printed on his page: Level 4 cavity 3.453 µs/h and nearby 2.308 µs/h; Level 9 2,250 s/h; Level 10 2,517 s/h
     expect(labelled(build("toolkit-level-scene", { level: 4 }), "Inner cavity surface").label).toContain(
       "3.453 µs/h",
@@ -808,16 +890,28 @@ describe("tka plots build from his functions", () => {
       if (lines?.kind !== "line" || moments?.kind !== "line") throw new Error(`L${level}: no lines`);
       const wl = want.filter((w) => !white(w));
       const wm = want.filter(white);
-      expect(lines.x.length).toBe(3 * wl.length);
       expect(moments.x.length).toBe(3 * wm.length);
+      // the joined runs, back into his segments: each finite pair is one, coloured at its end
+      const segs: { k: number; i: number }[] = [];
+      for (let i = 1; i < lines.x.length; i++)
+        if (Number.isFinite(lines.x[i - 1] as number) && Number.isFinite(lines.x[i] as number))
+          segs.push({ k: segs.length, i });
+      expect(segs.length).toBe(wl.length);
+      expect(lines.x.length).toBeLessThan(2 * wl.length);
       // his line counts: 58 at level 1, 146 at level 2, 96 at level 3
       expect(lines.label).toContain(`${[58, 146, 96][level - 1]} field lines`);
       const step = Math.max(1, Math.floor(wl.length / 25));
       for (let k = 0; k < wl.length; k += step) {
         const w = wl[k] as number[];
-        expect(lines.x[3 * k]).toBe((w[0] as number) / f.side);
-        expect(lines.y[3 * k + 1]).toBe((w[4] as number) / f.side);
-        expect(lines.z?.[3 * k + 1]).toBe((w[5] as number) / f.side);
+        // his colour for the segment, back out of the engine's field-magnetic map at our c
+        expect(lines.colormap).toBe("field-magnetic");
+        const j = (segs[k] as { i: number }).i;
+        const rgb = sampleColormap("field-magnetic", lines.c?.[j] as number);
+        for (const i of [0, 1, 2])
+          expect(Math.abs((rgb[i] as number) * 255 - (w[6 + i] as number))).toBeLessThanOrEqual(2);
+        expect(lines.x[j - 1]).toBe((w[0] as number) / f.side);
+        expect(lines.y[j]).toBe((w[4] as number) / f.side);
+        expect(lines.z?.[j]).toBe((w[5] as number) / f.side);
       }
     }
     // 24 segments of the level 1 lines run along his field at their midpoint (his midpoint rule)
@@ -837,13 +931,15 @@ describe("tka plots build from his functions", () => {
     );
     if (lines?.kind !== "line") throw new Error("no lines");
     const side = sideOf(c);
-    const n = lines.x.length / 3;
+    const ends: number[] = [];
+    for (let i = 1; i < lines.x.length; i++)
+      if (Number.isFinite(lines.x[i - 1] as number) && Number.isFinite(lines.x[i] as number)) ends.push(i);
+    const n = ends.length;
     let checked = 0;
     for (let k = 0; k < n && checked < 24; k += Math.floor(n / 24)) {
-      const a = [lines.x[3 * k], lines.y[3 * k], lines.z?.[3 * k]].map((v) => (v as number) * side);
-      const b = [lines.x[3 * k + 1], lines.y[3 * k + 1], lines.z?.[3 * k + 1]].map(
-        (v) => (v as number) * side,
-      );
+      const j = ends[k] as number;
+      const a = [lines.x[j - 1], lines.y[j - 1], lines.z?.[j - 1]].map((v) => (v as number) * side);
+      const b = [lines.x[j], lines.y[j], lines.z?.[j]].map((v) => (v as number) * side);
       const d = b.map((v, i) => v - (a[i] as number));
       const len = Math.hypot(...d);
       const ba = fieldAt(a);
@@ -1004,9 +1100,9 @@ describe("tka plots build from his functions", () => {
         at.forEach((i, k) => {
           const w = want[n]?.[k] as number;
           // the lane is his δD scaled to its own largest |δD|, so ratios to the largest sample match
-          if (top) expect(l?.x[i]).toBe((period * i) / 256);
-          if (!top) expect(l?.y[i]).toBe(0);
-          else expect(Math.sign(l?.y[i] ?? 0)).toBe(Math.sign(w));
+          if (top) expect(l?.x[2 * i]).toBe((period * i) / 256);
+          if (!top) expect(l?.y[2 * i]).toBe(0);
+          else expect(Math.sign(l?.y[2 * i] ?? 0)).toBe(Math.sign(w));
         });
       });
       const mean = page(`clockLoss(data.${key})`);

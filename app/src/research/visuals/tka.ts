@@ -5,7 +5,17 @@
 // arguments the viewer passes. Readouts the viewer computes with math typed inline are left out and
 // named in each Visual's `reason`.
 import type { Series } from "@/plot/contract";
-import { type Any, grid, type LabGetter, lin, memo, memoLast, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  grid,
+  type LabGetter,
+  lin,
+  memo,
+  memoLast,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import type { Difference, Visual } from "./types";
 
 const TM = "time_machine.html";
@@ -336,6 +346,8 @@ function chargeRider(get: LabGetter, c: Controls): string {
 }
 /** The 3D stage of one level: bodies, guides and the two probes inside the view (renderMap). */
 function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
+  // his well view draws the bodies at the well's depth; the surface alone keeps the depth honest
+  if (pick(FIELD_STYLES, p.style ?? 0) === "well") return styledField(get, p, t);
   const { L, E } = libs(get);
   const c = controls(p);
   const s = stage(get, c, t, p.tesla ?? 1);
@@ -448,8 +460,9 @@ function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
         ),
       );
   }
-  // his default view: the warped lattice of the temporal field (paintLattice with field 'both')
-  out.push(...latticeSeries(get, "both", c, t, tesla));
+  // his default view: the warped lattice of the temporal field (paintLattice with field 'both');
+  // Style and Layer pick any of his other views
+  out.push(...styledField(get, p, t));
   return out;
 }
 
@@ -471,6 +484,8 @@ const SCENE_HIS = [
 ];
 const SCENE_NOTE =
   "Positions are his, divided by the viewer's half-width for that level (the first body label gives the unit in metres) so one box fits every level. Dot sizes are not to scale. One loop is his 9.5 s play loop over the window in the label; levels 1-3 show the first 2 s of the 5 s breathing cycle, as his viewer does. Probe readings are labReadings.layers(...).total at his probe points at this instant (levels 8-11: labReadings.levelEightProbes).";
+const STYLE_NOTE =
+  "Style and Layer pick the field drawn around the formation (his field buttons and views). Warped lattice, contour slices and the well are his own paintLattice, paintSlices and paintWell; the well's surface is his height function, sampled on a finer grid with Resolution. Vector field: at each node his lattice pull (0.6·cell·tanh(5|∇|)/|∇| along the gradient of his normalized field), or for the magnetic layer the direction of his summed source field B with length shaded by log |B| as his field lines are. Field lines: classical RK4 through his B (magnetic layer) or along the gradient of his normalized field, which is sampled with his sampledField on his lattice's 9³ nodes (×Resolution) over his lattice span and read between samples by trilinear interpolation; that interpolation and the denser sampling are plotting refinements, not his math.";
 const SCENE_CALLS =
   "labReadings.frame(cfg, phase·period).bodies/.tracks; fieldLab.samplePoints(cfg, phase, nearRadius(near), farRadius(distance), 0, 'surface'); labReadings.layers(cfg, scene, labReadings.sources(cfg, t, temporalSources.defaultSpin(cfg), tesla, scene, cfg.kind!=='chamber'), point).total";
 
@@ -678,8 +693,10 @@ const segLine = (
   side: number,
   pal: string,
   extra: Partial<Series> = {},
+  join = false,
 ) => {
   const signed = pal === "magenta-green";
+  if (join) return joined(label, segs, side, pal, extra);
   const n = segs.length * 3;
   const x = new Float64Array(n);
   const y = new Float64Array(n);
@@ -708,6 +725,49 @@ const segLine = (
     ...extra,
   } as Series;
 };
+/**
+ * His segments as polylines: a segment starting where the last one ended continues the run, so a
+ * traced line is one stroke instead of beads. Each vertex carries the colour of the segment ending there.
+ */
+function joined(
+  label: string,
+  segs: Drawn["segs"],
+  side: number,
+  pal: string,
+  extra: Partial<Series>,
+): Series {
+  const x: number[] = [];
+  const y: number[] = [];
+  const z: number[] = [];
+  const v: number[] = [];
+  const push = (q: P3, c: number) => {
+    x.push((q[0] ?? 0) / side);
+    y.push((q[1] ?? 0) / side);
+    z.push((q[2] ?? 0) / side);
+    v.push(c);
+  };
+  let last: P3 | null = null;
+  for (const s of segs) {
+    const c = typeof s.v === "number" ? s.v : Number.NaN;
+    if (!last || s.a[0] !== last[0] || s.a[1] !== last[1] || s.a[2] !== last[2]) {
+      if (last) push([Number.NaN, Number.NaN, Number.NaN], Number.NaN);
+      push(s.a, c);
+    }
+    push(s.b, c);
+    last = s.b;
+  }
+  return {
+    kind: "line",
+    label,
+    x,
+    y,
+    z,
+    c: v,
+    colormap: pal,
+    cRange: pal === "magenta-green" ? [-1, 1] : [0, 1],
+    ...extra,
+  } as Series;
+}
 /** His warped lattice (paintLattice) of one layer: frame edges and the inner segments by value. */
 function latticeSeries(get: LabGetter, layer: string, c: Controls, t: number, tesla: number): Series[] {
   const d = memoLast(get, `tka-lattice-${layer}`, `${JSON.stringify(c)}-${tesla}-${frameTime(t)}`, () =>
@@ -776,6 +836,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
   return [
     {
       id: `toolkit-layer-${layer.slug}-lattice`,
+      unlisted: true,
       title: `${layer.title}: warped lattice`,
       topics,
       source: { file: VIEWER, lines: [660, 690] },
@@ -785,7 +846,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       dims: 3,
       animate: true,
       axes: unitBox(),
-      note: `${words} His default view: his paintLattice samples a 3D grid over ±0.66 of the view, normalizes it, and pulls each node toward slower clocks (or stronger interference); every segment is drawn where he draws it, coloured by its normalized value. Plays his 9.5 s loop in 48 steps.`,
+      note: `${words} His default view: his paintLattice samples a 3D grid over ±0.66 of the view, normalizes it, and pulls each node toward slower clocks (or stronger interference); every segment is drawn where he draws it, coloured by its normalized value. Plays his 9.5 s loop continuously.`,
       series: (get, p, t) => {
         const c = layerControls(p, layer);
         const out = latticeSeries(get, layer.key, c, t, p.tesla);
@@ -806,12 +867,13 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
     },
     {
       id: `toolkit-layer-${layer.slug}-well`,
+      unlisted: true,
       title: `${layer.title}: clock-rate well`,
       topics,
       source: { file: VIEWER, lines: [693, 716] },
-      calls: calls("paintWell"),
+      calls: `${calls("paintWell")}; surface f.surface on his node grid × detail`,
       his: ["paintWell|field|element", "lag"],
-      params,
+      params: [...params, RESOLUTION],
       dims: 3,
       animate: true,
       axes: {
@@ -822,12 +884,12 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
           range: [-1, 1], // same span as x and y, so his well keeps its true depth (0.6 of the half-width)
         },
       },
-      note: `${words} His well view over the orbital plane: his paintWell lays the grid, normalizes it and sets each node's depth; the surface is his own height function f.surface at his nodes. Plays his 9.5 s loop in 48 steps.`,
+      note: `${words} His well view over the orbital plane: his paintWell lays the grid, normalizes it and sets each node's depth; the surface is his own height function f.surface at his nodes. Plays his 9.5 s loop continuously.`,
       series: (get, p, t) =>
-        memoLast(get, `tka-well-${layer.key}`, `${key(p, t)}`, () => {
+        memoLast(get, `tka-well-${layer.key}`, `${key(p, t)}-${p.detail}`, () => {
           const d = paintOnce(get, "paintWell", layer.key, layerControls(p, layer), frameTime(t), p.tesla);
           const cols = Math.round(Math.sqrt(d.polys.length));
-          const n = cols + 1;
+          const n = detailed(p, cols + 1);
           const side = d.f.side;
           const z = d.norm
             ? grid([-1, 1], [-1, 1], n, n, (a, b) => d.f.surface(a * side, b * side) / side)
@@ -849,6 +911,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
     },
     {
       id: `toolkit-layer-${layer.slug}-slices-3d`,
+      unlisted: true,
       title: `${layer.title}: contour slices`,
       topics,
       source: { file: VIEWER, lines: [731, 756] },
@@ -869,7 +932,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       dims: 3,
       animate: true,
       axes: unitBox(),
-      note: `${words} His contour slices view: his paintSlices samples the planes, normalizes them and traces his contour cuts with his marching squares; every segment is drawn where he draws it, coloured by its cut. Plays his 9.5 s loop in 48 steps.`,
+      note: `${words} His contour slices view: his paintSlices samples the planes, normalizes them and traces his contour cuts with his marching squares; every segment is drawn where he draws it, coloured by its cut. Plays his 9.5 s loop continuously.`,
       series: (get, p, t) =>
         memoLast(get, `tka-slices3-${layer.key}`, `${p.slice}-${key(p, t)}`, () => {
           const slice = pick(SLICES, p.slice ?? 0);
@@ -897,10 +960,11 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
     },
     {
       id: `toolkit-layer-${layer.slug}-slice-map`,
+      unlisted: true,
       title: `${layer.title}: slice heat map`,
       topics,
       source: { file: VIEWER, lines: [731, 756] },
-      calls: `${calls("paintSlices")} with element('slice').value = slice; heat map = his normalizer's f(sampledField(f, labCamera.plane(slice, u, v))), contours at his cuts`,
+      calls: `${calls("paintSlices")} with element('slice').value = slice; heat map = his normalizer's f(sampledField(f, labCamera.plane(slice, u, v))) on a (40·detail + 1)² grid, contours at his cuts`,
       his: ["paintSlices|field|element", "paintSlices", "sampledField|field", "lag"],
       params: [
         ...params,
@@ -913,6 +977,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
           value: 1,
           options: sliceOptions.slice(1),
         },
+        RESOLUTION,
       ],
       animate: true,
       axes: {
@@ -921,7 +986,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       },
       note: `${words} One of his slice planes flat, as his “Look down” shows it: his own contour segments (paintSlices with his marching squares at his cuts) drawn in the plane, over a heat map of his normalized value (the scale his view colours and contours by: ${signed ? "−1 opposed … +1 aligned" : "0 … 1 on his log scale"}), with contour lines at his cuts; the legend's physical range is in the label. Plane axes are his labCamera.plane axes (orbital plane x, y; X–Z x, z; Y–Z y, z).`,
       series: (get, p, t) =>
-        memoLast(get, `tka-slicemap-${layer.key}`, `${p.slice}-${key(p, t)}`, () => {
+        memoLast(get, `tka-slicemap-${layer.key}`, `${p.slice}-${p.detail}-${key(p, t)}`, () => {
           const slice = pick(SLICES, p.slice ?? 1);
           const c = layerControls(p, layer);
           const d = paintOnce(get, "paintSlices", layer.key, c, frameTime(t), p.tesla, slice);
@@ -930,18 +995,19 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
             get<(v: Any) => (f: Any, q: P3) => number>("his:sampledField|field")({ field: layer.key }),
           );
           const side = d.f.side;
+          const n = detailed(p, 41);
           const v = d.norm
-            ? grid([-1, 1], [-1, 1], 41, 41, (a, b) => {
+            ? grid([-1, 1], [-1, 1], n, n, (a, b) => {
                 const w = sample(d.f, plane(slice, a * side, b * side));
                 return Number.isFinite(w) ? d.norm.f(w) : Number.NaN;
               })
-            : new Float32Array(41 * 41).fill(Number.NaN);
+            : new Float32Array(n * n).fill(Number.NaN);
           return [
             {
               kind: "heatmap",
               label: `${LEVEL_TITLES[d.f.config.level]} · ${legendText(get, layer, d.norm)} · 1 unit = ${distText(side)}`,
-              nx: 41,
-              ny: 41,
+              nx: n,
+              ny: n,
               x: [-1, 1],
               y: [-1, 1],
               v,
@@ -954,6 +1020,338 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
         }),
     },
   ];
+}
+
+// --- One field plot, many styles ----------------------------------------------------------------
+// Leo: one Style choice (his lattice, arrows, field lines, slices, well) and one Layer choice (his
+// field buttons) instead of a plot per combination. Every value is his: sampledField and normalizer
+// from lab/viewer.js run unmodified, his source fields for the magnetic arrows and lines.
+const FIELD_STYLES = ["lattice", "vectors", "lines", "slices", "well"] as const;
+const styleParam = {
+  id: "style",
+  label: "Style",
+  min: 0,
+  max: 4,
+  step: 1,
+  value: 0,
+  options: opts(
+    "Warped lattice (his)",
+    "Vector field",
+    "Field lines",
+    "Contour slices (his)",
+    "Clock-rate well (his)",
+  ),
+};
+const layerParam = (value = 3) => ({
+  id: "layer",
+  label: "Layer (his field buttons)",
+  min: 0,
+  max: FIELD_LAYERS.length - 1,
+  step: 1,
+  value,
+  options: FIELD_LAYERS.map((l, i) => ({ value: i, label: l.button })),
+});
+const sliceParam = {
+  id: "slice",
+  label: "slice (his #slice)",
+  min: 0,
+  max: 3,
+  step: 1,
+  value: 0,
+  options: sliceOptions,
+};
+
+/** His sampledField and normalizer with `field` bound to one layer. */
+function hisSampler(get: LabGetter, layer: string) {
+  return memo(get, `tka-sampler-${layer}`, () => ({
+    sample: get<(v: Any) => (f: Any, q: P3) => number>("his:sampledField|field")({ field: layer }),
+    normalize: get<(v: Any) => (values: number[]) => Any>("his:normalizer|field")({ field: layer }),
+  }));
+}
+
+/** His field on an m³ cube over ±half of the view, normalized his way; flat index (k·m + j)·m + i. */
+function fieldCube(get: LabGetter, layer: string, f: Any, m: number, half: number) {
+  const { sample, normalize } = hisSampler(get, layer);
+  const raw = new Float64Array(m * m * m);
+  const at = (i: number) => -half + (2 * half * i) / (m - 1);
+  for (let k = 0, q = 0; k < m; k++)
+    for (let j = 0; j < m; j++)
+      for (let i = 0; i < m; i++, q++) {
+        const v = sample(f, [at(i), at(j), at(k)]);
+        raw[q] = typeof v === "number" ? v : Number.NaN;
+      }
+  const norm = normalize(Array.from(raw));
+  const level = new Float64Array(raw.length);
+  for (let q = 0; q < raw.length; q++) level[q] = norm ? norm.f(raw[q]) : 0;
+  return { level, norm, m, half };
+}
+type Cube = ReturnType<typeof fieldCube>;
+
+/** Trilinear value of the cube at a point (plotting refinement between his samples). */
+function cubeAt(c: Cube, p: P3): number {
+  const { m, half, level } = c;
+  const g = (v: number) => Math.max(0, Math.min(m - 1.000001, ((v + half) / (2 * half)) * (m - 1)));
+  const x = g(p[0] ?? 0);
+  const y = g(p[1] ?? 0);
+  const z = g(p[2] ?? 0);
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const k = Math.floor(z);
+  const fx = x - i;
+  const fy = y - j;
+  const fz = z - k;
+  const L = (a: number, b: number, cc: number) => level[(cc * m + b) * m + a] as number;
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  return lerp(
+    lerp(lerp(L(i, j, k), L(i + 1, j, k), fx), lerp(L(i, j + 1, k), L(i + 1, j + 1, k), fx), fy),
+    lerp(
+      lerp(L(i, j, k + 1), L(i + 1, j, k + 1), fx),
+      lerp(L(i, j + 1, k + 1), L(i + 1, j + 1, k + 1), fx),
+      fy,
+    ),
+    fz,
+  );
+}
+/** Gradient of the normalized field: toward slower clocks (or toward aligned interference). */
+function cubeGrad(c: Cube, p: P3): P3 {
+  const h = c.half / (c.m - 1);
+  return [0, 1, 2].map((a) => {
+    const lo = [...p];
+    const hi = [...p];
+    lo[a] = (lo[a] ?? 0) - h;
+    hi[a] = (hi[a] ?? 0) + h;
+    return (cubeAt(c, hi) - cubeAt(c, lo)) / (2 * h);
+  });
+}
+
+/** His magnetic field at a point: the sum his paintLines' fieldAt takes (viewer.js:763-774). */
+function hisB(get: LabGetter, f: Any): (x: P3) => P3 | null {
+  const { T } = libs(get);
+  const set = f.instant;
+  const many = set.list.length > 40;
+  const sources: Any[] = many
+    ? set.groups.filter((g: Any) => Math.hypot(...g.m) > 0).map((g: Any) => ({ p: g.p, r: g.r, m: g.m }))
+    : set.list.filter((s: Any) => !s.smeared);
+  return (x) => {
+    const b = [0, 0, 0];
+    for (const s of sources) {
+      const v = s.at ? T.field({ list: [s], t: set.t }, x, true) : T.fieldOf(s, x);
+      if (!v) return null;
+      b[0] += v[0];
+      b[1] += v[1];
+      b[2] += v[2];
+    }
+    return b;
+  };
+}
+
+/** Classical RK4 along a direction field, unit steps of h, both ways from a seed. */
+function streamline(
+  dir: (p: P3) => P3 | null,
+  seed: P3,
+  h: number,
+  steps: number,
+  inside: (p: P3) => boolean,
+): P3[] {
+  const unit = (p: P3): P3 | null => {
+    const d = dir(p);
+    if (!d) return null;
+    const n = Math.hypot(...d);
+    return n > 0 && Number.isFinite(n) ? d.map((v) => v / n) : null;
+  };
+  const run = (sign: number) => {
+    const out: P3[] = [];
+    let p = seed;
+    for (let s = 0; s < steps; s++) {
+      const k1 = unit(p);
+      if (!k1) break;
+      const k2 = unit(p.map((v, i) => v + (sign * h * (k1[i] as number)) / 2));
+      if (!k2) break;
+      const k3 = unit(p.map((v, i) => v + (sign * h * (k2[i] as number)) / 2));
+      if (!k3) break;
+      const k4 = unit(p.map((v, i) => v + sign * h * (k3[i] as number)));
+      if (!k4) break;
+      const q = p.map(
+        (v, i) =>
+          v +
+          ((sign * h) / 6) *
+            ((k1[i] as number) + 2 * (k2[i] as number) + 2 * (k3[i] as number) + (k4[i] as number)),
+      );
+      if (!inside(q)) break;
+      // a closed or stalled line: stop when it comes back on itself
+      if (out.length > 8 && Math.hypot(...q.map((v, i) => v - (seed[i] as number))) < h / 2) break;
+      out.push(q);
+      p = q;
+    }
+    return out;
+  };
+  return [...run(-1).reverse(), seed, ...run(1)];
+}
+
+/** Lines as one NaN-broken series, each point coloured by c(p). */
+function polylines(
+  label: string,
+  L: P3[][],
+  side: number,
+  c: (p: P3) => number,
+  pal: string,
+  extra: Partial<Series> = {},
+): Series {
+  const x: number[] = [];
+  const y: number[] = [];
+  const z: number[] = [];
+  const v: number[] = [];
+  for (const line of L) {
+    if (line.length < 2) continue;
+    for (const p of line) {
+      x.push((p[0] ?? 0) / side);
+      y.push((p[1] ?? 0) / side);
+      z.push((p[2] ?? 0) / side);
+      v.push(c(p));
+    }
+    x.push(Number.NaN);
+    y.push(Number.NaN);
+    z.push(Number.NaN);
+    v.push(Number.NaN);
+  }
+  return {
+    kind: "line",
+    label,
+    x,
+    y,
+    z,
+    c: v,
+    colormap: pal,
+    cRange: pal === "magenta-green" ? [-1, 1] : [0, 1],
+    ...extra,
+  } as Series;
+}
+
+/** His frame object for a plot's params at play time t (tests read his field from the same frame). */
+export const fieldFrame = (get: LabGetter, p: Any, t: number) =>
+  hisFrame(get, controls(p), frameTime(t), p.tesla ?? 1);
+
+/** The chosen style of the chosen layer, in the scene's units (÷ the view half-width). */
+function styledField(get: LabGetter, p: Any, t: number): Series[] {
+  const c = controls(p);
+  const layer = pick(FIELD_LAYERS, p.layer ?? 3);
+  const style = pick(FIELD_STYLES, p.style ?? 0);
+  const pal = hisPalette(layer.key);
+  const signed = layer.key === "overlap";
+  const tesla = p.tesla ?? 1;
+  const time = frameTime(t);
+  const detail = p.detail ?? 1;
+  const key = `${JSON.stringify(c)}-${tesla}-${time}-${detail}`;
+  if (style === "lattice") return latticeSeries(get, layer.key, c, t, tesla);
+  if (style === "slices")
+    return memoLast(get, "tka-style-slices", `${layer.key}-${p.slice ?? 0}-${key}`, () => {
+      const d = paintOnce(get, "paintSlices", layer.key, c, time, tesla, pick(SLICES, p.slice ?? 0));
+      const side = d.f.side;
+      const outline = d.polys.flatMap((q) => [...q, q[0] as P3, [Number.NaN, Number.NaN, Number.NaN]]);
+      const out: Series[] = [
+        path(
+          "His slice planes",
+          outline.map((q) => q.map((v) => v / side)),
+          { dashed: true },
+        ),
+      ];
+      if (d.segs.length) out.push(segLine(legendText(get, layer, d.norm), d.segs, side, pal));
+      return out;
+    });
+  if (style === "well")
+    return memoLast(get, "tka-style-well", `${layer.key}-${key}`, () => {
+      const d = paintOnce(get, "paintWell", layer.key, c, time, tesla);
+      const cols = Math.round(Math.sqrt(d.polys.length));
+      const n = detailed(p, cols + 1);
+      const side = d.f.side;
+      const z = d.norm
+        ? grid([-1, 1], [-1, 1], n, n, (a, b) => d.f.surface(a * side, b * side) / side)
+        : new Float32Array(n * n).fill(Number.NaN);
+      return [
+        {
+          kind: "surface",
+          label: `${legendText(get, layer, d.norm)} · well depth = −0.6 × his normalized value · ${n}² nodes (his ${cols + 1}²)`,
+          nx: n,
+          ny: n,
+          x: [-1, 1],
+          y: [-1, 1],
+          z,
+          colormap: pal,
+          range: signed ? [-0.6, 0.6] : [-0.6, 0],
+        },
+      ] as Series[];
+    });
+  return memoLast(get, `tka-style-${style}`, `${layer.key}-${key}`, () => {
+    const f = hisFrame(get, c, time, tesla);
+    const side: number = f.side;
+    const half = 0.66 * side; // his lattice's span
+    const magnetic = layer.key === "magnetic";
+    const B = magnetic && tesla > 0 ? hisB(get, f) : null;
+    const cube = fieldCube(get, layer.key, f, detailed({ detail }, 9), half);
+    const inside = (q: P3) => q.every((v) => Math.abs(v) <= half);
+    const legend = legendText(get, layer, cube.norm);
+    if (style === "vectors") {
+      const n = detailed({ detail }, 9);
+      const cell = (2 * half) / (n - 1);
+      const O: number[] = [];
+      const D: number[] = [];
+      const Q: P3[] = [];
+      for (let k = 0; k < n; k++)
+        for (let j = 0; j < n; j++)
+          for (let i = 0; i < n; i++) Q.push([-half + i * cell, -half + j * cell, -half + k * cell]);
+      // B arrows: his direction, length by log|B| over the grid as his paintLines shades (.35 + .65t, viewer.js:820-826)
+      const Bs = B ? Q.map((q) => B(q)) : [];
+      const logs = Bs.map((b) => (b ? Math.log(Math.hypot(...b)) : Number.NaN)).filter(Number.isFinite);
+      const llo = Math.min(...logs);
+      const lhi = Math.max(...logs);
+      Q.forEach((q, idx) => {
+        let d: P3 | null = null;
+        if (B) {
+          const b = Bs[idx];
+          const m = b ? Math.hypot(...b) : 0;
+          const tt = lhi > llo ? (Math.log(m) - llo) / (lhi - llo) : 0.5;
+          if (b && m) d = b.map((v) => (0.5 * cell * (0.35 + 0.65 * tt) * v) / m);
+        } else {
+          // his lattice pull: 0.6·cell·tanh(5|∇|)/|∇| along ∇ of his normalized value (viewer.js:670-673)
+          const g = cubeGrad(cube, q).map((v) => v * cell * 0.5);
+          const size = Math.hypot(...g);
+          if (size) d = g.map((v) => (0.6 * cell * Math.tanh(5 * size) * v) / size);
+        }
+        if (!d) return;
+        O.push((q[0] as number) / side, (q[1] as number) / side, (q[2] as number) / side);
+        D.push((d[0] as number) / side, (d[1] as number) / side, (d[2] as number) / side);
+      });
+      return [
+        {
+          kind: "vectors",
+          label: `${B ? "His magnetic field B (direction; length and colour by log |B|, as his field lines are shaded)" : `Pull toward ${signed ? "aligned interference" : "slower clocks"}: his lattice pull at every node`} · ${legend} · ${n}³ arrows`,
+          origins: new Float32Array(O),
+          dirs: new Float32Array(D),
+          // engine fields from tm-rust-engine d4a6263; ignored until research-app has them
+          colorBy: "magnitude",
+          colormap: pal,
+        } as unknown as Series,
+      ];
+    }
+    // field lines: RK4 through his B, or through ∇ of his normalized field (steepest climb in clock lag)
+    const k = detailed({ detail }, 3);
+    const seeds: P3[] = [];
+    const at = (a: number) => -half + (2 * half * (a + 0.5)) / k;
+    for (let a = 0; a < k; a++)
+      for (let b = 0; b < k; b++) for (let e = 0; e < k; e++) seeds.push([at(a), at(b), at(e)]);
+    const dir = B ?? ((q: P3) => cubeGrad(cube, q));
+    const h = half / (20 * Math.max(1, detail));
+    const L = seeds.map((s) => streamline(dir, s, h, 120 * Math.max(1, detail), inside));
+    return [
+      polylines(
+        `${B ? "Field lines of his B (RK4 through his source fields)" : `Field lines of his ${layer.button.toLowerCase()} (RK4 along its gradient)`} · ${legend} · ${L.length} seeds`,
+        L,
+        side,
+        (q) => cubeAt(cube, q),
+        pal,
+      ),
+    ];
+  });
 }
 
 // --- 2D helpers ------------------------------------------------------------------------------
@@ -1008,12 +1406,23 @@ export const defs: PlotDef[] = [
       "held-structures",
     ],
     source: { file: VIEWER, lines: [2247, 2281] },
-    calls: `cfg = level≤7 ? fieldLab.configuration(level, β, false, source) : level 8 ? labReadings.galaxy('cluster', {suns:1e12, hole:.01, radius:PC·2639.728456, unit:7}, β, source) : level 9 ? labReadings.einstein({size:10, unit:2}) : labReadings.stackWell({hold:'limit', size:1, layers:10, step:.3, family:'riding', frame:'cavity', turn:0, layout}); ${SCENE_CALLS}`,
-    params: [levelParam(), betaParam, sourceParam, teslaParam, nearParam, distanceParam],
+    calls: `cfg = level≤7 ? fieldLab.configuration(level, β, false, source) : level 8 ? labReadings.galaxy('cluster', {suns:1e12, hole:.01, radius:PC·2639.728456, unit:7}, β, source) : level 9 ? labReadings.einstein({size:10, unit:2}) : labReadings.stackWell({hold:'limit', size:1, layers:10, step:.3, family:'riding', frame:'cavity', turn:0, layout}); ${SCENE_CALLS}; field drawn by style (his view: lattice, vectors, lines, slices, well) of layer (his field button) with sampledField(f, p) and normalizer(values), slice for his #slice, detail for the sample density`,
+    params: [
+      levelParam(),
+      styleParam,
+      layerParam(),
+      betaParam,
+      sourceParam,
+      teslaParam,
+      nearParam,
+      distanceParam,
+      sliceParam,
+      RESOLUTION,
+    ],
     dims: 3,
     animate: true,
     axes: unitBox(),
-    note: SCENE_NOTE,
+    note: `${SCENE_NOTE} ${STYLE_NOTE}`,
     his: SCENE_HIS,
     series: (get, p, t) => sceneSeries(get, p, t),
   },
@@ -1249,7 +1658,7 @@ export const defs: PlotDef[] = [
     dims: 3,
     animate: true,
     axes: unitBox(),
-    note: "His “Magnetic field lines” view: his paintLines seeds lines on each magnet (and 18 golden-angle seeds between small magnets), traces them with his midpoint stepper and draws the moments as white arrows. Each segment is drawn where he draws it; his colour by log |B| is given as the |B| range. Above Level 3 his view draws no lines (the cubes' mirrored moments cancel), and at 0 T there is no field. Plays his 9.5 s loop in 48 steps.",
+    note: "His “Magnetic field lines” view: his paintLines seeds lines on each magnet (and 18 golden-angle seeds between small magnets), traces them with his midpoint stepper and draws the moments as white arrows. Each segment is drawn where he draws it, in his colour by log |B| (his legend range in the label), and consecutive segments are joined into one stroke; the heavy spheres are drawn as his view keeps them. Above Level 3 his view draws no lines (the cubes' mirrored moments cancel), and at 0 T there is no field. Plays his 9.5 s loop continuously.",
     series: (get, p, t) => {
       const c = controls(p);
       return memoLast(get, `tka-lines`, `${JSON.stringify(c)}-${p.tesla}-${frameTime(t)}`, () => {
@@ -1264,6 +1673,7 @@ export const defs: PlotDef[] = [
         const side = f.side;
         const white = (v: Any) => Array.isArray(v) && v[0] === 255 && v[1] === 255 && v[2] === 255;
         const magnets = f.stage.bodies.filter((b: Any) => b.type !== "body");
+        const spheres = f.stage.bodies.filter((b: Any) => b.type === "body");
         const out: Series[] = [
           pts(
             `${LEVEL_TITLES[c.level]} · ${magnets.length} magnets · 1 unit = ${distText(side)}`,
@@ -1271,6 +1681,15 @@ export const defs: PlotDef[] = [
             magnets.length > 100 ? 1.5 : 4,
           ),
         ];
+        // his view keeps drawing the heavy spheres under the lines
+        if (spheres.length)
+          out.push(
+            pts(
+              `${spheres.length} heavy spheres`,
+              spheres.map((b: Any) => (b.p as P3).map((v) => v / side)),
+              spheres.length > 100 ? 1.5 : 6,
+            ),
+          );
         const lines = segs.filter((s) => !white(s.v));
         const arrows = segs.filter((s) => white(s.v));
         if (!norm) {
@@ -1282,15 +1701,25 @@ export const defs: PlotDef[] = [
         }
         const fmt = (v: number) =>
           v >= 1e-3 ? `${get<(v: number) => string>("his:rounded")(v)} T` : `${v.toExponential(1)} T`;
-        out.push({
-          ...segLine(
+        // His paintLines hands each segment mix(palettes.magnetic, .35 + .65t) (viewer.js:826); find that
+        // position by running his own mix, so the engine's field-magnetic map paints his exact colour.
+        const at = memo(get, "tka-magnetic-mix", () => {
+          const mix = get<(stops: Any, t: number) => number[]>("his:mix");
+          const stops = get<Any>("his:palettes").magnetic;
+          const m = new Map<string, number>();
+          for (let k = 4000; k >= 0; k--) m.set(mix(stops, k / 4000).join(), k / 4000);
+          return m;
+        });
+        out.push(
+          segLine(
             `${norm.lines} field lines · Field strength: ${fmt(norm.min)} … ${fmt(norm.max)}`,
-            lines,
+            lines.map((s) => ({ ...s, v: Array.isArray(s.v) ? (at.get(s.v.join()) ?? Number.NaN) : s.v })),
             side,
             "field-magnetic",
+            {},
+            true,
           ),
-          c: undefined,
-        } as Series);
+        );
         if (arrows.length)
           out.push({
             ...segLine("Magnetic moments", arrows, side, "field-magnetic"),
@@ -1348,7 +1777,7 @@ export const defs: PlotDef[] = [
     topics: ["wells-and-waves", "time-chamber", "magnetic-sources", "field-interference"],
     source: { file: VIEWER, lines: [2347, 2385] },
     calls:
-      "data = his sampled(config, near, far, 0, 'surface', tesla, config.kind==='chamber'&&config.level===3 ? 40 : 160, spin, period) as setup() calls it (viewer.js:259); lanes = his deviation(data[probe].gravity|magnetic|overlap, t) and resolvedTotal(data[probe], t) at period·i/256 (renderWave), labels mean = data[probe].<lane>.mean, clockLoss(data[probe]); config = configuration(level, β, source), near = config.near, far = his farRadius(config, near, distance)",
+      "data = his sampled(config, near, far, 0, 'surface', tesla, config.kind==='chamber'&&config.level===3 ? 40 : 160, spin, period) as setup() calls it (viewer.js:259); lanes = his deviation(data[probe].gravity|magnetic|overlap, t) and resolvedTotal(data[probe], t) at period·i/(512·detail) (renderWave samples 256; his steps are among these), labels mean = data[probe].<lane>.mean, clockLoss(data[probe]); config = configuration(level, β, source), near = config.near, far = his farRadius(config, near, distance)",
     his: [
       "sampled",
       "deviation|viewState|phase",
@@ -1376,6 +1805,7 @@ export const defs: PlotDef[] = [
       sourceParam,
       teslaParam,
       distanceParam,
+      RESOLUTION,
     ],
     axes: {
       x: { label: "time in the displayed window", sym: "t", unit: "s" },
@@ -1384,63 +1814,73 @@ export const defs: PlotDef[] = [
     note: "His four lanes (Gravity, Magnetic field energy, Magnetic interference, Temporal field all combined) from his own sampled(), deviation() and resolvedTotal(): each lane is δD = D − D̄ at the probe, scaled to its own largest swing as his waterfall draws it; each label gives his “mean …” and “swing …”. A lane he marks “average only” or “steady” is flat.",
     series: (get, p) => {
       const c = controls(p);
-      return memo(get, `tka-trace-${JSON.stringify(c)}-${p.probe}-${p.tesla}-${p.distance}`, () => {
-        const s = stage(get, c, 0, p.tesla, 0);
-        const cfg = s.cfg;
-        const near = cfg.near;
-        const far = get<(c: Any, n: number, d: number) => number>("his:farRadius")(cfg, near, p.distance);
-        const data = get<(...a: Any[]) => Any>("his:sampled")(
-          cfg,
-          near,
-          far,
-          0,
-          "surface",
-          p.tesla,
-          cfg.kind === "chamber" && cfg.level === 3 ? 40 : 160,
-          s.spin,
-          s.period,
-        );
-        const probe = pick(["core", "near", "far"] as const, p.probe);
-        const ch = data[probe];
-        const bind = { viewState: { period: s.period }, phase: 0 };
-        const deviation = get<(v: Any) => (ch: Any, t: number) => number>("his:deviation|viewState|phase")(
-          bind,
-        );
-        const resolved = get<(v: Any) => (ch: Any, t: number) => number>("his:resolvedTotal|viewState|phase")(
-          bind,
-        );
-        const lag = get<(v: number | null) => string>("his:lag");
-        const clockLoss = get<(ch: Any) => number | null>("his:clockLoss");
-        const ts = Array.from({ length: 257 }, (_, i) => (s.period * i) / 256);
-        const lane = (name: string, delta: number[] | null, mean: number | null | undefined, sym?: "Lam") => {
-          const span = delta ? Math.max(...delta) - Math.min(...delta) : null;
-          const top = delta ? Math.max(...delta.map(Math.abs)) : 0;
-          const tag = span ? `swing ${lag(3600 * span)}` : delta ? "steady" : "average only";
-          return xy(
-            "line",
-            `${name}${mean != null ? ` · mean ${lag(3600 * mean)}` : ""} · ${tag}`,
-            ts,
-            delta ? delta.map((v) => (top ? v / top : 0)) : ts.map(() => 0),
-            sym ? { sym } : {},
+      return memo(
+        get,
+        `tka-trace-${JSON.stringify(c)}-${p.probe}-${p.tesla}-${p.distance}-${p.detail}`,
+        () => {
+          const s = stage(get, c, 0, p.tesla, 0);
+          const cfg = s.cfg;
+          const near = cfg.near;
+          const far = get<(c: Any, n: number, d: number) => number>("his:farRadius")(cfg, near, p.distance);
+          const data = get<(...a: Any[]) => Any>("his:sampled")(
+            cfg,
+            near,
+            far,
+            0,
+            "surface",
+            p.tesla,
+            cfg.kind === "chamber" && cfg.level === 3 ? 40 : 160,
+            s.spin,
+            s.period,
           );
-        };
-        const trace = (k: string) => (ch[k].delta ? ts.map((t) => deviation(ch[k], t)) : null);
-        const out = [
-          lane("Gravity", trace("gravity"), ch.gravity.mean),
-          lane("Magnetic field energy", trace("magnetic"), ch.magnetic.mean ?? ch.magneticMean),
-          lane("Magnetic interference", trace("overlap"), ch.overlap.mean ?? ch.overlapMean),
-        ];
-        if (ch.gravity.delta || ch.magnetic.delta || ch.overlap.delta)
-          out.push(
-            lane(
-              "Temporal field (all combined)",
-              ts.map((t) => resolved(ch, t)),
-              clockLoss(ch),
-              "Lam",
-            ),
+          const probe = pick(["core", "near", "far"] as const, p.probe);
+          const ch = data[probe];
+          const bind = { viewState: { period: s.period }, phase: 0 };
+          const deviation = get<(v: Any) => (ch: Any, t: number) => number>("his:deviation|viewState|phase")(
+            bind,
           );
-        return out;
-      });
+          const resolved = get<(v: Any) => (ch: Any, t: number) => number>(
+            "his:resolvedTotal|viewState|phase",
+          )(bind);
+          const lag = get<(v: number | null) => string>("his:lag");
+          const clockLoss = get<(ch: Any) => number | null>("his:clockLoss");
+          const n = detailed(p, 513);
+          const ts = Array.from({ length: n }, (_, i) => (s.period * i) / (n - 1));
+          const lane = (
+            name: string,
+            delta: number[] | null,
+            mean: number | null | undefined,
+            sym?: "Lam",
+          ) => {
+            const span = delta ? Math.max(...delta) - Math.min(...delta) : null;
+            const top = delta ? Math.max(...delta.map(Math.abs)) : 0;
+            const tag = span ? `swing ${lag(3600 * span)}` : delta ? "steady" : "average only";
+            return xy(
+              "line",
+              `${name}${mean != null ? ` · mean ${lag(3600 * mean)}` : ""} · ${tag}`,
+              ts,
+              delta ? delta.map((v) => (top ? v / top : 0)) : ts.map(() => 0),
+              sym ? { sym } : {},
+            );
+          };
+          const trace = (k: string) => (ch[k].delta ? ts.map((t) => deviation(ch[k], t)) : null);
+          const out = [
+            lane("Gravity", trace("gravity"), ch.gravity.mean),
+            lane("Magnetic field energy", trace("magnetic"), ch.magnetic.mean ?? ch.magneticMean),
+            lane("Magnetic interference", trace("overlap"), ch.overlap.mean ?? ch.overlapMean),
+          ];
+          if (ch.gravity.delta || ch.magnetic.delta || ch.overlap.delta)
+            out.push(
+              lane(
+                "Temporal field (all combined)",
+                ts.map((t) => resolved(ch, t)),
+                clockLoss(ch),
+                "Lam",
+              ),
+            );
+          return out;
+        },
+      );
     },
   },
   {
@@ -1516,7 +1956,7 @@ export const defs: PlotDef[] = [
     topics: ["time-chamber", "two-clocks"],
     source: { file: VIEWER, lines: [2360, 2366] },
     calls:
-      "limitData = his sampled(configuration(level, limit, source), near, far, 0, 'surface', 0, 48, spin, config.period || period); base = his sampled(configuration(level, 0, source), near, far, 0, 'surface', 1, steps, spin, period), far = his farRadius(config, near, distance) (setup, viewer.js:259-266); lane = (limitData[probe].gravity.mean − base[probe].gravity.mean) · fieldLab.load(limit·j/160, source)/fieldLab.load(limit, source) (renderWave, viewer.js:2362-2365)",
+      "limitData = his sampled(configuration(level, limit, source), near, far, 0, 'surface', 0, 48, spin, config.period || period); base = his sampled(configuration(level, 0, source), near, far, 0, 'surface', 1, steps, spin, period), far = his farRadius(config, near, distance) (setup, viewer.js:259-266); lane = (limitData[probe].gravity.mean − base[probe].gravity.mean) · fieldLab.load(limit·j/(160·detail), source)/fieldLab.load(limit, source) (renderWave, viewer.js:2362-2365)",
     his: ["sampled", "farRadius", "lag", "rounded"],
     params: [
       levelParam(),
@@ -1534,6 +1974,7 @@ export const defs: PlotDef[] = [
       },
       sourceParam,
       distanceParam,
+      RESOLUTION,
     ],
     heavy: true,
     axes: {
@@ -1546,7 +1987,7 @@ export const defs: PlotDef[] = [
     note: "His speed-sweep trace (#trace = “Chamber speed sweep”): three lanes of added gravitational lag from chamber kinetic energy, each on its own scale; each label is his “… at …c” readout.",
     series: (get, p) => {
       const c = controls({ ...p, beta: 0 });
-      return memo(get, `tka-sweep-${JSON.stringify(c)}-${p.limit}-${p.distance}`, () => {
+      return memo(get, `tka-sweep-${JSON.stringify(c)}-${p.limit}-${p.distance}-${p.detail}`, () => {
         const sampled = get<(...a: Any[]) => Any>("his:sampled");
         const lag = get<(v: number) => string>("his:lag");
         const rounded = get<(v: number) => string>("his:rounded");
@@ -1557,7 +1998,8 @@ export const defs: PlotDef[] = [
         const base = hisClocks(get, c, s, near, far, 1).data;
         const top = config(get, { ...c, beta: p.limit });
         const limitData = sampled(top, near, far, 0, "surface", 0, 48, s.spin, top.period || s.period);
-        const xs = Array.from({ length: 161 }, (_, j) => (p.limit * j) / 160);
+        const n = detailed(p, 161);
+        const xs = Array.from({ length: n }, (_, j) => (p.limit * j) / (n - 1));
         return (["core", "near", "far"] as const).map((k, i) => {
           const maximum = limitData[k].gravity.mean - base[k].gravity.mean;
           const delta = xs.map((b) => (maximum * L.load(b, c.source)) / L.load(p.limit, c.source));
@@ -1990,20 +2432,23 @@ export const defs: PlotDef[] = [
     topics: ["time-planet", "wells-and-waves", "rule-2"],
     source: { file: VIEWER, lines: [2844, 2850] },
     calls:
-      "fieldLab.gravity({...fieldLab.configuration(4, 0), pulse, period: 86400}, {scale: 1 + pulse·cos(2π i/96)}, 0, 0, 0) for pulse = 0 and 0.01, i = 0…95",
+      "fieldLab.gravity({...fieldLab.configuration(4, 0), pulse, period: 86400}, {scale: 1 + pulse·cos(2π i/96)}, 0, 0, 0) for pulse = 0 and 0.01, i = 0…95 in steps of 1/detail",
+    params: [RESOLUTION],
     axes: {
       x: { label: "time", sym: "t", unit: "hours" },
       y: { label: "cavity clock lag", sym: "Lam", unit: "s per hour" },
     },
-    note: "The 96 samples of one day his experiment takes; the clone of his Level 4 configuration is the one written in his viewer.",
-    series: (get) => {
+    note: "The 96 samples of one day his experiment takes (1× Resolution; finer adds samples between his); the clone of his Level 4 configuration is the one written in his viewer.",
+    series: (get, p) => {
       const { L } = libs(get);
       const steady = L.configuration(4, 0);
-      const xs = Array.from({ length: 96 }, (_, i) => (24 * i) / 96);
+      const n = Math.max(2, Math.round(96 * (p.detail ?? 1)));
+      const is = Array.from({ length: n }, (_, k) => (96 * k) / n);
+      const xs = is.map((i) => (24 * i) / 96);
       return [0, 0.01].map((pulse) => {
         const c = { ...steady, pulse, period: 86400 };
-        const y = xs.map(
-          (_, i) => 3600 * L.gravity(c, { scale: 1 + pulse * Math.cos((L.TAU * i) / 96) }, 0, 0, 0),
+        const y = is.map(
+          (i) => 3600 * L.gravity(c, { scale: 1 + pulse * Math.cos((L.TAU * i) / 96) }, 0, 0, 0),
         );
         return xy(
           "line",
@@ -2170,22 +2615,17 @@ const FIELD_SOURCES = [
   "lab/viewer.js:606 normalizer, :657 sampledField, :660 paintLattice, :693 paintWell, :731 paintSlices, :719 marching (run unmodified via his-source)",
 ];
 const FIELD_LIVE =
-  "Four plots per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on his magenta (adds energy) / green (removes it) map, symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
+  "On the level scene (Style and Layer choices; the old per-layer plot ids still open the same views): four views per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on his magenta (adds energy) / green (removes it) map, symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
 const FIELD_DIFFS: Difference[] = [
   C(
     "Each layer uses his own palette (viewer.js:585-592; interference his magenta-green); line widths and opacity do not follow the value.",
   ),
   C("x, y, z are divided by the viewer's half-width; his canvas has no axes."),
-  C("His four views of a layer are four plots here, and the layer buttons are separate plot sets."),
-  C("The loop is played in 48 steps (each step's grid is built once)."),
+  C(
+    "His view menu and field buttons are the level scene's Style and Layer choices; the old per-layer plot ids still open each view on its own.",
+  ),
   M("Bodies, guide curves and probe markers are not drawn on the layer plots (they are on the level scene)."),
   M("The legend's colour bar is not drawn; its title and range are in the label."),
-  M(
-    "Seen in the side-by-side shots (shots/field-compare-*.png): the engine does not yet draw the per-segment colour (`c`) of his lattice and contour segments or the heat map's `contours`, so his contour lines show in one colour and his sign colours (magenta adds, green removes) only on the heat map (the heat map's contours are drawn as his own segment lines instead). The data carries them.",
-  ),
-  M(
-    "Seen in the interference well shots: the engine colours a surface by its own height between that frame's min and max and ignores the series `range`. His well hangs down by −0.6 × his normalized value, so where interference adds energy (his magenta pits) our well shows green and his green ridges show magenta, and zero is not the middle colour. The depths equal his at every node; only the colour is flipped.",
-  ),
   C("The flat heat map keeps the plot panel's aspect, so his square plane can show as a rectangle."),
   C(
     "His perspective camera frames the scene closer than our axes (which span his whole view half-width), so the same lines and wells look larger on his canvas.",
@@ -2194,7 +2634,6 @@ const FIELD_DIFFS: Difference[] = [
     "Missing controls: magnet precession, probes, open component, fit view / look down, play / pause and the time slider.",
   ),
 ];
-const slugOf = (id: string) => (FIELD_LAYERS.find((l) => l.key === id) ?? FIELD_LAYERS[3]).slug;
 const layerEntry = (
   id: string,
   title: string,
@@ -2208,9 +2647,7 @@ const layerEntry = (
     live: FIELD_LIVE,
     differences: [...extra, ...FIELD_DIFFS],
     sources: [...sources, ...FIELD_SOURCES],
-    plots: (["lattice", "well", "slices-3d", "slice-map"] as const).map(
-      (v) => `toolkit-layer-${slugOf(id)}-${v}`,
-    ),
+    plots: ["toolkit-level-scene"],
   });
 const KIT_REASON =
   "The card numbers 99%, 98%, ≳ 3 × 10⁷ and ±2.5 × 10⁻¹² are text in lab/toolkit.js with no function behind them in the lab scripts; they are left out.";
@@ -2470,7 +2907,7 @@ export const visuals: Visual[] = [
     live: `His paintLattice run unmodified for each layer (and under every level scene for the temporal field). ${FIELD_LIVE}`,
     differences: FIELD_DIFFS,
     sources: ["lab/viewer.js:660 paintLattice", ...FIELD_SOURCES],
-    plots: FIELD_LAYERS.map((l) => `toolkit-layer-${l.slug}-lattice`),
+    plots: ["toolkit-level-scene"],
   }),
   tk("tk-view-well", "View: Clock-rate well", `${TM}:212`, {
     shows:
@@ -2481,7 +2918,7 @@ export const visuals: Visual[] = [
       ...FIELD_DIFFS,
     ],
     sources: ["lab/viewer.js:693 paintWell", ...FIELD_SOURCES],
-    plots: FIELD_LAYERS.map((l) => `toolkit-layer-${l.slug}-well`),
+    plots: ["toolkit-level-scene"],
   }),
   tk("tk-view-slices", "View: Contour slices", `${TM}:212`, {
     shows:
@@ -2492,22 +2929,19 @@ export const visuals: Visual[] = [
       ...FIELD_DIFFS,
     ],
     sources: ["lab/viewer.js:731 paintSlices", "lab/viewer.js:719 marching", ...FIELD_SOURCES],
-    plots: FIELD_LAYERS.flatMap((l) => [
-      `toolkit-layer-${l.slug}-slices-3d`,
-      `toolkit-layer-${l.slug}-slice-map`,
-    ]),
+    plots: ["toolkit-level-scene"],
   }),
   tk("tk-view-lines", "View: Magnetic field lines", `${TM}:212`, {
     shows:
       "Field lines of the chamber magnets at levels 1-3 (58 lines at level 1, 146 at level 2, 96 at level 3), seeded on each magnet, colored by log |B|, with white arrows for the magnetic moments and a legend in tesla; levels 4 and up show the note “No field lines at this scale…”, and 0 T shows “No magnetic field at 0 T.”",
-    live: "His paintLines run unmodified (his-source): his seeds on each magnet and the 18 golden-angle seeds, his midpoint tracer through temporalSources.field / fieldOf, his stop rules, every segment where he draws it, and his white moment arrows; his legend “Field strength” range in tesla in the label. Levels 4-11 and 0 T draw no lines, as his view. Plays his 9.5 s loop in 48 steps. Controls: level (all 11), chamber speed β, apply-to, magnet pole field.",
+    live: "His paintLines run unmodified (his-source): his seeds on each magnet and the 18 golden-angle seeds, his midpoint tracer through temporalSources.field / fieldOf, his stop rules, every segment where he draws it in his colour (his mix over his magnetic palette), joined into strokes, his white moment arrows and the heavy spheres; his legend “Field strength” range in tesla in the label. Levels 4-11 and 0 T draw no lines, as his view. Plays his 9.5 s loop continuously. Controls: level (all 11), chamber speed β, apply-to, magnet pole field.",
     differences: [
-      M(
-        "Segments are not coloured by log |B| (his blue ramp); only the |B| range is printed, and all lines show in one colour.",
+      C(
+        "Line widths and opacity do not follow |B| (the colour does, his mix of his magnetic palette); x, y, z are divided by the view's half-width.",
       ),
-      C("Line widths do not follow |B|; x, y, z are divided by the view's half-width."),
+      C("His segments are joined into continuous strokes where one starts at the last one's end."),
       M("Above Level 3 and at 0 T the label gives a short note, not his full map note."),
-      M("The heavy spheres, probes and legend colour bar are not drawn."),
+      M("The probes, orbit guides and legend colour bar are not drawn."),
       M("Missing controls: precession, probes, play / pause, time slider."),
     ],
     sources: [
@@ -2642,11 +3076,12 @@ export const visuals: Visual[] = [
   tk("tk-wave-trace", "Temporal wave trace", `${TM}:296`, {
     shows:
       "A 3D waterfall on canvas #waves: four lanes over one window (Gravity, Magnetic field energy, Magnetic interference, Temporal field all combined), each mean-removed on its own vertical scale with “mean …” and “swing …” labels and a cursor at the current phase. Controls: trace (clock-rate trace / chamber speed sweep), probe (surface-center, nearby (default), distant), reset view. Notes give the window and the radiation remark.",
-    live: "His lanes from his own sampled(), deviation(), resolvedTotal() and clockLoss() (run unmodified) at his 257 points over the window: each lane δD = D − D̄ scaled to its own largest swing, as his waterfall draws it, with his “mean …” and “swing …” / “steady” / “average only” in each label. Controls: level, probe (his options, default nearby), chamber speed β, apply-to, magnet pole field, far probe distance.",
+    live: "His lanes from his own sampled(), deviation(), resolvedTotal() and clockLoss() (run unmodified) at 513 points over the window (his 257 among them; Resolution sets it): each lane δD = D − D̄ scaled to its own largest swing, as his waterfall draws it, with his “mean …” and “swing …” / “steady” / “average only” in each label. Controls: level, probe (his options, default nearby), chamber speed β, apply-to, magnet pole field, far probe distance.",
     differences: [
       C("Lanes are overlaid on one 2D axis, each on its own scale; his are stacked in a 3D waterfall."),
       M("No cursor at the current phase (the plot does not play)."),
       M("Window and radiation notes are not shown."),
+      C("Sampled twice as finely as his 256 steps, through his points."),
       C("The trace select is not offered; the speed sweep is its own plot."),
     ],
     sources: [
@@ -2658,7 +3093,7 @@ export const visuals: Visual[] = [
   tk("tk-speed-sweep-trace", "Added gravitational lag across the speed range", `${TM}:297`, {
     shows:
       "With trace = “Chamber speed sweep”, three lanes (surface / center, nearby clock, distant clock) of added gravitational lag against chamber speed from 0 to the limit, with a cursor at the current speed and labels such as “3.915 as/h at 0.75c”, “2.77 as/h at 0.75c”, “2.66e-31 s/h at 0.75c” at level 1.",
-    live: "His three lanes: (his sampled() mean at the limit − his sampled() baseline mean) × fieldLab.load(β)/fieldLab.load(limit), β = limit·j/160, each on its own scale as his lanes, with his “… at …c” readouts in the labels. Controls: level, speed limit (his options), apply-to, far probe distance.",
+    live: "His three lanes: (his sampled() mean at the limit − his sampled() baseline mean) × fieldLab.load(β)/fieldLab.load(limit), β = limit·j/160 (finer with Resolution), each on its own scale as his lanes, with his “… at …c” readouts in the labels. Controls: level, speed limit (his options), apply-to, far probe distance.",
     differences: [
       C("Lanes are overlaid on one 2D axis, each on its own scale; his are stacked in a 3D waterfall."),
       M("No cursor at the current speed."),

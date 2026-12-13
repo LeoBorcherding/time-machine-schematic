@@ -71,8 +71,11 @@ function check(d: PlotDef, series: Series[]) {
       expect(s.x.length, `${d.id} ${s.label}`).toBeGreaterThan(0);
       expect(s.x.length).toBe(s.y.length);
       if (s.z) expect(s.z.length).toBe(s.x.length);
+      // a line may break at NaN (the engine starts a new run there); points may not
       let ok = true;
-      for (const v of [...s.x, ...s.y, ...(s.z ?? [])]) ok &&= Number.isFinite(v);
+      if (s.kind === "points") for (const v of [...s.x, ...s.y, ...(s.z ?? [])]) ok &&= Number.isFinite(v);
+      else for (const v of [...s.x, ...s.y, ...(s.z ?? [])]) ok &&= Number.isFinite(v) || Number.isNaN(v);
+      if (s.kind === "line") ok &&= Array.from(s.x).some(Number.isFinite);
       expect(ok, `${d.id} ${s.label}`).toBe(true);
     } else if (s.kind === "vectors") {
       expect(s.origins.length).toBe(s.dirs.length);
@@ -244,6 +247,7 @@ describe("sliders are his controls at his page-load values", () => {
     it(d.id, () => {
       const page = get<PageEval>(`page:${d.pages?.[0]}`);
       for (const q of d.params ?? []) {
+        if (q.id === "detail") continue; // the shared Resolution control is ours, not his
         const el = JSON.parse(
           page<string>(
             `(()=>{const e=document.getElementById(${JSON.stringify(q.id)});if(!e)return 'null';if(e.tagName==='SELECT'){const o=[...e.options];return JSON.stringify({select:o.map(x=>x.value),labels:o.map(x=>x.text.trim()),selected:o.findIndex(x=>x.defaultSelected)})}return JSON.stringify({tag:e.tagName,type:e.type,value:e.defaultValue,checked:e.defaultChecked,min:e.min,max:e.max,step:e.step})})()`,
@@ -847,6 +851,39 @@ describe("nested_component_wave_lab_live_orbit.html", () => {
       expect([xy(centre.at(-1)).x, xy(centre.at(-1)).y, xy(centre.at(-1)).z]).toEqual([[0], [0], [0]]);
     }
     expect(page<number[]>("orbitState(1,0).p")[0]).toBe(2.4);
+  });
+
+  it("trails are his chamberState over the last 0.12 s, sampled at 4×/2×/2× his steps; shells are his circle3", () => {
+    const d = def("wave-lab-network");
+    for (const [level, t, n] of [
+      [1, 0.9, 104],
+      [2, 4.2, 52],
+      [3, 7.7, 24],
+    ] as const) {
+      const p: Record<string, number> = { ...defaultParams(d), level };
+      const speed = Number(p.speed);
+      const s = d.series(get, p, t / speed);
+      const tr = xy(s.find((q) => q.label.startsWith("Gravity sphere trails")));
+      expect(tr.x.length).toBe((n + 2) * 6 * (level === 1 ? 1 : level === 2 ? 8 : 48));
+      expect(Number.isNaN(tr.x[n + 1])).toBe(true);
+      const T = ((t / speed) * speed) % 20;
+      for (const [k, j] of [
+        [0, 0],
+        [1, 13],
+        [2, n],
+      ] as const) {
+        const want = page<number[]>(
+          `(()=>{const t0=t;t=${T};const ch=chamberInstances(${level})[0],q=add(chamberState(t-.12*(1-${j}/${n}),ch.s,'traveling',true,true,ch.psi).out[${k}].p,ch.c);t=t0;return q})()`,
+        );
+        const i = k * (n + 2) + j;
+        expect([tr.x[i], tr.y[i], tr.z?.[i]]).toEqual(want);
+      }
+      const sh = xy(s.find((q) => q.label === "Chamber shells"));
+      const w = page<number[]>(
+        `(()=>{const t0=t;t=${T};const ch=chamberInstances(${level})[0],q=circle3(.4+a,X,Y,ch.s,p=>add(p,ch.c))[10];t=t0;return q})()`,
+      );
+      expect([sh.x[10], sh.y[10], sh.z?.[10]]).toEqual(w);
+    }
   });
 });
 

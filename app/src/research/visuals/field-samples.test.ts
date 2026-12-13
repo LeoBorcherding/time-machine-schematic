@@ -21,7 +21,8 @@ const def = (id: string) => {
 };
 const at = (id: string, t = 0, params: Record<string, number> = {}) =>
   def(id).series(get, { ...defaultParams(def(id)), ...params }, t);
-const mid = (k: number) => g1.GIF_DT * (k + 0.5);
+// the start of GIF frame k: the play clock is continuous now, and frame k shows exactly phase k
+const mid = (k: number) => g1.GIF_DT * k;
 type Grid = Extract<Series, { kind: "surface" | "heatmap" }>;
 const field = (ss: Series[]) => {
   const s = ss.find((q) => q.kind === "surface" || q.kind === "heatmap");
@@ -88,14 +89,18 @@ describe("g1 gravity fields, sampled", () => {
     });
 
   it("the saddle: along the line through the bodies the lag rises toward each body and dips at the barycenter", () => {
-    // frame 0: bodies on the x axis at ±3e7 m; moving-temporal-wells' row j = 16 is y = 0, spacing 5e6 m
+    // frame 0: bodies on the x axis at ±3e7 m; the GIF's 49×33 lattice (5e6 m) is every f-th node here
     const s = field(at("moving-temporal-wells", mid(0)));
-    const row = (i: number) => -(values(s)[16 * s.nx + i] ?? 0);
-    expect(nodeY(s, 16)).toBe(0);
-    expect(nodeX(s, 24)).toBe(0);
+    const f = (s.nx - 1) / 48;
+    expect(f).toBe(Math.round(f));
+    const colOf = (i: number) => 24 * f + (i - 24) * f;
+    const rowOf = (j: number) => 16 * f + (j - 16) * f;
+    const row = (i: number) => -(values(s)[rowOf(16) * s.nx + colOf(i)] ?? 0);
+    expect(nodeY(s, rowOf(16))).toBe(0);
+    expect(nodeX(s, colOf(24))).toBe(0);
     const lag = (x: number) => NS_H * L.gravity(c5, L.snapshot(c5, 0), x, 0, 0);
     for (const i of [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])
-      expect(row(i)).toBeCloseTo(lag(nodeX(s, i)), 3);
+      expect(row(i)).toBeCloseTo(lag(nodeX(s, colOf(i))), 3);
     // slope changes sign at the barycenter: it falls toward x = 0 from either body
     expect(row(23)).toBeGreaterThan(row(24));
     expect(row(25)).toBeGreaterThan(row(24));
@@ -105,7 +110,7 @@ describe("g1 gravity fields, sampled", () => {
     expect(row(31)).toBeLessThan(row(30));
     expect(row(17)).toBeLessThan(row(18));
     // across the line, at the barycenter, the lag falls away from it (a saddle, not a well)
-    const col = (j: number) => -(values(s)[j * s.nx + 24] ?? 0);
+    const col = (j: number) => -(values(s)[rowOf(j) * s.nx + colOf(24)] ?? 0);
     expect(col(17)).toBeLessThan(col(16));
     expect(col(15)).toBeLessThan(col(16));
   });
