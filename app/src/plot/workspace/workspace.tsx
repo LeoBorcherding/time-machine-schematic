@@ -9,6 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { legacyPlot } from "@/research/core";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
 import type { PlotSpec } from "../contract";
 import { defaultParams, resolveSeries, type Scales, withAxisRange } from "../data";
@@ -278,6 +279,11 @@ export function PlotWorkspace({
   useEffect(() => {
     if (!search.id && focusedKey) setSearch({ id: focusedKey }, { replace: true });
   }, [search.id, focusedKey, setSearch]);
+  // A retired id (an old link or recent) opens the plot that replaced it, with the same view picked.
+  useEffect(() => {
+    const moved = unknown ? legacyPlot(unknown) : undefined;
+    if (moved) setSearch(moved, { replace: true });
+  }, [unknown, setSearch]);
   useEffect(() => {
     if (focusedKey && byKey.has(focusedKey)) pushRecent(focusedKey);
   }, [focusedKey, byKey]);

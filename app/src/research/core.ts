@@ -37,3 +37,22 @@ export const CORE_PLOTS: string[] = [
   "eight-lasers-layout",
   "reflector-sheet-wave",
 ];
+
+const LAYER_SLUGS = [
+  "gravity",
+  "magnetic-energy",
+  "magnetic-interference",
+  "temporal-field",
+  "stacks-own-lag",
+];
+const LAYER_STYLES: Record<string, number> = { lattice: 0, "slices-3d": 3, "slice-map": 3, well: 4 };
+/**
+ * Where a retired plot id lives now. The 20 per-layer field plots became the Style and Layer
+ * choices of the toolkit level scene; old links and recents land there with the same view picked.
+ */
+export function legacyPlot(id: string): { id: string; p: string } | undefined {
+  const m = /^toolkit-layer-(.+)-(lattice|well|slices-3d|slice-map)$/.exec(id);
+  const layer = m ? LAYER_SLUGS.indexOf(m[1] as string) : -1;
+  if (!m || layer < 0) return undefined;
+  return { id: "toolkit-level-scene", p: `style:${LAYER_STYLES[m[2] as string]},layer:${layer}` };
+}
