@@ -24,6 +24,9 @@ const UNRESOLVED: Record<string, string> = {
   far: "toolkit plots: `far(distance)` is shorthand for the far-probe radius; his function is farRadius (viewer.js:79)",
   scene:
     "held-clock plots: `scene(frame)` is the plot's own helper that turns one of his data frames into a scene",
+  f: "toolkit layer slice maps: `f(…)` names his normalizer's per-layer field function inside paintSlices, not a top-level name",
+  selectExperiment:
+    "ml-spacing-drift: selectExperiment() is his axis setup in magnetic-lattice/animation.js:60, a page script the catalog does not index",
 };
 
 /** JavaScript's own methods, which a `calls` string may apply to his values. */

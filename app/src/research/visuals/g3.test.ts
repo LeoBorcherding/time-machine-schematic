@@ -5,7 +5,7 @@ import type { Series } from "@/plot/contract";
 import { nodeLab } from "../lab-node";
 import type { PlotDef } from "../plot-def";
 import { defaultParams, makeSpec } from "../plots";
-import { defs, visuals } from "./g3";
+import { beamNs, defs, perWattText, visuals } from "./g3";
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
@@ -101,6 +101,10 @@ describe("g3 structure", () => {
       expect(v.shows.length, v.id).toBeGreaterThan(40);
       expect(v.live?.length ?? 0, v.id).toBeGreaterThan(40);
       expect(v.differences?.length ?? 0, v.id).toBeGreaterThan(0);
+      // a "value" difference may stay only when its cause is in his material
+      for (const d of v.differences ?? [])
+        if (d.severity === "value")
+          expect(d.text.startsWith("His material:"), `${v.id}: ${d.text}`).toBe(true);
     }
   });
   it("no sliders: his GIFs have no controls", () => {
@@ -155,8 +159,11 @@ describe("g3 plotted values are his", () => {
     const d = dish();
     const arrive = d.at(d.focus).earliest;
     const done = draw("laser-timing-fronts", {}, 0);
-    // t = 0 shows the finished picture: every front at the focus
-    for (let i = 0; i < 48; i++) expect(xy(done, 2).x[i]).toBeCloseTo(24, 9);
+    // t = 0 is the GIF's opening frame: 0 ns, every front still on its emitter
+    expect(xy(done, 2).label).toBe("wave fronts · 0 ns since launch");
+    d.emitters.forEach((e: { p: number[] }, i: number) => {
+      expect([xy(done, 2).x[i], xy(done, 2).y[i], xy(done, 2).z?.[i]]).toEqual(e.p);
+    });
     for (const t of [0.8, 4, 6.4]) {
       const now = (t / 8) * arrive; // the 8 s loop runs from launch to arrival
       const s = draw("laser-timing-fronts", {}, t);
@@ -185,10 +192,16 @@ describe("g3 plotted values are his", () => {
       [60, 50],
       [36, 30],
     ] as const;
+    // the GIF's 50 frames, 4 to 430 ns in even steps; t = 0 is its opening frame
+    expect(beamNs(0)).toBe(4);
+    expect(beamNs(8.99)).toBe(430);
+    expect(beamNs(2.25)).toBeCloseTo(4 + (12 * 426) / 49, 9);
+    expect(new Set(Array.from({ length: 900 }, (_, i) => beamNs(i / 100))).size).toBe(50);
     const frames: [number, number][] = [
-      [0, 230e-9], // the still: the GIF's frame with the pulse on the focus
-      [2.25, (4 + 0.25 * 426) * 1e-9],
-      [4.5, (4 + 0.5 * 426) * 1e-9],
+      [0, 4e-9],
+      [2.25, beamNs(2.25) * 1e-9],
+      [4.5, beamNs(4.5) * 1e-9],
+      [4.1, beamNs(4.1) * 1e-9],
     ];
     for (const [t, now] of frames) {
       const hm = gridOf(draw("beam-pulse-slice", {}, t), 0);
@@ -203,13 +216,18 @@ describe("g3 plotted values are his", () => {
     expect(xy(s, 1).x.length).toBe(96);
     expect(xy(s, 1).y[0]).toBe(Math.hypot(d.emitters[0].p[1], d.emitters[0].p[2]));
     expect(xy(s, 3).label).toContain("48.1 m to the focus");
+    expect(gridOf(s, 0).label).toBe("pulse envelope · 4 ns · 50 MHz pulse · Four cycles per emitter");
     expect(d.pulseWidth).toBe(8e-8);
     expect(d.at(d.focus).sample(200.4e-9, true)).toBeCloseTo(0.0093555, 6);
     expect(d.at(d.focus).sample(117e-9, true)).toBe(0);
   });
 
   it("crystal-a-layers: 250 sites in 7 layers of 21, 37, 45, 44, 45, 37, 21", () => {
-    const all = draw("crystal-a-layers");
+    const all = draw("crystal-a-layers", {}, 7);
+    // t = 0 is the GIF's opening frame: one layer
+    expect(xy(draw("crystal-a-layers"), 0).label).toBe(
+      "1 of 7 grid layers · 2.818 m site spacing · 21 of 250 sites shown",
+    );
     expect(xy(all, 0).x.length).toBe(250);
     const direct = g("temporalCrystal").build({
       pattern: "sc",
@@ -258,7 +276,8 @@ describe("g3 plotted values are his", () => {
     expect(Array.from(xy(full, 1).x)).toEqual(body.map((p) => p[0]));
     expect(Array.from(xy(full, 1).z ?? [])).toEqual(body.map((p) => p[2]));
     expect(xy(full, 2).x.length).toBe(12);
-    expect(xy(full, 0).label).toContain("30 edges");
+    expect(xy(full, 0).label).toBe("One Hyper Time Cube · One scatterer in the wave model");
+    expect(xy(full, 1).label).toBe("Twelve Time Chambers · One on each corner");
     // every step of the frame polyline is an icosahedron edge of his 7 m cube
     const fx = xy(full, 0);
     for (let i = 1; i < fx.x.length; i++) {
@@ -268,6 +287,7 @@ describe("g3 plotted values are his", () => {
     }
     const site = draw("hyper-time-cube-site");
     expect(xy(site, 0).x.length).toBe(250);
+    expect(xy(site, 0).label).toBe("250 lattice sites · One cube per site");
     expect(Array.from(xy(site, 0).y)).toEqual(sitesA().map((p: number[]) => p[1]));
     const small = bodies(0.151);
     small.forEach((q, i) => {
@@ -303,6 +323,10 @@ describe("g3 plotted values are his", () => {
       expect(values(gridOf(s2, 0))[j * 57 + i]).toBeCloseTo(-v[0], 5);
       expect(Math.hypot(v[0], v[1])).toBeLessThanOrEqual(range[1] * (1 + 1e-6));
     }
+    // the phase steps like the GIF's 32 frames per cycle: within one step the map holds still
+    expect(Array.from(values(gridOf(draw("one-beam-crystal-wave", {}, 1.06), 0)))).toEqual(
+      Array.from(values(gridOf(s1, 0))),
+    );
     // the centre of the map is the hollow core itself
     const c = r.sol.field(CORE);
     expect(values(gridOf(s0, 0))[24 * 57 + 28]).toBeCloseTo(c[0], 5);
@@ -401,15 +425,27 @@ describe("g3 plotted values are his", () => {
     const DS = g("createDesignedStructures")();
     const shell = DS.sites("shell", CORE, sitesA());
     const refl = DS.sites("reflector", CORE, sitesA());
-    const m = draw("sculpt-mantle-sites");
-    expect(xy(m, 0).x.length).toBe(250);
-    expect(xy(m, 0).label).toBe("Crystal A with the Mantle · 250-site core");
+    // t = 0 is the GIF's opening frame: 0 added sites
+    const m0 = draw("sculpt-mantle-sites");
+    expect(m0.length).toBe(1);
+    expect(xy(m0, 0).x.length).toBe(250);
+    expect(xy(m0, 0).label).toBe(
+      "Crystal A with the Mantle · 250-site core · 0 of 462 added sites · 11.2–18.7 m from center",
+    );
+    expect(xy(draw("sculpt-reflector-sites"), 0).label).toBe(
+      "Crystal A with the Reflectors · 250-site core · 0 of 4,488 added sites · Out to 40 m from center",
+    );
+    const m = draw("sculpt-mantle-sites", {}, 8);
     expect(xy(m, 1).x.length).toBe(462);
     expect(Array.from(xy(m, 1).x)).toEqual(shell.sites.slice(250).map((p: number[]) => p[0]));
-    expect(xy(m, 1).label).toBe("462 of 462 added sites · 11.2–18.7 m from center");
-    const r = draw("sculpt-reflector-sites");
+    expect(xy(m, 0).label).toBe(
+      "Crystal A with the Mantle · 250-site core · 462 of 462 added sites · 11.2–18.7 m from center",
+    );
+    const r = draw("sculpt-reflector-sites", {}, 8);
     expect(xy(r, 1).x.length).toBe(4488);
-    expect(xy(r, 1).label).toBe("4,488 of 4,488 added sites · Out to 40 m from center");
+    expect(xy(r, 0).label).toBe(
+      "Crystal A with the Reflectors · 250-site core · 4,488 of 4,488 added sites · Out to 40 m from center",
+    );
     for (const t of [1.2, 3, 5.4]) {
       const part = draw("sculpt-reflector-sites", {}, t);
       const n = xy(part, 1).x.length;
@@ -421,7 +457,9 @@ describe("g3 plotted values are his", () => {
       expect(Array.from(xy(mp, 1).z ?? [])).toEqual(
         shell.sites.slice(250, 250 + k).map((p: number[]) => p[2]),
       );
-      expect(xy(mp, 1).label).toBe(`${k} of 462 added sites · 11.2–18.7 m from center`);
+      expect(xy(mp, 0).label).toBe(
+        `Crystal A with the Mantle · 250-site core · ${k} of 462 added sites · 11.2–18.7 m from center`,
+      );
     }
   });
 
@@ -478,6 +516,8 @@ describe("g3 plotted values are his", () => {
     expect(perW[0]).toBe(1);
     expect(perW[1]).toBeCloseTo(39.42, 1);
     expect(perW[2]).toBeCloseTo(0.2476, 3);
+    expect(xy(s, 0).label).toBe("1× / ≈40× / 0.25× clock drag per watt");
+    expect(xy(s, 1).label).toBe("core wave intensity ×1 / ×18 / ×0.42");
     expect(xy(s, 1).y[0]).toBe(1);
     expect(xy(s, 1).y[1]).toBeCloseTo(18.28, 2);
     expect(xy(s, 1).y[2]).toBeCloseTo(0.4223, 3);
@@ -485,6 +525,12 @@ describe("g3 plotted values are his", () => {
     const a = sw.analyze(crystalA).lagPerW;
     expect(a).toBeCloseTo(9.508e-52, 54);
     expect(perW[1]).toBe(sw.analyze({ ...crystalA, design: "shell" }).lagPerW / a);
+  });
+
+  it("mantle-per-watt prints the GIF's rounding: 1× / ≈40× / 0.25×", () => {
+    expect(perWattText([1, 39.42, 0.2476])).toBe("1× / ≈40× / 0.25×");
+    expect(perWattText([1, 39.42 * 1.01, 0.2476 * 0.99])).toBe("1× / ≈40× / 0.25×");
+    expect(perWattText([1, 18.28, 0.4223])).toBe("1× / ≈20× / 0.42×");
   });
 
   it("reflector-slice-sites: 4,738 cubes out to 40 m, 122 sites and 52 emitters in the slice", () => {
@@ -561,8 +607,10 @@ describe("g3 plotted values are his", () => {
     expect(ch.rateAt(0, 0.18627)).toBeCloseTo(0.3536, 4);
     expect(ch.rateAt(0, 0.57727)).toBeCloseTo(0.0987, 4);
     expect(ch.rateAt(0, 0.92098)).toBeCloseTo(0.0158, 4);
-    const full = draw("calm-room-rule");
-    expect(xy(full, 1).label).toBe("every clock in the room runs at 0.0086 s/s");
+    // t = 0 is the GIF's opening frame: empty, 0.5517 s/s; the end of the loop is full, 0.0086 s/s
+    expect(xy(draw("calm-room-rule"), 1).label).toBe("every clock in the room runs at 0.5517 s/s");
+    expect(xy(draw("calm-room-rule"), 0).label).toContain("energy around the room 0%");
+    expect(xy(draw("calm-room-rule", {}, 9.99), 1).label).toBe("every clock in the room runs at 0.0086 s/s");
     const radii: number[] = g("calmChamberData").radii;
     for (const t of [0.001, 1.3, 2.5, 4.1, 7.5]) {
       const fill = ch.fillAt((t / 10) * ch.period); // the 10 s loop is his period

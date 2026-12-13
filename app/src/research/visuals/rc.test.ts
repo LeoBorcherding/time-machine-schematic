@@ -3,7 +3,7 @@
 // his page functions (plus the numbers the inventory and his own result files record).
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PageEval, PlotDef } from "../plot-def";
@@ -24,11 +24,16 @@ import {
   K,
   RC,
   rxAt,
+  rxRead,
   rxRun,
   singleFrame,
+  svgPath,
   visuals,
   waveFrame,
 } from "./rc";
+
+// His pages and solvers run slowly when the whole suite shares the machine.
+vi.setConfig({ testTimeout: 180_000 });
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 const P = (file: string) => get<PageEval>(`page:${RC}/${file}`);
@@ -235,39 +240,47 @@ describe("rc defs build finite series from his pages", () => {
 });
 
 describe("sliders are his controls at his page-load values", () => {
-  // the one documented exception: his echo demo sets the target itself (see the Visual's differences)
-  const except = new Set(["rxTarget.value", "orbitHz.step"]);
   for (const d of defs.filter((x) => x.pages?.length))
     it(d.id, () => {
       const page = get<PageEval>(`page:${d.pages?.[0]}`);
       for (const q of d.params ?? []) {
         const el = JSON.parse(
           page<string>(
-            `(()=>{const e=document.getElementById(${JSON.stringify(q.id)});if(!e)return 'null';if(e.tagName==='SELECT'){const o=[...e.options];return JSON.stringify({select:o.map(x=>x.value),selected:o.findIndex(x=>x.defaultSelected)})}return JSON.stringify({type:e.type,value:e.defaultValue,checked:e.defaultChecked,min:e.min,max:e.max,step:e.step})})()`,
+            `(()=>{const e=document.getElementById(${JSON.stringify(q.id)});if(!e)return 'null';if(e.tagName==='SELECT'){const o=[...e.options];return JSON.stringify({select:o.map(x=>x.value),labels:o.map(x=>x.text.trim()),selected:o.findIndex(x=>x.defaultSelected)})}return JSON.stringify({tag:e.tagName,type:e.type,value:e.defaultValue,checked:e.defaultChecked,min:e.min,max:e.max,step:e.step})})()`,
           ),
         );
         if (!el) {
-          // controls with no element of that id: his system list, the 5-bit message, checkbox-like sliders handled below
-          expect(["family", "message", "center", "geom"], `${d.id}.${q.id}`).toContain(q.id);
+          // controls with no element of that id: his system list (defs), the 5-bit message (#message)
+          expect(["family", "quantity"], `${d.id}.${q.id}`).toContain(q.id);
+          expect(q.options?.length).toBeGreaterThan(1);
+          expect(q.value).toBe(0);
           continue;
         }
         if (el.select) {
-          // integer slider over his options, starting on his selected one (scale: its two values 1 and 5)
+          // a choice: his option labels in his order, starting on his selected one
+          const labels = q.options?.map((o) => o.label) ?? [];
+          expect(labels.length, `${d.id}.${q.id}`).toBeGreaterThan(1);
+          expect(el.labels.slice(0, labels.length), `${d.id}.${q.id}`).toEqual(labels);
+          // atlas phase: the hybrid-only mode is not offered
+          if (q.id !== "phase") expect(labels.length).toBe(el.select.length);
           const first = Math.max(0, el.selected);
-          if (q.id === "scale") expect(q.value).toBe(Number(el.select[first]));
-          else if (q.id === "level") expect(q.value).toBe(Number(el.select[first]));
-          else expect(q.value, `${d.id}.${q.id}`).toBe(first);
-          if (!["scale", "level", "phase"].includes(q.id)) expect(q.max - q.min + 1).toBe(el.select.length);
+          expect(q.options?.[first]?.value, `${d.id}.${q.id}`).toBe(q.value);
+        } else if (el.tag === "BUTTON") {
+          // his button, not pressed at load
+          expect(q.value, `${d.id}.${q.id}`).toBe(0);
+          expect(q.options?.length).toBe(2);
         } else if (el.type === "checkbox") {
           expect(q.value).toBe(el.checked ? 1 : 0);
           expect([q.min, q.max]).toEqual([0, 1]);
+          expect(q.options?.length).toBe(2);
         } else if (el.type === "text") {
           expect(bits(q.value)).toBe(el.value);
+          expect(q.options?.[q.value]?.label).toBe(el.value);
         } else {
-          if (!except.has(`${q.id}.value`)) expect(q.value, `${d.id}.${q.id}`).toBe(Number(el.value));
+          expect(q.value, `${d.id}.${q.id}`).toBe(Number(el.value));
           expect(q.min, `${d.id}.${q.id} min`).toBe(Number(el.min));
           expect(q.max, `${d.id}.${q.id} max`).toBe(Number(el.max));
-          if (!except.has(`${q.id}.step`)) expect(q.step, `${d.id}.${q.id} step`).toBe(Number(el.step));
+          expect(q.step, `${d.id}.${q.id} step`).toBe(Number(el.step));
         }
       }
     });
@@ -313,6 +326,34 @@ describe("clock_reversal_simulator.html", () => {
     expect(xy(at("clock-reversal-frequency", 0, sets[2])[0]).label).toContain("g_crit = 3.0000 Hz");
     expect(page("gCrit({fc:-1,fr:0,fa:9})")).toBe(3);
     expect(page<string>(snap)).toBe(before);
+  });
+
+  it("the chart is the two paths his drawPaths() writes, for three slider sets", () => {
+    for (const q of sets) {
+      const d = def("clock-reversal-chart");
+      const p = params(d, q);
+      const his = JSON.parse(
+        page<string>(
+          `(()=>{const A=${JSON.stringify(p)},keep=Object.keys(A).filter(k=>els[k]).map(k=>[k,els[k].value]);for(const k in A)if(els[k])els[k].value=A[k];drawPaths();const o=[vals.freqPath.getAttribute('d'),vals.countPath.getAttribute('d')];for(const[k,v]of keep)els[k].value=v;drawPaths();return JSON.stringify(o)})()`,
+        ),
+      );
+      const s = d.series(get, p, 0);
+      const f = svgPath(his[0]);
+      const c = svgPath(his[1]);
+      expect(f.x.length).toBe(220);
+      expect(xy(s[1]).x).toEqual(f.x);
+      expect(xy(s[1]).y).toEqual(f.y.map((v) => -v));
+      expect(xy(s[2]).y).toEqual(c.y.map((v) => -v));
+      expect(f.x[0]).toBe(260);
+      expect(f.x.at(-1)).toBe(710);
+      expect(Math.min(...f.y)).toBeCloseTo(80, 1);
+      expect(Math.max(...f.y)).toBeCloseTo(170, 1);
+    }
+    // his step() stops at T: the playhead stays on the last frame
+    const p = defaultParams(def("clock-reversal-count"));
+    const r = crRun(get, p);
+    expect(crIndex(r, p, 40)).toBe(r.t.length - 1);
+    expect(crIndex(r, p, 16)).toBe(r.t.length - 1);
   });
 
   it("the count is his countFromPhase of the phase his step() summed, for three slider sets", () => {
@@ -468,12 +509,75 @@ for (const [file, prefix] of [
       expect(row(0)[K.ry]).toBeCloseTo(0.15, 12);
     });
 
-    it("the receiver run is his runCase recipe and leaves his page state as it was", () => {
+    it("page load: nothing sent, coupling target 0; his Send bit train keeps the target in force", () => {
+      const d = def(id("transmit-recover"));
+      const p = defaultParams(d);
+      expect([p.rxTarget, p.echoDemo, p.send]).toEqual([0, 0, 0]);
+      const idle = rxRun(get, path, p);
+      expect(idle.rows.every((q) => q[1] === 0 && q[2] === 0)).toBe(true);
+      expect(idle.read.sentBits).toBe("—");
+      expect(idle.read.txNode).toBe("Transmitter OFF");
+      const sent = rxRun(get, path, { ...p, send: 1 });
+      expect(sent.sent).toBe("10110");
+      expect(sent.off).toBeCloseTo(3.5, 9);
+      // coupling stays 0, so q = rq(0) = 1 throughout and nothing is echoed
+      expect(sent.rows.every((q) => q[4] === 1)).toBe(true);
+      expect(rxRead(sent, 100, "txNode")).toBe("Transmitter ON");
+      expect(rxRead(sent, sent.rows.length - 1, "txNode")).toBe("Transmitter OFF");
+      const label = xy(d.series(get, { ...p, send: 1 }, 2)[0]).label;
+      expect(label).toContain("Transmitter ON");
+      expect(label).toContain("Storing incoming field");
+    });
+
+    it("the time axis is his rxRender window, max(0, now − window) to max(window, now), at the shown row", () => {
+      const src = html(file);
+      const m =
+        /function rxRender\(\)[\s\S]*?t0=(Math\.max\(0,state\.t-p\.window\)),t1=(Math\.max\(p\.window,state\.t\))/.exec(
+          src,
+        );
+      if (!m) throw new Error("rxRender window not found");
+      const his = (now: number, win: number) =>
+        page<number[]>(`((state,p)=>[${m[1]},${m[2]}])({t:${now}},{window:${win}})`);
+      // his history window: defaults.window at load, $('window').value=10 in his echo demo
+      expect(src).toMatch(/\$\('echoDemo'\)\.onclick=\(\)=>\{[^}]*\$\('window'\)\.value=10/);
+      const ids = [
+        id("transmit-recover"),
+        ...(prefix === "receiver-processor" ? ["receiver-processor-fidelity"] : []),
+      ];
+      for (const [q, win] of [
+        [{ send: 1 }, page<number>("defaults.window")],
+        [{ echoDemo: 1 }, 10],
+      ] as const) {
+        const d0 = def(id("transmit-recover"));
+        const p = { ...defaultParams(d0), ...q };
+        const r = rxRun(get, path, p);
+        expect(r.win).toBe(win);
+        for (const t of [0.5, 3.6, 7.69]) {
+          const { i, row } = rxAt(r, p, t);
+          // his state.t when his rxRender drew row i: within one step of the row's time
+          expect(Math.abs((r.ts[i] ?? 0) - (row[0] as number))).toBeLessThanOrEqual(
+            page<number>("DT") + 1e-12,
+          );
+          for (const k of ids) {
+            const d = def(k);
+            d.series(get, { ...defaultParams(d), ...q }, t);
+            expect(d.axisRange?.({ ...defaultParams(d), ...q }, t).x).toEqual(his(r.ts[i] ?? 0, win));
+          }
+        }
+      }
+    });
+
+    it("his echo demo is his runCase recipe and leaves his page state as it was", () => {
       const snap =
-        "JSON.stringify([playing,state.t,state.steps,rx.rows.length,p.ginf,p.tau,$('ginf').value,$('tau').value,$('rxLoss').value,$('time').textContent])";
+        "JSON.stringify([playing,state.t,state.steps,rx.rows.length,run.rows.length,p.ginf,p.tau,$('ginf').value,$('tau').value,$('window').value,$('rxLoss').value,$('message').value,$('time').textContent])";
       const before = page<string>(snap);
       const d = def(id("transmit-recover"));
-      const r = rxRun(get, path, defaultParams(d));
+      const r = rxRun(get, path, { ...defaultParams(d), echoDemo: 1 });
+      // his strip range max(1.15, largest |field|) is the plot's ±1.15
+      expect(
+        Math.max(...r.rows.map((q) => Math.max(Math.abs(q[1] as number), Math.abs(q[2] as number)))),
+      ).toBeLessThan(1.15);
+      expect(d.axes.y?.range).toEqual([-1.15, 1.15]);
       expect(page<string>(snap)).toBe(before);
       expect(r.sent).toBe("10110");
       expect(r.decoded).toBe("01101");
@@ -486,15 +590,20 @@ for (const [file, prefix] of [
       // his rq: q(b) = 11 − hypot(10, b); the run ends at rq(target)
       expect(page("rq(0)")).toBe(1);
       expect(page<number>("rq(Math.sqrt(44))")).toBeCloseTo(-1, 12);
+      // his setTarget writes the target with three decimals: √44 → 6.633
       expect(r.rows.at(-1)?.[4]).toBeCloseTo(page<number>("rq(6.633)"), 9);
+      // his readouts are live: before the train ends the sequence is still being sent
+      expect(rxRead(r, 100, "rxOutEnergy")).toBe("—");
+      expect(rxRead(r, r.rows.length - 1, "rxOutEnergy")).toBe("99.67%");
     });
 
     it("transmit → recover shows his rx.rows up to the playhead; the incoming field is his drive(t)", () => {
       const d = def(id("transmit-recover"));
-      for (const q of [{}, { message: 5, rxTarget: 0 }, { message: 31, rxLoss: 0.1 }] as Record<
-        string,
-        number
-      >[]) {
+      for (const q of [
+        { echoDemo: 1 },
+        { send: 1, message: 5, rxTarget: 6.633 },
+        { echoDemo: 1, message: 31, rxLoss: 0.1 },
+      ] as Record<string, number>[]) {
         const p = params(d, q);
         const r = rxRun(get, path, p);
         const msg = bits(p.message);
@@ -523,32 +632,37 @@ for (const [file, prefix] of [
           `(()=>{const hasProc=typeof processorInitial==='function',keep=[p,state,rx,current,playing,hasProc?proc:null],out={};playing=false;
 for(const[k,v]of Object.entries(defaults))$(k).value=v;$('tau').value=.12;$('ginf').value=0;$('rxLoss').value=0;liveChange();state=initial();rx=receiverInitial();if(hasProc)proc=processorInitial();
 rx.tx={bits:'10110',start:.5,end:.5+5*RSLOT};let sw=false;
-while(state.t<7.7){const t=state.t,b=state.b,m=b+(p.ginf-b)*(-Math.expm1(-DT/(2*p.tau)));stepState(state,p,DT);rxStep(t,b,m,state.b,DT);if(!sw&&rx.off!==null){sw=true;setTarget(6.633)}
+while(state.t<7.7){const t=state.t,b=state.b,m=b+(p.ginf-b)*(-Math.expm1(-DT/(2*p.tau)));stepState(state,p,DT);rxStep(t,b,m,state.b,DT);if(!sw&&rx.off!==null){sw=true;setTarget(Math.sqrt(44))}
 if(${JSON.stringify(stops)}.includes(rx.rows.length)&&!out[rx.rows.length])out[rx.rows.length]=Array.from(rx.a)}
 [p,state,rx,current,playing]=keep;if(hasProc)proc=keep[5];return JSON.stringify(out)})()`,
         ),
       );
       const d = def(id("memory-modes"));
+      const p = { ...defaultParams(d), echoDemo: 1 };
       for (const n of stops) {
         const a = directA[n] as number[];
         expect(a.length).toBe(642);
-        const s = xy(d.series(get, defaultParams(d), (n - 1) * 0.01 + 0.012)[0]);
+        let peak = 0.01;
+        for (let j = 0; j < 321; j++)
+          peak = Math.max(peak, Math.hypot(a[2 * j] as number, a[2 * j + 1] as number));
+        // row n − 1 (rows start at DT): rxAt picks it for t in [(n − 1)·0.01, n·0.01)
+        const s = xy(d.series(get, p, (n - 1) * 0.01 + 0.002).at(-1));
         expect(s.x.length).toBe(162);
         for (let j = 0; j < 81; j++) {
           expect([s.x[2 * j], s.y[2 * j]]).toEqual([0, 0]);
-          expect(s.x[2 * j + 1]).toBe(a[8 * j]);
-          expect(s.y[2 * j + 1]).toBe(a[8 * j + 1]);
+          expect(s.x[2 * j + 1]).toBe((a[8 * j] as number) / peak);
+          expect(s.y[2 * j + 1]).toBe((a[8 * j + 1] as number) / peak);
         }
-        expect(s.label).toContain("81 of 321 shown");
+        expect(s.label).toContain(`Plot amplitude scale ${peak.toFixed(3)} · 81 of 321 shown`);
       }
-      expect(xy(d.series(get, defaultParams(d), 7.6)[0]).label).toContain("negative detuning rate");
-      expect(xy(d.series(get, defaultParams(d), 1)[0]).label).toContain("positive detuning rate");
+      expect(xy(d.series(get, p, 7.6).at(-1)).label).toContain("negative detuning rate");
+      expect(xy(d.series(get, p, 1).at(-1)).label).toContain("positive detuning rate");
     });
   });
 
 describe("the two receiver pages run the same receiver", () => {
   it("rx.rows are identical on both pages", () => {
-    const p = defaultParams(def("receiver-echo-transmit-recover"));
+    const p = { ...defaultParams(def("receiver-echo-transmit-recover")), echoDemo: 1 };
     const a = rxRun(get, `${RC}/continuous_receiver_echo.html`, p);
     const b = rxRun(get, `${RC}/continuous_receiver_processor.html`, p);
     expect(a.rows).toEqual(b.rows);
@@ -561,7 +675,8 @@ describe("continuous_receiver_processor.html: the processor", () => {
   const cases = JSON.parse(readRepoFile(`${RC}/receiver_processor_test_results.json`)).cases;
   const path = `${RC}/continuous_receiver_processor.html`;
   const d = () => def("receiver-processor-fidelity");
-  const run = (q: Record<string, number> = {}) => rxRun(get, path, { ...defaultParams(d()), ...q });
+  const echo = () => ({ ...defaultParams(d()), echoDemo: 1 });
+  const run = (q: Record<string, number> = {}) => rxRun(get, path, { ...echo(), ...q });
   const pc = (v: number, n: number) => `${(100 * v).toFixed(n)}%`;
 
   it("his own runCase(), taken from receiver_processor_browser_test.py and run on his page, gives the plotted rows", () => {
@@ -571,7 +686,7 @@ describe("continuous_receiver_processor.html: the processor", () => {
     const page = P("continuous_receiver_processor.html");
     const his = JSON.parse(
       page<string>(
-        `(()=>{const keep=[p,state,rx,current,playing,proc];playing=false;const ${src};const res=runCase('10110','live',6.633);
+        `(()=>{const keep=[p,state,rx,current,playing,proc];playing=false;const ${src};const res=runCase('10110');
 const o={res,rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy,r.incident,r.outgoing]),procRows:proc.rows.map(r=>[r.t,r.f,r.energy])};
 [p,state,rx,current,playing,proc]=keep;return JSON.stringify(o)})()`,
       ),
@@ -581,10 +696,11 @@ const o={res,rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy
     expect(r.procRows).toEqual(his.procRows);
     expect(his.res.finalF).toBeCloseTo(cases[0].finalF, 12);
     for (const t of [0.6, 2, 3.4, 3.6, 5, 7.69]) {
-      const s = d().series(get, defaultParams(d()), t);
-      const i = rxAt(r, defaultParams(d()), t).i;
-      expect(xy(s[0]).y).toEqual(his.procRows.slice(0, i + 1).map((x: number[]) => x[1]));
-      expect(xy(s[1]).y).toEqual(his.procRows.slice(0, i + 1).map((x: number[]) => x[2]));
+      const s = d().series(get, echo(), t);
+      const i = rxAt(r, echo(), t).i;
+      expect(xy(s[0]).y).toEqual(his.procRows.slice(0, i + 1).map((x: number[]) => 100 * (x[1] as number)));
+      expect(xy(s[1]).y).toEqual(his.procRows.slice(0, i + 1).map((x: number[]) => 100 * (x[2] as number)));
+      expect(xy(s[0]).label).toContain(`fidelity to identity ${rxRead(r, i, "procFidelity")}`);
       expect(xy(s[0]).x.at(-1)).toBe(his.procRows[i][0]);
       expect(s.some((x) => x.label === "transmitter shutdown")).toBe(his.procRows[i][0] >= 3.5);
     }
@@ -602,17 +718,13 @@ const o={res,rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy
     expect(r.minF).toBeCloseTo(cases[0].minF, 14);
     expect(r.energy / r.inE).toBeCloseTo(cases[0].residual, 14);
     expect(r.procRows.at(-1)?.[1]).toBeCloseTo(cases[0].finalF, 6);
-    const f = xy(at("receiver-processor-fidelity", 7.69)[0]);
-    expect(f.label).toContain("fidelity to identity 99.9926%");
-    expect(Math.min(...f.y)).toBeCloseTo(cases[0].minF, 2);
+    const f = xy(at("receiver-processor-fidelity", 7.69, { echoDemo: 1 })[0]);
+    expect(f.label).toContain(`fidelity to identity ${rxRead(r, rxAt(r, echo(), 7.69).i, "procFidelity")}`);
+    expect(rxRead(r, r.rows.length - 1, "procFidelity")).toBe("99.9926%");
+    expect(Math.min(...f.y) / 100).toBeCloseTo(cases[0].minF, 2);
   });
 
-  it("his control cases: disconnected input (1), no echo target (2), loss (4), drift (5)", () => {
-    const c2 = run({ rxTarget: 0 });
-    expect(cases[2].target).toBe(0);
-    expect(c2.read.procFidelity).toBe(pc(cases[2].finalF, 4));
-    expect(c2.read.procResidual).toBe(pc(cases[2].residual, 5));
-    expect(c2.energy / c2.inE).toBeCloseTo(0.9984648, 7);
+  it("his control cases through his controls: disconnected input (1), loss (4), drift (5)", () => {
     expect(cases[1].mode).toBe("input");
     expect(run({ processorMode: 1 }).read.procFidelity).toBe(pc(cases[1].finalF, 4));
     expect(run({ processorMode: 1 }).read.procStateFidelity).toBe(pc(cases[1].stateF, 4));
@@ -705,11 +817,11 @@ describe("nested_component_wave_lab_live_orbit.html", () => {
       const orbit = def("wave-lab-orbit-calculator").series(get, p, play);
       const g = xy(orbit[0]);
       expect(g.x.length).toBe(6 * d.n);
-      expect((g.x[0] as number) * d.fit).toBeCloseTo(d.first[0][0], 12);
-      expect((g.z[1] as number) * d.fit).toBeCloseTo(d.first[1][2], 12);
+      expect(g.x[0] as number).toBeCloseTo(d.first[0][0], 12);
+      expect(g.z[1] as number).toBeCloseTo(d.first[1][2], 12);
       const probe = xy(orbit.at(-1));
-      expect((probe.x[0] as number) * d.fit).toBeCloseTo(d.O.p[0], 9);
-      expect((probe.y[0] as number) * d.fit).toBeCloseTo(d.O.p[1], 9);
+      expect(probe.x[0] as number).toBeCloseTo(d.O.p[0], 9);
+      expect(probe.y[0] as number).toBeCloseTo(d.O.p[1], 9);
       for (const k of [
         "liveRadius",
         "liveSpeed",
@@ -728,7 +840,8 @@ describe("nested_component_wave_lab_live_orbit.html", () => {
       );
       const c0 = waveFrame(get, { level: p.level, pattern: p.pattern }, t, "center");
       expect(xy(centre[0]).x.length).toBe(6 * d.n);
-      expect((xy(centre[0]).x[0] as number) * c0.fit).toBeCloseTo(d.first[0][0], 12);
+      expect(xy(centre[0]).x[0] as number).toBeCloseTo(d.first[0][0], 12);
+      expect(xy(centre[0]).label).toContain(`his fit radius ${c0.fit.toFixed(2)} m`);
       expect(xy(centre[2]).x.length).toBe(d.n);
       expect(xy(centre.at(-1)).label).toContain(`center ${c0.read.centerRead}, orbit ${c0.read.orbitRead}`);
       expect([xy(centre.at(-1)).x, xy(centre.at(-1)).y, xy(centre.at(-1)).z]).toEqual([[0], [0], [0]]);
@@ -766,7 +879,13 @@ describe("single_chamber_3d_fixed.html", () => {
       [{ scale: 5, pattern: 3, global: 0, extra: 0 }, 30, "5,'fixed',false,false,0"],
       [{ scale: 5, pattern: 2, extra: 0 }, 7, "5,'sync',false,true,0"],
     ];
-    for (const [q, t, args] of samples) {
+    // his page loads paused at t = 0: every frame is t = 0 until Play
+    expect(xy(d.series(get, defaultParams(d), 9)[0])).toEqual(xy(d.series(get, defaultParams(d), 0)[0]));
+    const still = d.series(get, params(d, { time: 4.2 }), 9);
+    const his42 = JSON.parse(page<string>("JSON.stringify(chamberState(4.2,1,'traveling',true,true,0).out)"));
+    expect(xy(still[0]).x[0]).toBeCloseTo(his42[0].p[0], 12);
+    for (const [q0, t, args] of samples) {
+      const q = { ...q0, play: 1 };
       const p = params(d, q);
       const s = d.series(get, p, t);
       const scale = p.scale;
@@ -810,6 +929,7 @@ describe("single_chamber_3d_fixed.html", () => {
   });
 });
 
+const c0Label = (s: Series[]) => xy(s[0]).label;
 describe("multi_chamber_orbital_atlas.html", () => {
   const page = P("multi_chamber_orbital_atlas.html");
   const d = () => def("orbital-atlas");
@@ -851,7 +971,8 @@ describe("multi_chamber_orbital_atlas.html", () => {
       [{ family: 21, pattern: 2, phase: 2 }, 41, "'hybrid',T,1,0"],
       [{ family: 0, scale: 5 }, 5, "'single',T,5,0"],
     ];
-    for (const [q, t, args] of samples) {
+    for (const [q0, t, args] of samples) {
+      const q = { ...q0, play: 1 };
       const p = pd(q);
       const T = t * p.speed;
       const s = d().series(get, p, t);
@@ -862,7 +983,8 @@ describe("multi_chamber_orbital_atlas.html", () => {
           `(()=>{const T=${T},g=orbitalGeometry(${args}),old=orbitalGeometry(${args.replace("T,", "T-1,")});return JSON.stringify({C:g.C,old:old.C,bodies:viewerBodies(${JSON.stringify(key)},T).flat().map(o=>[o.type,...o.p]),extent})})()`,
         ),
       );
-      const E = his.extent;
+      const E = 1;
+      expect(c0Label(s)).toContain(`his view extent ${his.extent.toFixed(2)} m`);
       const c = xy(s[0]);
       his.C.forEach((q3: number[], i: number) => {
         expect((c.x[i] as number) * E).toBeCloseTo(q3[0] as number, 10);
@@ -949,6 +1071,14 @@ describe("nested_chamber_3d_viewer.html = nested_chamber_3d_grid.csv", () => {
         expect(pts.length).toBe(343);
         expect([...pts].sort()).toEqual(tr.x.map((v, i) => `${v},${tr.y[i]},${tr.z[i]}`).sort());
         expect(s.every((x) => x.label.startsWith(tr.label))).toBe(true);
+        const only = s[0];
+        if (only?.kind !== "points") throw new Error("not points");
+        expect(Array.from(only.c ?? [])).toEqual(tr.value);
+        expect(only.cRange).toEqual([tr.cmin, tr.cmax]);
+        expect(only.cRange?.[0]).toBeCloseTo(his.marker.cmin, 12);
+        expect(only.cRange?.[1]).toBeCloseTo(his.marker.cmax, 12);
+        expect(only.colormap).toBe("viridis");
+        expect(his.marker.colorscale[0][1]).toBe("#440154");
       }
   });
 

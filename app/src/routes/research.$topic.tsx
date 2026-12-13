@@ -25,8 +25,8 @@ function TopicPage() {
         </Link>
       </Page>
     );
-  const story = t.sections.filter((s) => s.page === "index.html");
-  const paper = t.sections.filter((s) => s.page !== "index.html");
+  const story = t.sections.filter((s) => s.page !== "temporal-mechanics.html");
+  const paper = t.sections.filter((s) => s.page === "temporal-mechanics.html");
   const fs = t.formulas.map((f) => formulaById.get(f)).filter((f) => !!f);
   const defs = t.plots.map((p) => plotDefById.get(p)).filter((d) => !!d);
   const used = new Set([

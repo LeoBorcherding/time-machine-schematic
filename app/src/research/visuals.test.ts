@@ -25,6 +25,10 @@ describe("visuals registry", () => {
         for (const p of v.plots) expect(plotDefById.has(p), `${v.id} -> ${p}`).toBe(true);
         expect(v.live, v.id).toBeTruthy();
         expect(Array.isArray(v.differences), v.id).toBe(true);
+        for (const d of v.differences ?? [])
+          expect(["cosmetic", "missing-feature", "value"], `${v.id}: ${JSON.stringify(d)}`).toContain(
+            (d as { severity?: string }).severity,
+          );
       } else {
         expect(v.plots, v.id).toEqual([]);
         expect(v.reason, v.id).toBeTruthy();

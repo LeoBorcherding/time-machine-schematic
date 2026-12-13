@@ -36,6 +36,8 @@ export interface PlotDef {
   series: (get: LabGetter, p: Any, t: number) => Series[];
   /** Plays on its own: `series` is called again each frame with the clock. */
   animate?: boolean;
+  /** Axis ranges that follow the sliders or the clock, as his own scrolling windows do (PlotSpec.axisRange). */
+  axisRange?: PlotSpec["axisRange"];
   /** Extra classic scripts (beyond the lab set) the factory reads, e.g. assets/sim/lattice-data.js. */
   extraScripts?: string[];
   /**
@@ -49,6 +51,11 @@ export interface PlotDef {
    * build and handed over verbatim as text by `get<string>("data:<path>")`.
    */
   data?: string[];
+  /**
+   * Private top-level functions of lab/viewer.js the factory calls, run as he wrote them (see
+   * his-source.ts): `get<Function>("his:<name>")`.
+   */
+  his?: string[];
 }
 
 export const lin = (a: number, b: number, n: number) =>

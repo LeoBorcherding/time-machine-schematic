@@ -72,15 +72,48 @@ const localMHz = (get: LabGetter, r: number) => {
   return inv.far_MHz / all.rateAt(r, 1);
 };
 
-/** The sweeping marker of the two wall GIFs: log-spaced from the outer wall in to the room wall face. */
-const SWEEP = 8;
-const sweepRadius = (get: LabGetter, t: number) => {
-  const { inv } = chamber(get);
-  return inv.outer_radius * (inv.waves_start / inv.outer_radius) ** ((t % SWEEP) / SWEEP);
+/** Frame durations (s) of his GIFs, read from assets/*.gif: the live plots step through the same frames. */
+const frames = (n: number, dt: number, last: number, first = dt) => [
+  first,
+  ...Array.from({ length: n - 2 }, () => dt),
+  last,
+];
+export const GIF_FRAMES = {
+  graded: frames(57, 0.08, 1.3),
+  walls: frames(67, 0.08, 3.24),
+  hour: frames(61, 0.07, 1.9),
+  fill: frames(61, 0.09, 3.19),
+  stored: frames(51, 0.08, 3.24, 0.56),
+  chamber: [
+    1.26,
+    1.26,
+    ...Array.from({ length: 12 }, () => 0.09),
+    0.18,
+    1.26,
+    1.26,
+    1.26,
+    ...Array.from({ length: 25 }, () => 0.09),
+    3.2,
+  ],
 };
+/** The frame his GIF shows `t` seconds after it starts, looping. */
+export const gifFrame = (t: number, durs: number[]) => {
+  const total = durs.reduce((a, b) => a + b, 0);
+  let x = ((t % total) + total) % total;
+  for (let k = 0; k < durs.length; k++) {
+    x -= durs[k] ?? 0;
+    if (x < 0) return k;
+  }
+  return durs.length - 1;
+};
+/** The GIFs' easing of frame number to phase (their readouts match it frame for frame). */
+const smooth = (u: number) => 3 * u * u - 2 * u * u * u;
 
-/** Play seconds to his far-away seconds: 1.5× so one of his periods (2 × fill_seconds) loops in ~10 s. */
-const farTime = (all: Any, t: number) => (1.5 * t) % all.period;
+/** The wall GIFs' marker: from the outer wall in to the room wall face, at log-radius phase u. */
+const sweepRadius = (get: LabGetter, u: number) => {
+  const { inv } = chamber(get);
+  return inv.outer_radius * (inv.waves_start / inv.outer_radius) ** u;
+};
 
 /** Display map of the cutaway only: drawn radius = log10(1 + r / 1 m). */
 const drawn = (r: number) => Math.log10(1 + r);
@@ -123,7 +156,74 @@ const ball = (get: LabGetter, k: number) =>
       divide: (m.edgeRate / m.mean) as number,
     };
   });
-const focusText = (f: number) => (f < 1e6 ? `×${int(f)}` : `×10^${Math.log10(f).toFixed(1)}`);
+const focusText = (f: number) => (f < 1e5 ? `×${int(f)}` : `×10^${Math.log10(f).toFixed(1)}`);
+
+/** The log-radius cutaway of the two chamber GIFs: his clock rate at each radius and his three radii. */
+const cutaway = (o: {
+  id: string;
+  title: string;
+  topics: string[];
+  note: string;
+  state: (all: Any, inv: Any, t: number) => { fill: number; rings: number };
+  legend: boolean;
+}): PlotDef => ({
+  id: o.id,
+  title: o.title,
+  topics: o.topics,
+  source: { file: "lab/calm-chamber.js", lines: [39, 48] },
+  calls: o.legend
+    ? "calmChamber.create('calm-all').rateAt(r, fill); calmChamber.inventory.{room_radius, waves_start, wall_thickness, outer_radius, face_chambers, crystal_chambers, outer_chambers, outer_MHz, wave_earths, total_mass_suns, max_compactness}"
+    : "calmChamber.create('calm-all').rateAt(r, fillAt(t)); calmChamber.inventory.{room_radius, waves_start, outer_radius, fill_seconds}",
+  animate: true,
+  axes: {
+    x: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
+    y: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
+  },
+  note: o.note,
+  series: (get, _p, t) => {
+    const { inv, all } = chamber(get);
+    const { fill, rings: n } = o.state(all, inv, t);
+    const E = 3.4;
+    const N = 81;
+    const rings = memo(get, `g4-rings-${o.legend}`, (): Series[] => [
+      {
+        kind: "line",
+        label: o.legend ? `The Stasis Core: the room, ${inv.room_radius} m radius` : "room",
+        ...circle(drawn(inv.room_radius)),
+      },
+      {
+        kind: "line",
+        label: o.legend
+          ? `The room wall: ${inv.wall_thickness.toFixed(1)} m, ${int(sig(inv.face_chambers, 2))} tiny chambers · Temporal Crystal: to ${(inv.outer_radius / 1e3).toFixed(2)} km, ${million(inv.crystal_chambers, 0)} chambers`
+          : "room wall",
+        ...circle(drawn(inv.waves_start)),
+      },
+      {
+        kind: "line",
+        label: o.legend
+          ? `Outer wall: ${million(inv.outer_chambers)} chambers, ${inv.outer_MHz.toFixed(0)} MHz · Static solution: ${inv.total_mass_suns.toFixed(3)} Suns, ${((2 * inv.outer_radius) / 1e3).toFixed(2)} km across, peak compactness ${inv.max_compactness.toFixed(3)}`
+          : "outer wall",
+        ...circle(drawn(inv.outer_radius)),
+      },
+    ]);
+    return [
+      {
+        kind: "heatmap",
+        sym: "nu",
+        label: o.legend
+          ? `Passenger’s clock ${all.rateAt(0, fill).toFixed(4)} s/s · Stored waves: ${int(sig(inv.wave_earths, 2))} Earths of them`
+          : "clock rate (s/s)",
+        nx: N,
+        ny: N,
+        x: [-E, E],
+        y: [-E, E],
+        range: [0, 1],
+        v: grid([-E, E], [-E, E], N, N, (x, y) => all.rateAt(10 ** Math.hypot(x, y) - 1, fill)),
+      },
+      ...rings.slice(0, n),
+    ];
+  },
+});
 
 export const defs: PlotDef[] = [
   {
@@ -191,7 +291,7 @@ export const defs: PlotDef[] = [
       x: { label: "focus", scale: "log", range: [1, 1e10] },
       y: { label: "compactness", range: [0, 1] },
     },
-    note: "The curve is traced the way his stableLimit() does it: one profile per core density, no bisection. 3/7 is the analytic limit in his comment (stasis-focus.js:10), drawn as the constant.",
+    note: "The curve is traced the way his stableLimit() does it: one profile per core density, no bisection, and drawn behind the dot as in the GIF. 3/7 is the analytic limit in his comment (stasis-focus.js:10), drawn as the constant.",
     series: (get, _p, t) => {
       const F = get<Any>("stasisFocus");
       const c = memo(get, "g4-three-sevenths", () => {
@@ -208,7 +308,7 @@ export const defs: PlotDef[] = [
       const fx = c.x[i] ?? 1;
       const fy = c.y[i] ?? 0;
       return [
-        { kind: "line", label: "compactness", x: c.x, y: c.y },
+        { kind: "line", label: "compactness", x: c.x.slice(0, i + 1), y: c.y.slice(0, i + 1) },
         { kind: "hline", label: "3/7", y: 3 / 7 },
         { kind: "hline", label: "1 = black hole", y: 1, bad: true },
         {
@@ -266,18 +366,17 @@ export const defs: PlotDef[] = [
     calls: "calmChamber.create('calm-all').rateAt(r, 1); calmChamber.inventory.{room_radius, waves_start}",
     axes: {
       x: { label: "radius r", sym: "r", unit: "m" },
-      y: { label: "clock rate (s/s)", sym: "nu" },
+      y: { label: "clock rate (s/s)", sym: "nu", range: [0, 1] },
     },
-    note: "One rate for every point of the room is the zero-force, zero-tide statement in data form: the export holds the rate constant inside the cavity (calm_export.py:49), it is not a separate force computation.",
+    note: "The rate is drawn across the room only, as in the GIF; the dashed lines are the room wall and where the stored waves begin beyond it. One rate for every point of the room is the zero-force, zero-tide statement in data form: the export holds the rate constant inside the cavity (calm_export.py:49), it is not a separate force computation.",
     series: (get) => {
       const { inv, all } = chamber(get);
-      const rs = lin(0, 10, 201);
+      const rs = lin(0, inv.room_radius, 201);
       const room: number = all.rateAt(0, 1);
-      const top: number = all.rateAt(10, 1);
       return [
         line(`Clock, chamber full ${room.toFixed(4)} s/s`, rs, (r) => all.rateAt(r, 1), { sym: "nu" }),
-        upright(`the room wall · Radius ${inv.room_radius} m`, inv.room_radius, room, top),
-        upright(`stored waves beyond ${inv.waves_start.toFixed(2)} m`, inv.waves_start, room, top),
+        upright(`the room wall · Radius ${inv.room_radius} m`, inv.room_radius, 0, 1),
+        upright("stored waves beyond it", inv.waves_start, 0, 1),
       ];
     },
   },
@@ -342,12 +441,12 @@ export const defs: PlotDef[] = [
       x: { label: "radius r", sym: "r", unit: "m", scale: "log" },
       y: { label: "local wave frequency", sym: "f", unit: "MHz", scale: "log" },
     },
-    note: "Local frequency = far-away frequency ÷ local clock rate (final_chamber2.py:5). The GIF shows it as the readout above a travelling wave packet; the packet is a drawing and is not reproduced, so the readout rides on the frequency curve instead. The marker's speed is a display choice. Cell spans are half the local wavelength, C / frequency / 2. At the face his grid interpolation reads 3.25 GHz; the wall's 3.28 GHz is his inventory value.",
+    note: "Local frequency = far-away frequency ÷ local clock rate (final_chamber2.py:5). The GIF shows it as the readout above a travelling wave packet; the packet is a drawing and is not reproduced, so the readout rides on the frequency curve instead. The marker steps through the GIF's 67 frames with its easing (log radius at phase 3u² − 2u³), so it prints the GIF's 67 readouts. Cell spans are half the local wavelength, C / frequency / 2. At the face his grid interpolation reads 3.25 GHz; the wall's 3.28 GHz is his inventory value.",
     series: (get, _p, t) => {
       const { inv } = chamber(get);
       const C: number = lab(get).C;
       const rs = storeRadii(get);
-      const r0 = sweepRadius(get, t);
+      const r0 = sweepRadius(get, smooth(gifFrame(t, GIF_FRAMES.walls) / 66));
       const f0 = localMHz(get, r0);
       const lo: number = inv.outer_MHz;
       const hi: number = inv.face_GHz * 1e3;
@@ -361,7 +460,7 @@ export const defs: PlotDef[] = [
           size: 6,
         },
         upright(
-          `room wall · ${inv.face_GHz.toFixed(2)} GHz · ${int(sig(inv.face_chambers, 2))} units on the inner face · ${inv.wall_thickness.toFixed(1)} m thick, inner cells span ${((C / (inv.face_GHz * 1e9) / 2) * 100).toFixed(2)} cm`,
+          `room wall · ${inv.face_GHz.toFixed(2)} GHz · ${int(sig(inv.face_chambers, 2))} units on the inner face · Modeled room wall: ${inv.wall_thickness.toFixed(1)} m thick. Inner cells span ${((C / (inv.face_GHz * 1e9) / 2) * 100).toFixed(2)} cm; outer cells span ${(C / (inv.outer_MHz * 1e6) / 2).toFixed(0)} m.`,
           inv.waves_start,
           lo,
           hi,
@@ -384,15 +483,15 @@ export const defs: PlotDef[] = [
       "calmChamber.inventory.far_MHz / calmChamber.create('calm-all').rateAt(r, 1); cell = fieldLab.C / local frequency / 2; calmChamber.inventory.{far_MHz, waves_start, outer_radius}",
     animate: true,
     axes: {
-      x: { label: "radius r (Room face → Outer wall)", sym: "r", unit: "m", scale: "log" },
+      x: { label: "radius r (Outer wall → Room face)", sym: "r", unit: "m", scale: "log", reverse: true },
       y: { label: "Local frequency (log scale)", sym: "f", unit: "MHz", scale: "log" },
     },
-    note: "The curve uses his static clock rate: local frequency = far-away frequency ÷ local clock rate (final_chamber2.py:5). Cell spacing is half the local wavelength. The GIF runs its axis from the outer wall (left) to the room face (right); here radius grows to the right.",
+    note: "The curve uses his static clock rate: local frequency = far-away frequency ÷ local clock rate (final_chamber2.py:5). Cell spacing is half the local wavelength. As in the GIF the axis runs from the outer wall (left) to the room face (right), and the marker steps through its 57 frames, log-even from the outer wall to the room face.",
     series: (get, _p, t) => {
       const { inv } = chamber(get);
       const C: number = lab(get).C;
       const rs = storeRadii(get);
-      const r0 = sweepRadius(get, t);
+      const r0 = sweepRadius(get, gifFrame(t, GIF_FRAMES.graded) / 56);
       const f0 = localMHz(get, r0);
       return [
         line("Local frequency", rs, (r) => localMHz(get, r), { sym: "f" }),
@@ -446,11 +545,11 @@ export const defs: PlotDef[] = [
       x: { label: "radius r", sym: "r", unit: "m", scale: "log", range: [0.5, 3000] },
       y: { label: "clock rate", sym: "nu", range: [0, 1] },
     },
-    note: "A sequence of static models, not a time evolution: fill steps 0 → 1 on its own. Between his 21 exported fills, rateAt blends the two nearest solves linearly. The dashed uprights are the edges of the GIF's shaded bands.",
+    note: "A sequence of static models, not a time evolution: the fill steps 0 → 1 through the GIF's 51 frames with its easing (fill = 3u² − 2u³), so the room clock prints the GIF's 51 readouts. Between his 21 exported fills, rateAt blends the two nearest solves linearly. The dashed uprights are the edges of the GIF's shaded bands.",
     series: (get, _p, t) => {
       const { inv, all } = chamber(get);
       const rs = (get<Any>("calmChamberData").radii as number[]).filter((r) => r >= 0.5 && r <= 3000);
-      const fill = Math.min(1, (t % 10) / 8);
+      const fill = smooth(gifFrame(t, GIF_FRAMES.stored) / 50);
       const off = memo(get, "g4-waves-off", () =>
         line("waves off (crystal and walls only)", rs, (r) => all.rateAt(r, 0), { dashed: true }),
       );
@@ -462,9 +561,9 @@ export const defs: PlotDef[] = [
           { sym: "nu" },
         ),
         off,
-        upright(`room (to ${inv.room_radius} m)`, inv.room_radius, 0, 1),
-        upright(`crystal + waves (from ${inv.waves_start.toFixed(2)} m)`, inv.waves_start, 0, 1),
-        upright(`crystal + waves (to ${inv.outer_radius.toFixed(1)} m)`, inv.outer_radius, 0, 1),
+        upright("room", inv.room_radius, 0, 1),
+        upright("crystal + waves", inv.waves_start, 0, 1),
+        upright("crystal + waves (outer edge)", inv.outer_radius, 0, 1),
       ];
     },
   },
@@ -480,84 +579,52 @@ export const defs: PlotDef[] = [
       x: { label: "far-away time t", sym: "t", unit: "s" },
       y: { label: "Passenger’s clock (s/s)", sym: "nu", scale: "log" },
     },
-    note: "An energy budget stepping through static profiles, not a solved transient. Plays at 1.5× his seconds. His fill takes fill_seconds = 7.54 s; the GIF's readouts match a rounded 7.5 s, so they differ from these by about half a percent at the same t.",
+    note: "An energy budget stepping through static profiles, not a solved transient. The marker steps through the GIF's 61 frames, t = k/60 of his fill_seconds (7.54 s), so the clock prints the GIF's 61 readouts; the GIF prints its times as k/60 of 7.5 s.",
     series: (get, _p, t) => {
       const { inv, all } = chamber(get);
       const curve = memo(get, "g4-fill-curve", () =>
-        line("Passenger’s clock", lin(0, all.period, 201), (s) => all.rateAt(0, all.fillAt(s)), {
+        line("Passenger’s clock", lin(0, inv.fill_seconds, 201), (s) => all.rateAt(0, all.fillAt(s)), {
           sym: "nu",
         }),
       );
-      const s = farTime(all, t);
+      const s = (inv.fill_seconds * gifFrame(t, GIF_FRAMES.fill)) / 60;
       const rate = all.rateAt(0, all.fillAt(s));
+      const inside = 3600 * rate;
       return [
         curve,
         {
           kind: "points",
-          label: `${s.toFixed(1)} s at ${sci(inv.power_W, 0)} W (no loss) · Passenger’s clock ${rate.toFixed(4)} s/s · 1 hour outside = ${(3600 * rate).toFixed(0)} s inside`,
+          label: `${s.toFixed(1)} s at ${sci(inv.power_W, 0)} W (no loss) · Passenger’s clock ${rate.toFixed(4)} s/s · 1 hour outside = ${inside >= 1800 ? `${Math.round(inside / 60)} min` : `${inside.toFixed(0)} s`} inside`,
           x: [s],
           y: [rate],
           size: 6,
         },
-        upright(
-          `Lasers filling: full after ${inv.fill_seconds.toFixed(2)} s`,
-          inv.fill_seconds,
-          all.rateAt(0, 1),
-          all.rateAt(0, 0),
-        ),
+        upright("Lasers filling: full", inv.fill_seconds, all.rateAt(0, 1), all.rateAt(0, 0)),
       ];
     },
   },
-  {
+  cutaway({
+    id: "fill-chamber-cutaway",
+    title: "Feed the chamber with eight Temporal Lasers: cutaway",
+    topics: ["fill"],
+    note: "A log-radius cutaway through the centre. Colour is his clock rate at each radius on a fixed 0 to 1 s/s scale; the three circles are his room, room-wall face and outer wall. The log radius map log₁₀(1 + r) is this plot's own display scale (the GIF does not give its own). His model is spherically symmetric and holds no chamber positions or laser directions, so the dots and the laser beams of the GIF are not drawn. Steps through the GIF's 61 frames at fill k/60, as the clock plot does.",
+    state: (all, inv, t) => ({
+      fill: all.fillAt((inv.fill_seconds * gifFrame(t, GIF_FRAMES.fill)) / 60),
+      rings: 3,
+    }),
+    legend: false,
+  }),
+  cutaway({
     id: "chamber-cutaway-clock-rate",
     title: "The Time Stasis Chamber, assembled",
-    topics: ["time-stasis-chamber", "fill"],
-    source: { file: "lab/calm-chamber.js", lines: [39, 48] },
-    calls:
-      "calmChamber.create('calm-all').rateAt(r, fillAt(t)); calmChamber.inventory.{room_radius, waves_start, wall_thickness, outer_radius, face_chambers, crystal_chambers, outer_chambers, outer_MHz, wave_earths, total_mass_suns, max_compactness}",
-    animate: true,
-    axes: {
-      x: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
-      y: { label: "log radius: drawn at log₁₀(1 + r / 1 m)", range: [-3.4, 3.4] },
+    topics: ["time-stasis-chamber"],
+    note: "A log-radius cutaway through the centre. Colour is his clock rate at each radius on a fixed 0 to 1 s/s scale; the three circles are his room, room-wall face and outer wall, appearing in the GIF's order (room, room wall, outer wall at its frame 15). The log radius map log₁₀(1 + r) is this plot's own display scale (the GIF does not give its own). His model is spherically symmetric and holds no chamber positions or laser directions, so the dots and the laser beams of the GIF are not drawn. The fill follows the GIF's 44 frames: empty while it builds, then fill = 3u² − 2u³ over frames 18 to 36, then full, so the passenger's clock prints the GIF's readouts.",
+    state: (_all, _inv, t) => {
+      const k = gifFrame(t, GIF_FRAMES.chamber);
+      return { fill: k < 18 ? 0 : smooth(Math.min(1, (k - 18) / 18)), rings: k < 1 ? 1 : k < 15 ? 2 : 3 };
     },
-    note: "A log-radius cutaway through the centre. Colour is his clock rate at each radius; the three circles are his room, room-wall face and outer wall. The log radius map log₁₀(1 + r) is this plot's own display scale (the GIF does not give its own). His model is spherically symmetric and holds no chamber positions or laser directions, so the dots and the laser beams of the GIF are not drawn. Plays at 1.5× his seconds.",
-    series: (get, _p, t) => {
-      const { inv, all } = chamber(get);
-      const fill = all.fillAt(farTime(all, t));
-      const E = 3.4;
-      const N = 81;
-      const rings = memo(get, "g4-rings", (): Series[] => [
-        {
-          kind: "line",
-          label: `The Stasis Core: the room, ${inv.room_radius} m radius`,
-          ...circle(drawn(inv.room_radius)),
-        },
-        {
-          kind: "line",
-          label: `The room wall: ${inv.wall_thickness.toFixed(1)} m, ${int(sig(inv.face_chambers, 2))} tiny chambers · Temporal Crystal: to ${(inv.outer_radius / 1e3).toFixed(2)} km, ${million(inv.crystal_chambers, 0)} chambers`,
-          ...circle(drawn(inv.waves_start)),
-        },
-        {
-          kind: "line",
-          label: `Outer wall: ${million(inv.outer_chambers)} chambers, ${inv.outer_MHz.toFixed(0)} MHz · Static solution: ${inv.total_mass_suns.toFixed(3)} Suns, ${((2 * inv.outer_radius) / 1e3).toFixed(2)} km across, peak compactness ${inv.max_compactness.toFixed(3)}`,
-          ...circle(drawn(inv.outer_radius)),
-        },
-      ]);
-      return [
-        {
-          kind: "heatmap",
-          sym: "nu",
-          label: `Passenger’s clock ${all.rateAt(0, fill).toFixed(4)} s/s · Stored waves: ${int(sig(inv.wave_earths, 2))} Earths of them`,
-          nx: N,
-          ny: N,
-          x: [-E, E],
-          y: [-E, E],
-          v: grid([-E, E], [-E, E], N, N, (x, y) => all.rateAt(10 ** Math.hypot(x, y) - 1, fill)),
-        },
-        ...rings,
-      ];
-    },
-  },
+    legend: true,
+  }),
   {
     id: "calm-room-hour",
     title: "An hour outside. About half a minute inside.",
@@ -569,13 +636,13 @@ export const defs: PlotDef[] = [
       x: { label: "distant time T", sym: "t", unit: "s", range: [0, 3600] },
       y: { label: "time on each clock, same scale", sym: "tau", unit: "s", range: [0, 3600] },
     },
-    note: "Two held static states compared over one distant hour (not the fill ramp). The GIF shows three dials on one scale; here each clock's reading is a line on one linear scale, so the full static profile stays near the bottom: 30.92 s of 3600.",
+    note: "Two held static states compared over one distant hour (not the fill ramp), stepping through the GIF's 61 frames, T = k/60 h. The GIF shows three dials on one scale; here each clock's reading is a line on one linear scale, so the full static profile stays near the bottom: 30.92 s of 3600.",
     series: (get, _p, t) => {
       const { all } = chamber(get);
       const off: number = all.rateAt(0, 0);
       const full: number = all.rateAt(0, 1);
       const Ts = lin(0, 3600, 101);
-      const T = 3600 * Math.min(1, (t % 10) / 8);
+      const T = (3600 * gifFrame(t, GIF_FRAMES.hour)) / 60;
       return [
         { kind: "line", label: `Distant clock ${(T / 3600).toFixed(2)} h`, x: Ts, y: Ts },
         {
@@ -611,13 +678,34 @@ export const visuals: Visual[] = [
       "A radiation-only ball while the focus sweeps ×1 to ×10⁸. One frame, x from 'room wall' to 'outer edge' (no ticks or units): violet wave energy on a log scale and green clock rate. Readouts: 'Focus: room wall ÷ edge ×1 … ×25,890 … ×10^7.1' and 'Room clock vs. edge clock ÷ 1.0 … ÷ 60.1', with 'one over the fourth root of the focus. Exact.' and the caption 'At focus ×10,000, the inner clock runs at one tenth of the edge rate.' No controls.",
     live: "Two plots stepping through 25 of his solved balls, focus ×1 to ×10⁸, on x = radius ÷ outer edge (0 to 1): clock rate ÷ edge clock rate (linear, 0 to 1) with the readouts 'Focus: room wall ÷ edge' and 'Room clock vs. edge clock ÷', and wave energy ÷ edge wave energy (log scale, 1 to 10⁸) with the focus readout. No controls.",
     differences: [
-      "The two curves are on two plots (the engine has one value axis per plot); the GIF overlays them in one frame.",
-      "Curve shapes differ: the GIF's curves are a drawing (smooth from the room wall to the edge); the live curves are his solved profile, flat in the uniform core and then steep.",
-      "x axis is radius ÷ outer edge from the centre (0) to the edge (1), with ticks; the GIF's axis is unmarked and starts at a 'room wall', which his radiation-ball model does not have.",
-      "y axes have labels, ticks and units (÷ edge value); the GIF's have none.",
-      "The focus moves in 25 steps picked by core density (×1.00, ×1.63, … ×10⁸); the GIF sweeps smoothly, so its exact frames (×31, ×25,890) are not hit.",
-      "Focus readout prints ×10^x.x from 10⁶ up; where the GIF switches format is not known.",
-      "The texts 'one over the fourth root of the focus. Exact.' and 'At focus ×10,000, the inner clock runs at one tenth of the edge rate.' are not printed.",
+      {
+        severity: "cosmetic",
+        text: "The two curves are on two plots (the engine has one value axis per plot); the GIF overlays them in one frame.",
+      },
+      {
+        severity: "cosmetic",
+        text: "y axes have labels, ticks and units (÷ edge value); the GIF's have none.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF's curves are a drawing, smooth from a 'room wall' to the edge; his solved profile (stasisFocus.profile/create) is flat in the uniform core and then steep, so the curve shapes differ.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF's x axis starts at a 'room wall', which his radiation-ball model (stasis-focus.js) does not have; the live x axis is radius ÷ outer edge from the centre (0) to the edge (1).",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF's 58 frames run focus ×1 … ×31 … ×10,000 … ×10^8.0 on an easing that is not in his material (no generator script; it fits no simple easing of focus or core density to the printed digits), so the live plots step through 25 of his solved balls picked by core density and do not hit the GIF's exact frames (e.g. ×31, ×25,890).",
+      },
+      {
+        severity: "missing-feature",
+        text: "The texts 'one over the fourth root of the focus. Exact.' and 'At focus ×10,000, the inner clock runs at one tenth of the edge rate.' are not printed.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The title line 'Trapped waves settle so that energy × (clock rate)⁴ is the same everywhere.' is not printed.",
+      },
     ],
     sources: [
       "lab/stasis-focus.js:48 stasisFocus.create({focus}, c, G): samples, edgeRate, mean, focusRatio",
@@ -633,12 +721,17 @@ export const visuals: Visual[] = [
     where: "index.html:665",
     shows:
       "Compactness of the radiation ball (0 to 1) against focus on a log axis, 1 to 10^10 (ticks 1, 10^5, 10^10). A dot traces the curve, which overshoots, dips and settles on the dashed '3/7' line, under the red '1 = black hole' line. Readouts: 'Focus ×10^0.0 … ×10^8.7', 'Compactness 0.000 … 0.429'. Text: 'It settles at 3/7 ≈ 0.43, far below 1. Extra focus only deepens the room.' No controls.",
-    live: "Compactness (0 to 1) against focus on a log axis, 1 to 10^10, with the '3/7' and '1 = black hole' lines and a dot moving along the curve; its label reads 'Focus ×10^x.x · Compactness 0.xxx'. No controls.",
+    live: "Compactness (0 to 1) against focus on a log axis, 1 to 10^10, with the '3/7' and '1 = black hole' lines and a dot moving along the curve, which is drawn behind it as it advances; the dot's label reads 'Focus ×10^x.x · Compactness 0.xxx'. No controls.",
     differences: [
-      "The whole curve is drawn from the start; the GIF draws it behind the dot as it advances.",
-      "The dot moves through 206 solved points (first at focus ×1.00, then evenly in core density), not evenly in time along the focus axis.",
-      "The text 'It settles at 3/7 ≈ 0.43, far below 1. Extra focus only deepens the room.' is not printed.",
-      "The y axis has a label and ticks; the GIF's has none.",
+      { severity: "cosmetic", text: "The y axis has a label and ticks; the GIF's has none." },
+      {
+        severity: "value",
+        text: "His material: the GIF's 59 frames advance the dot on an easing that is not in his material (×10^0.0, 0.0, 0.0, 0.1, … ×10^9.9, 10.0); the live dot steps through 206 of his solved points, the first at ×1.00 and then evenly in core density, so its focus at a given moment differs from the GIF's.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The text 'It settles at 3/7 ≈ 0.43, far below 1. Extra focus only deepens the room.' and the caption 'Exact relativity for any radiation in balance, light included.' are not printed.",
+      },
     ],
     sources: ["lab/stasis-focus.js:14 stasisFocus.profile(rc, h): rc, edge, mass"],
     plots: ["three-sevenths-compactness"],
@@ -653,10 +746,16 @@ export const visuals: Visual[] = [
       "Two chambers drawn to scale, no axes: a faint ring for 'Waves alone, 31 km across · 2.5 Suns', and a filled ball that shrinks from that size to '80% waves + 20% load-bearing crystal, 1.6 km across · 0.17 Suns, about 19× smaller, 15× lighter'. Texts: 'Crystal stress: 90% of relativity's limit', 'Price: with the waves off, the room still runs 0.55 s/s', 'Exact relativity, 5 m room at 0.0086 s/s, minimum-weight walls'. No controls.",
     live: "The two chambers as circles to scale on km axes: 'Waves alone: 31 km across · 2.5 Suns' and '80% waves + 20% load-bearing crystal: 1.6 km across · 0.17 Suns, about 19× smaller, 15× lighter', with the crystal-stress and waves-off readouts in the label. No controls.",
     differences: [
-      "Still picture: the ball shrinking from one size to the other is not drawn (only the two solved chambers exist, nothing in between).",
-      "The chambers are outlines, not a filled ball.",
-      "km axes with ticks are added; the GIF has none.",
-      "The caption 'Exact relativity, 5 m room at 0.0086 s/s, minimum-weight walls' is in the note, not on the plot.",
+      {
+        severity: "missing-feature",
+        text: "Still picture: the ball shrinking from one size to the other is not drawn (only the two solved chambers exist, nothing in between).",
+      },
+      { severity: "cosmetic", text: "The chambers are outlines, not a filled ball." },
+      { severity: "cosmetic", text: "km axes with ticks are added; the GIF has none." },
+      {
+        severity: "missing-feature",
+        text: "The caption 'Exact relativity, 5 m room at 0.0086 s/s, minimum-weight walls' is in the note, not on the plot.",
+      },
     ],
     sources: [
       "research-archive/temporal-field-tests/temporal-field-lab/studies/stasis_envelope2.py:6 run(f, kappa, lam, s, target): Ro, M (run unmodified; output in app/src/research/visuals/data/g4-stasis-envelope.json)",
@@ -675,13 +774,17 @@ export const visuals: Visual[] = [
     where: "index.html:686",
     shows:
       "A cartoon of the 10 m room: cyan room wall, violet glow of stored waves beyond it, a bobbing stick figure and a small ticking clock, beside a table: 'Radius 5 m', 'Clock, chamber full 0.0086 s/s', 'Force, anywhere in the room zero', 'Tide zero', 'Material inside the room vacuum', 'Wave leakage see room wall'. No axes, no controls.",
-    live: "Clock rate (s/s) against radius, 0 to 10 m, with the chamber full: one flat value, 0.0086 s/s, across the room, with dashed lines at the room wall (5 m) and where the stored waves begin (7.28 m). No controls.",
+    live: "Clock rate (s/s, 0 to 1) against radius across the room with the chamber full: one flat value, 0.0086 s/s, from the centre to the room wall at 5 m ('the room wall · Radius 5 m'), and a dashed line 'stored waves beyond it' where his stored waves begin. No controls.",
     differences: [
-      "A profile plot on radius and clock-rate axes instead of the room drawing: the room wall and the stored waves beyond it are vertical lines at their radii, not a circle and a glow.",
-      "The stick figure and the ticking clock are not drawn.",
-      "The table rows 'Force, anywhere in the room: zero', 'Tide: zero', 'Material inside the room: vacuum' and 'Wave leakage: see room wall' are not printed; force and tide show only as the flat line.",
-      "The curve continues past the room to 10 m, where the rate starts to rise; the GIF shows no rate outside the room.",
-      "The radius where the stored waves begin (7.28 m) is printed; the GIF prints no such number.",
+      {
+        severity: "cosmetic",
+        text: "A profile plot on radius and clock-rate axes instead of the room drawing: the room wall and the stored waves beyond it are dashed vertical lines, not a cyan circle and a violet glow.",
+      },
+      { severity: "missing-feature", text: "The stick figure and the ticking clock are not drawn." },
+      {
+        severity: "missing-feature",
+        text: "The table rows 'Force, anywhere in the room: zero', 'Tide: zero', 'Material inside the room: vacuum' and 'Wave leakage: see room wall', and the texts 'No force means no weight…' and 'Every clock in the room, at the middle or by the wall, runs at the same rate: the inner wall’s.' are not printed; force and tide show only as the flat line.",
+      },
     ],
     sources: [`${CC}:43 calmChamber.create('calm-all').rateAt(r, fill)`, CD],
     plots: ["stasis-core-flat-clock"],
@@ -698,14 +801,24 @@ export const visuals: Visual[] = [
       "Two panels, no units on the axes. Top: a cross-section with the room on the left, the 'room wall · ~50 layers' as rows of dots, and on the right the 'stored waves, 3.28 GHz here', a standing sine whose envelope dies away inside the wall. Bottom: 'wave swing, log scale: 25 e-folds', a straight line from 'target ≈ 10⁻¹⁶' at the room side up to 'swing 9.4 × 10⁻⁶' at the face. Text: 'A 2.3 m reflector', '320,000 chambers face the waves, at about 1% of full chamber size. Modeled wall mass: 522 Earths.' No controls.",
     live: "One plot, wave swing (log scale) against radius in metres across the wall, room on the left: the straight budget line from 'target ≈ 10⁻¹⁶' at 5 m to 'swing 9.4 × 10⁻⁶' at the face (7.28 m), 50 layer marks half a local wavelength apart, and the labels '25 e-folds', 'A 2.3 m reflector', '320,000 chambers face the waves', 'Modeled wall mass: 522 Earths', 'stored waves, 3.28 GHz here'. No controls.",
     differences: [
-      "The oscillating stored wave and its envelope inside the wall are not drawn.",
-      "The two panels are one plot: the layers are one row of 50 marks at the height of the face swing, not seven rows of dots in their own panel.",
-      "The x axis is radius in metres with ticks; the GIF's is unmarked.",
-      "The swing axis has ticks over the whole range; the GIF labels only its two ends.",
-      "'at about 1% of full chamber size' is not printed (the 4.61 m full size is a text literal, not data).",
-      "The 'room' region is not shaded or labelled.",
-      "Layer spacing is C / face frequency / 2 (4.57 cm), which gives 50 layers; the GIF prints '~50 layers'.",
-      "The room-side value is face_swing × exp(−block_efolds), which equals his 10⁻¹⁶ target.",
+      {
+        severity: "missing-feature",
+        text: "The oscillating stored wave and its envelope dying away inside the wall are not drawn.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The two panels are one plot: the layers are one row of 50 marks at the height of the face swing, not rows of dots in their own panel.",
+      },
+      { severity: "cosmetic", text: "The x axis is radius in metres with ticks; the GIF's is unmarked." },
+      {
+        severity: "cosmetic",
+        text: "The swing axis has ticks over the whole range; the GIF labels only its two ends.",
+      },
+      {
+        severity: "missing-feature",
+        text: "'at about 1% of full chamber size' is not printed (the 4.61 m full size is a text literal, not data).",
+      },
+      { severity: "missing-feature", text: "The 'room' region is not shaded or labelled." },
     ],
     sources: [CD, "lab/model.js fieldLab.C"],
     plots: ["room-wall-shielding-budget"],
@@ -720,16 +833,25 @@ export const visuals: Visual[] = [
     where: "index.html:708",
     shows:
       "A wave packet travelling inward along a log radius axis (ticks 10 m, 100 m, 1 km) from the outer wall (five dots) to the room wall (a band with dots, 'room' to its left); its wavelength shrinks and a readout above it climbs '50 MHz … 98 MHz … 427 MHz … 1.60 GHz'. Labels: 'room wall · 3.28 GHz, 320,000 units on the inner face', 'outer wall · 50 MHz, 1.5 million units, 3 m across', 'Modeled room wall: 2.3 m thick. Inner cells span 4.57 cm; outer cells span 3 m.' No value axis, no controls.",
-    live: "Local wave frequency (MHz, log) against radius (m, log) between the two walls, with a marker moving inward whose label is the GIF's readout ('50 MHz' … 'x.xx GHz'), and dashed lines at the room wall and the outer wall carrying the GIF's wall labels. No controls.",
+    live: "Local wave frequency (MHz, log) against radius (m, log) between the two walls, with a marker stepping inward through the GIF's 67 frames on its easing, whose label is the GIF's readout ('50 MHz' … '3.25 GHz'), and dashed lines at the room wall and the outer wall carrying the GIF's wall labels and its caption. No controls.",
     differences: [
-      "The travelling wave packet (its shape, shrinking wavelength, amplitude and speed) is not drawn.",
-      "A frequency curve and a frequency axis are added: the GIF shows the local frequency only as the readout.",
-      "The readout rides on a marker on that curve, not above a packet.",
-      "The walls are dashed vertical lines at their radii, not columns of dots and a shaded band; the 'room' region is not drawn.",
-      "The radius axis runs from the room wall face (7.28 m) to the outer wall (1.04 km); the GIF's starts left of the room.",
-      "The caption's 'outer cells span 3 m' appears as '3 m across' in the outer-wall label only.",
-      "Cell spans are C / frequency / 2 from his frequencies (4.57 cm, 3 m).",
-      "Local frequency is far_MHz ÷ rateAt(r, 1) (final_chamber2.py:5).",
+      {
+        severity: "missing-feature",
+        text: "The travelling wave packet (its shape, shrinking wavelength and amplitude) is not drawn.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The local frequency is drawn as a curve on a frequency axis; the GIF shows it only as the readout above the packet, which here rides on a marker on that curve.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The walls are dashed vertical lines at their radii, not columns of dots and a shaded band.",
+      },
+      { severity: "missing-feature", text: "The 'room' region left of the room wall is not drawn." },
+      {
+        severity: "value",
+        text: "His material: the GIF's radius axis gives no ends (ticks 10 m, 100 m, 1 km; it starts left of the room, about 4 m, and runs past the outer wall); the live axis spans his two walls, 7.28 m to 1.04 km.",
+      },
     ],
     sources: [
       `${CC}:43 calmChamber.create('calm-all').rateAt(r, 1)`,
@@ -748,13 +870,17 @@ export const visuals: Visual[] = [
     where: "index.html:712",
     shows:
       "'Local frequency (log scale)' against position from 'Outer wall' (left) to 'Room face' (right), no ticks. A marker with a drop line sweeps along the curve; readouts '1042.58 m from center', '49.9 MHz locally', '300.10 cm per cell', '28.17 MHz far away', and a row of seven squares that shrink with the cell size. Caption: 'The curve uses the static lapse. Cell spacing is half the local wavelength. The drawing enlarges the cells.' No controls.",
-    live: "Local frequency (MHz, log scale) against radius (m, log) from the room face to the outer wall, with a marker and its drop line sweeping from the outer wall inward; the marker's label reads 'x m from center · x MHz locally · x cm per cell · 28.17 MHz far away'. No controls.",
+    live: "Local frequency (MHz, log scale) against radius (m, log) on a reversed axis, outer wall left and room face right, with a marker and its drop line stepping through the GIF's 57 frames from the outer wall to the room face; the marker's label reads 'x m from center · x MHz locally · x cm per cell · 28.17 MHz far away'. No controls.",
     differences: [
-      "The radius axis is not reversed: radius grows to the right (room face left, outer wall right); the GIF has the outer wall on the left.",
-      "Both axes have ticks and units (m, MHz); the GIF's have none.",
-      "The row of seven shrinking squares is not drawn.",
-      "Cell size is C / local frequency / 2 (half the local wavelength), from his frequency.",
-      "Local frequency is far_MHz ÷ rateAt(r, 1) (final_chamber2.py:5).",
+      { severity: "cosmetic", text: "Both axes have ticks and units (m, MHz); the GIF's have none." },
+      {
+        severity: "missing-feature",
+        text: "The row of seven squares that shrink with the cell size is not drawn.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The caption 'The curve uses the static lapse. The row of cells shows the local sizing rule. Cell spacing is half the local wavelength. The drawing enlarges the cells.' is in the note, not on the plot.",
+      },
     ],
     sources: [
       `${CC}:43 calmChamber.create('calm-all').rateAt(r, 1)`,
@@ -773,12 +899,20 @@ export const visuals: Visual[] = [
       "Two wave-field panels, no axes. Left, 'One scaled Time Chamber': a plane wave passes one dot, which 'breathes with the wave and throws a little back in every direction'. Right, 'Wall units 3 m apart': three columns of seven dots; 'incoming + thrown back' in front, 'weaker transmission' behind, 'back layers catch what leaks through'. Header: '1.5 million Time Chambers on the outer boundary, at 50 MHz'. Caption: 'The outer-wall units are 3 m across.' No controls.",
     live: "Seven neighbouring wall units as dots to scale on metre axes, 3 m apart, labelled 'Wall units 3 m apart · 1.5 million Time Chambers on the outer boundary, at 50 MHz'. No controls.",
     differences: [
-      "Neither wave field is drawn: the incoming plane wave, the single chamber's scattered ripples, the standing pattern in front of the wall and the weaker field behind it.",
-      "The left panel (one scaled Time Chamber) is not drawn.",
-      "One column of seven units, not three: the spacing of the back layers is not in his data.",
-      "Metre axes with ticks are added.",
-      "The texts 'breathes with the wave…', 'incoming + thrown back', 'weaker transmission', 'back layers catch what leaks through' are not printed.",
-      "The 3 m spacing is C / outer_MHz / 2 (2.998 m).",
+      {
+        severity: "missing-feature",
+        text: "Neither wave field is drawn: the incoming plane wave, the single chamber's scattered ripples, the standing pattern in front of the wall and the weaker field behind it.",
+      },
+      { severity: "missing-feature", text: "The left panel (one scaled Time Chamber) is not drawn." },
+      {
+        severity: "missing-feature",
+        text: "One column of seven units, not three: the spacing of the back layers is not in his data.",
+      },
+      { severity: "cosmetic", text: "Metre axes with ticks are added." },
+      {
+        severity: "missing-feature",
+        text: "The texts 'breathes with the wave…', 'incoming + thrown back', 'weaker transmission', 'back layers catch what leaks through' and the caption 'The outer-wall units are 3 m across.' are not printed.",
+      },
     ],
     sources: ["lab/calm-chamber-data.js:2 inventory.outer_chambers, outer_MHz", "lab/model.js fieldLab.C"],
     plots: ["outer-wall-units"],
@@ -793,11 +927,20 @@ export const visuals: Visual[] = [
     where: "index.html:733",
     shows:
       "Clock rate (0 to 1; ticks 0, 0.5, 1) against log radius, about 0.5 m to 3 km (ticks 1 m, 10 m, 100 m, 1 km), with shaded bands 'room' and 'crystal + waves'. Grey: 'waves off (crystal and walls only)'. The green curve sinks as the stored waves rise; readouts 'Waves stored 0 … 9,416 … 49,204 Earths' and 'Room clock 0.5517 … 0.0214 s/s'. Texts: 'The room is flat: one rate, no slope, no force.', '3 × 10⁴⁶ joules of temporal waves, 70% of the chamber's mass-energy, dig the well.' No controls.",
-    live: "Clock rate (0 to 1) against log radius, 0.5 m to 3 km, the dashed 'waves off (crystal and walls only)' curve and the curve at the current fill, which steps 0 → 1; its label reads 'Waves stored N Earths · Room clock x s/s'. Dashed vertical lines mark the edges of the room and of the crystal + waves region. No controls.",
+    live: "Clock rate (0 to 1) against log radius, 0.5 m to 3 km, the dashed 'waves off (crystal and walls only)' curve and the curve at the current fill, stepping through the GIF's 51 frames on its easing; its label reads 'Waves stored N Earths · Room clock x s/s'. Dashed vertical lines labelled 'room' and 'crystal + waves' mark the band edges. No controls.",
     differences: [
-      "The bands 'room' and 'crystal + waves' are dashed lines at their edges (5 m, 7.28 m, 1042.6 m) with the radii printed, not shaded regions.",
-      "The texts 'The room is flat: one rate, no slope, no force.' and '3 × 10⁴⁶ joules of temporal waves, 70% of the chamber's mass-energy…' are not printed.",
-      "The fill ends at exactly full (56,164 Earths, 0.0086 s/s) and holds for 2 s.",
+      {
+        severity: "cosmetic",
+        text: "The bands 'room' and 'crystal + waves' are dashed lines at their edges, not shaded regions.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The texts 'The room is flat: one rate, no slope, no force.' and '3 × 10⁴⁶ joules of temporal waves, 70% of the chamber's mass-energy, dig the well. Exact relativity.' are not printed.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF's 'Waves stored' counts differ from fill × his inventory.wave_earths (56,163.8) by up to 1.2 Earths (it prints 56,163 at full where his inventory rounds to 56,164); its room clock readouts match all 51 frames.",
+      },
     ],
     sources: [`${CC}:43 calmChamber.create('calm-all').rateAt(r, fill)`, CD],
     plots: ["stored-waves-clock-profile"],
@@ -810,27 +953,47 @@ export const visuals: Visual[] = [
     where: "index.html:742",
     shows:
       "Left: a log-radius cutaway with the room and a stick figure, the cyan room-wall dots, crystal specks, yellow outer-wall dots, four of the eight violet laser beams on the diagonals, inward wave streaks and a field glow that brightens. Right: 'Lasers filling' progress bar, '0.0 … 6.0 s at 4 × 10⁴⁵ W (no loss)', 'Passenger's clock 0.5517 … 0.0336 s/s', '1 hour outside = 33 min … 121 s inside', 'Cavity rate in the static model. The transient still needs a solve.' No axes, no controls.",
-    live: "Two plots. The passenger's clock (s/s, log) against far-away time over his fill period, with a marker labelled 'x s at 4 × 10⁴⁵ W (no loss) · Passenger's clock x s/s · 1 hour outside = N s inside' and a line where the chamber is full. And the log-radius cutaway as a map of his clock rate at each radius while it fills, with circles at the room, the room-wall face and the outer wall. No controls.",
+    live: "Two plots stepping through the GIF's 61 frames (fill k/60). The passenger's clock (s/s, log) against far-away time over his fill, with a marker labelled 'x s at 4 × 10⁴⁵ W (no loss) · Passenger's clock x s/s · 1 hour outside = N min / N s inside' and a line where the lasers have filled it. And the log-radius cutaway as a map of his clock rate at each radius on a fixed 0 to 1 scale, with circles at the room, the room-wall face and the outer wall. No controls.",
     differences: [
-      "The laser beams are not drawn (his model data holds no laser directions).",
-      "The room-wall, crystal and outer-wall dots are three circles at the room radius, the wall face and the outer wall; no dots.",
-      "The stick figure and the inward wave streaks are not drawn.",
-      "The field is his clock rate as a colour map over the whole square, out past the outer wall; the GIF's glow is a disc.",
-      "The cutaway's radius map is log₁₀(1 + r / 1 m), labelled on its axes; the GIF does not give its own log-radius map, so ring spacings can differ.",
-      "The cutaway's labels carry the legend of the assembled-chamber GIF (chamber counts, 0.241 Suns, 2.09 km), which this GIF does not print.",
-      "The passenger's clock is also drawn as a curve against time on added axes; the GIF gives it as a readout only.",
-      "The progress bar is the marker's position on the time axis, with a dashed line at full (7.54 s).",
-      "Readouts use his fill_seconds = 7.54 s; the GIF's match a rounded 7.5 s, so at the same t they differ by about 0.5% (at 6.0 s: 0.0344 here, 0.0336 in the GIF).",
-      "'1 hour outside' is always in seconds (1986 s at the start); the GIF prints '33 min' there.",
-      "The text 'Cavity rate in the static model. The transient still needs a solve.' is in the note, not on the plot.",
-      "After the fill the live plots hold the full chamber for another fill time (his period is 2 × fill_seconds); the GIF ends near 6 s.",
+      {
+        severity: "missing-feature",
+        text: "The laser beams are not drawn (his model data holds no laser directions).",
+      },
+      {
+        severity: "cosmetic",
+        text: "The room-wall and outer-wall dots are circles at the wall face and the outer wall.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The crystal specks, the stick figure and the inward wave streaks are not drawn.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The field is his clock rate as a colour map over the whole square, out past the outer wall; the GIF's glow is a disc.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF gives no log-radius map for its cutaway; the live map is log₁₀(1 + r / 1 m), labelled on its axes, so ring spacings can differ.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The passenger's clock is also drawn as a curve against time on axes; the GIF gives it as a readout only, and its progress bar is the marker's position on the time axis.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF prints its times as k/60 of 7.5 s (toolkit.js:121 'Ideal laser energy budget 7.5 s'); his inventory.fill_seconds is 7.54 s, so frames 45, 49, 53, 57 print 5.7, 6.2, 6.7, 7.2 s where the GIF prints 5.6, 6.1, 6.6, 7.1 s. The clock readouts match all 61 frames.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The texts 'Cavity rate in the static model. The transient still needs a solve.' and 'Log-radius cutaway. Four of the eight inputs are visible in this plane.' are not printed.",
+      },
     ],
     sources: [
       `${CC}:42 fillAt(t)`,
       `${CC}:43 rateAt(0, fill)`,
       "lab/calm-chamber-data.js:2 inventory.fill_seconds, power_W",
     ],
-    plots: ["fill-the-chamber-clock", "chamber-cutaway-clock-rate"],
+    plots: ["fill-the-chamber-clock", "fill-chamber-cutaway"],
     status: "live",
     reason:
       "The laser beams, their directions and the chamber dots are not in his model data (they exist only as the toolkit viewer's drawing) and are left out; the cutaway shows the computed clock-rate field and the three radii.",
@@ -855,22 +1018,35 @@ export const visuals: Visual[] = [
     where: "index.html:762",
     shows:
       "The log-radius cutaway built part by part, each legend entry lighting up in turn: 'The Stasis Core: the room, 5 m radius', 'The room wall: 2.3 m, 320,000 tiny chambers', 'Temporal Crystal: to 1.04 km, 870 million chambers', 'Outer wall: 1.5 million chambers, 50 MHz', 'Eight Temporal Lasers: four visible in this cutaway', 'Stored waves: 56,000 Earths of them'; then 'Passenger's clock 0.5517 … 0.0153 s/s' as the waves go in. Caption: 'Log radius. Static solution: 0.241 Suns, 2.09 km across, peak compactness 0.740.' No axes, no controls.",
-    live: "The log-radius cutaway as a map of his clock rate at each radius while the chamber fills, with circles at the room, the room-wall face and the outer wall; the labels carry the GIF's legend numbers and 'Passenger's clock x s/s'. No controls.",
+    live: "The log-radius cutaway as a map of his clock rate at each radius on a fixed 0 to 1 scale, stepping through the GIF's 44 frames: the room, room-wall and outer-wall circles appear in the GIF's order, then the chamber fills on the GIF's easing and holds full; the labels carry the GIF's legend numbers and 'Passenger's clock x s/s'. No controls.",
     differences: [
-      "No part-by-part build: all three circles are there from the start and only the fill plays.",
-      "The room-wall, crystal and outer-wall dots are circles at the room radius, the wall face and the outer wall; no dots, and the crystal has no mark of its own (its legend line sits on the wall-face circle).",
-      "The laser beams and the legend line 'Eight Temporal Lasers: four visible in this cutaway' are not drawn.",
-      "The stick figure and the wave streaks are not drawn.",
-      "The stored waves show as his clock rate in colour over the whole square, out past the outer wall; the GIF's glow is a disc.",
-      "The radius map is log₁₀(1 + r / 1 m), labelled on the axes; the GIF does not give its own log-radius map, so ring spacings can differ.",
-      "Axes with ticks (in drawn log-radius units) are added.",
-      "The fill follows his fillAt(t) at 1.5× his seconds and then holds full; the GIF's timing is its own.",
+      {
+        severity: "missing-feature",
+        text: "The build is partial: the three circles appear in the GIF's order, but the crystal specks, the laser beams, the stick figure and the wave streaks are not drawn, and the legend lines are not lit one by one.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The legend line 'Eight Temporal Lasers: four visible in this cutaway' is not printed.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The room-wall and outer-wall dots are circles at the wall face and the outer wall; the crystal's legend line sits on the wall-face circle.",
+      },
+      {
+        severity: "cosmetic",
+        text: "The stored waves show as his clock rate in colour over the whole square, out past the outer wall; the GIF's glow is a disc.",
+      },
+      {
+        severity: "value",
+        text: "His material: the GIF gives no log-radius map for its cutaway; the live map is log₁₀(1 + r / 1 m), labelled on its axes, so ring spacings can differ.",
+      },
+      { severity: "cosmetic", text: "Axes with ticks (in drawn log-radius units) are added." },
     ],
     sources: [`${CC}:39 calmChamber.create('calm-all').rateAt(r, fill), fillAt(t)`, CD],
     plots: ["chamber-cutaway-clock-rate"],
     status: "live",
     reason:
-      "The part-by-part build, the chamber dots and the eight laser beams are the toolkit viewer's drawing (no chamber positions or laser directions exist in the model data) and are left out. Drawn: the three radii, the inventory numbers and the clock-rate field as it fills.",
+      "The chamber dots, crystal specks and the eight laser beams are the toolkit viewer's drawing (no chamber positions or laser directions exist in the model data) and are left out. Drawn: the three radii in the GIF's build order, the inventory numbers and the clock-rate field as it fills.",
   },
   {
     id: "calm-room-hour.gif",
@@ -879,12 +1055,16 @@ export const visuals: Visual[] = [
     where: "index.html:772",
     shows:
       "Three clock dials with hands, 'Same scale on all three dials', over one hour on the distant clock: 'Distant clock 0.00 … 0.80 h', 'Waves off 0.00 … 26.48 min', 'Full static profile 0.00 … 24.74 s'. Caption: 'With the waves off, the walls and crystal still gravitate. The full static model gives 30.92 seconds per distant hour.' No axes, no controls.",
-    live: "Time on each of the three clocks (s) against distant time T, 0 to 3600 s, on one linear scale, with a marker on each line at the current T; the labels read 'Distant clock x h', 'Waves off x min', 'Full static profile x s · The full static model gives 30.92 seconds per distant hour'. No controls.",
+    live: "Time on each of the three clocks (s) against distant time T, 0 to 3600 s, on one linear scale, with a marker on each line stepping through the GIF's 61 frames (T = k/60 h); the labels read 'Distant clock x h', 'Waves off x min', 'Full static profile x s · The full static model gives 30.92 seconds per distant hour'. No controls.",
     differences: [
-      "The three dial faces and their hands are three lines against distant time, with a dot on each for the current reading.",
-      "Axes in seconds are added.",
-      "The sweep runs the whole hour (to 1.00 h) and holds 2 s; the GIF's last frame is near 0.8 h.",
-      "The text 'With the waves off, the walls and crystal still gravitate.' is not printed.",
+      {
+        severity: "cosmetic",
+        text: "The three dial faces and their hands are three lines against distant time, with a dot on each for the current reading, on added axes in seconds.",
+      },
+      {
+        severity: "missing-feature",
+        text: "The text 'With the waves off, the walls and crystal still gravitate.' is not printed.",
+      },
     ],
     sources: [`${CC}:43 calmChamber.create('calm-all').rateAt(0, 0) and rateAt(0, 1)`, CD],
     plots: ["calm-room-hour"],

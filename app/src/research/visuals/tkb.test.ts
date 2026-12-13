@@ -1,24 +1,32 @@
 // tkb (toolkit levels 12-15 + the toolkit's reflector scene): every demo his page offers has a Visual,
 // every def builds finite series against his unmodified lab scripts, and plotted values equal direct
 // calls of his functions (plus the numbers his demos print).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Series } from "@/plot/contract";
 import { nodeLab, readRepoFile } from "../lab-node";
 import type { PlotDef } from "../plot-def";
 import { defaultParams, makeSpec } from "../plots";
 import {
   CALM_PARTS,
+  CALM_PROBE_LABELS,
   CHARGE_KEYS,
+  CHARGE_LABELS,
   chargeConfig,
   defs,
+  LABELS,
   OPTIONS,
   PRESET_KEYS,
+  PRESET_LABELS,
   STASIS_BASE,
+  SWEEP_HZ,
   stasisCandidates,
   stasisPresetConfig,
   stasisPresets,
   visuals,
 } from "./tkb";
+
+// His pages and solvers run slowly when the whole suite shares the machine.
+vi.setConfig({ testTimeout: 180_000 });
 
 const get = nodeLab([...new Set(defs.flatMap((d) => d.extraScripts ?? []))]);
 // biome-ignore lint/suspicious/noExplicitAny: his globals are untyped
@@ -82,6 +90,17 @@ function select(id: string): string[] {
   const m = page.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`));
   if (!m) throw new Error(`no select#${id}`);
   return [...(m[1] as string).matchAll(/<option value="([^"]*)"/g)].map((o) => o[1] as string);
+}
+/** His option texts of a select, in order (entities as he wrote them). */
+function optionTexts(id: string): Record<string, string> {
+  const m = page.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`));
+  if (!m) throw new Error(`no select#${id}`);
+  return Object.fromEntries(
+    [...(m[1] as string).matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((o) => [
+      o[1] as string,
+      o[2] as string,
+    ]),
+  );
 }
 const canvases = new Set([...page.matchAll(/<canvas id="([a-z-]+)"/g)].map((m) => m[1]));
 const hasButton = (id: string) => page.includes(`<button type="button" id="${id}"`);
@@ -192,10 +211,37 @@ describe("tkb covers every toolkit demo of levels 12-15", () => {
       expect(v.shows.length, v.id).toBeGreaterThan(40);
       expect(v.live?.length ?? 0, v.id).toBeGreaterThan(40);
       expect(v.differences?.length ?? 0, v.id).toBeGreaterThan(0);
+      for (const d of v.differences ?? []) {
+        expect(["cosmetic", "missing-feature", "value"]).toContain(d.severity);
+        // A value difference may remain only when its cause is in his own material.
+        if (d.severity === "value") expect(d.text, v.id).toMatch(/^His material: /);
+      }
     }
   });
   it("slider options are his select options, in his order", () => {
     for (const [id, mine] of Object.entries(OPTIONS)) expect(select(id), id).toEqual([...mine]);
+    // Every choice is a menu with his own option texts.
+    for (const [id, texts] of Object.entries(LABELS)) {
+      const his = optionTexts(id);
+      expect(
+        select(id).map((v) => his[v]),
+        id,
+      ).toEqual([...texts]);
+    }
+    const presetText = optionTexts("stasis-preset");
+    expect(PRESET_KEYS.map((k) => presetText[k])).toEqual([...PRESET_LABELS]);
+    const chargeText = optionTexts("charge-geometry");
+    expect(CHARGE_KEYS.map((k) => chargeText[k])).toEqual([...CHARGE_LABELS]);
+    expect(study.readings.map((r: Any) => r.frequencyHz)).toEqual(SWEEP_HZ);
+    expect(g("calmChamber").probes.map((q: Any) => q.label)).toEqual(CALM_PROBE_LABELS);
+    for (const d of defs)
+      for (const q of d.params ?? [])
+        if (q.step === 1 && q.min === 0 && q.max > 0 && !["innerRadius"].includes(q.id))
+          expect(q.options?.length, `${d.id}.${q.id} is a menu`).toBe(q.max + 1);
+    expect(defaultParams(def("l14-preset-S-clock")).preset).toBe(PRESET_KEYS.indexOf("S"));
+    expect(defaultParams(def("l14-preset-R-spectrum")).preset).toBe(PRESET_KEYS.indexOf("R"));
+    expect(defaultParams(def("l15-charge-shifted-clock")).design).toBe(2);
+    expect(defaultParams(def("l15-charge-reflectors-scene")).design).toBe(1);
     const presets = select("stasis-preset");
     expect(presets.filter((k) => (PRESET_KEYS as readonly string[]).includes(k))).toEqual([...PRESET_KEYS]);
     expect(select("charge-geometry").filter((v) => v.startsWith("charge-"))).toEqual([...CHARGE_KEYS]);
@@ -527,30 +573,55 @@ describe("tkb plotted values are his numbers", () => {
   const model = (geometry: string, timing = "focus", cancel = "off") =>
     g("emittedPulse").model({ geometry, timing, frequency: 50e6, coupling: "square", cancel }, lab.C);
 
-  it("sustained beam: decibels of steadyWave against the focus, with his readouts", () => {
+  // His sustainedBeam (viewer.js:1112-1134), run as he wrote it, and his cell value written out.
+  const hisBeam = (m: Any) => g("his:sustainedBeam|beamRunState")({ beamRunState: {} })(m);
+  const db = (w: Any, If: number) => 10 * Math.log10(Math.max(1e-9, (w[0] ** 2 + w[1] ** 2) / If));
+  const F = {
+    rounded: g("his:rounded"),
+    distanceText: g("his:distanceText"),
+    sci: g("his:sci"),
+    lag: g("his:lag"),
+  };
+
+  it("sustained beam: his sustainedBeam on his 0.5 m grid, with his note's numbers", () => {
     const m = model("disk");
     const fw = m.steadyWave(m.focus);
     const If = fw[0] ** 2 + fw[1] ** 2;
+    const B = hisBeam(m);
     const series = at("l12-beam-sustained");
     const map = heat(series[0]);
-    expect([map.nx, map.ny]).toEqual([85, 37]);
-    expect(map.v[18 * 85 + 56]).toBeCloseTo(0, 6); // the focus [24, 0, 0]
+    expect([map.nx, map.ny]).toEqual([169, 73]);
+    expect([map.x, map.y]).toEqual([
+      [-32, 52],
+      [-18, 18],
+    ]);
+    expect(map.v[36 * 169 + 112]).toBeCloseTo(0, 6); // the focus [24, 0, 0]
     for (const [i, j] of [
       [40, 10],
       [70, 30],
+      [150, 60],
     ] as const) {
-      const w = m.steadyWave([-32 + i, -18 + j, 0]);
-      expect(map.v[j * 85 + i]).toBeCloseTo(Math.max(-30, 10 * Math.log10((w[0] ** 2 + w[1] ** 2) / If)), 4);
+      expect(map.v[j * 169 + i]).toBeCloseTo(db(m.steadyWave([-32 + 0.5 * i, -18 + 0.5 * j, 0]), If), 4);
+      expect(map.v[j * 169 + i]).toBeCloseTo(B.axial.at(i, j).db, 5);
     }
+    expect(map.contours).toEqual([-3, -10]);
     const A = m.steady(m.focus);
     expect(A).toBeCloseTo(0.018466, 6);
+    expect(B.A).toBeCloseTo(A, 12);
     expect(m.steadyLag(A)).toBeCloseTo(8.5272e-5, 9);
-    expect(map.label).toContain(`mean lag there ${(3600 * m.steadyLag(A)).toExponential(3)} s/h`);
-    expect(map.label).toContain("half-power width 12.5 m");
-    expect(xy(labelled(series, "113 emitters")).x.length).toBe(113);
+    expect(B.width).toBeCloseTo(12.5, 6);
+    expect(map.label).toContain("Width at the focus: 12.5 m");
+    expect(map.label).toContain(`loses ${F.lag(3600 * m.steadyLag(A))}`);
+    const f = g("his:temporalEnergyFactor|element")({ element: () => ({ value: "scalar" }) })();
+    expect(f).toBe(320012);
+    expect(map.label).toContain(`the beam carries ≈ ${F.sci(B.power * f)} W`);
+    expect(map.label).toContain("113 emitters");
+    expect(xy(labelled(series.slice(1), "113 emitters")).x.length).toBe(113);
     // The back-wave canceller: 226 emitters, 0.17% behind.
     const cancel = at("l12-beam-sustained", 0, { cancel: 1 });
-    expect(heat(cancel[0]).label).toContain("behind: 0.172%");
+    const mc = model("disk", "focus", "endfire");
+    expect(hisBeam(mc).back).toBeCloseTo(0.00172, 5);
+    expect(heat(cancel[0]).label).toContain(`behind the array ${F.rounded(100 * hisBeam(mc).back)}%`);
     expect(xy(labelled(cancel, "rear-layer")).x.length).toBe(113);
 
     const cross = heat(at("l12-beam-cross-section")[0]);
@@ -560,46 +631,53 @@ describe("tkb plotted values are his numbers", () => {
       [4, 40],
       [24, 31],
     ] as const) {
-      const w = m.steadyWave([24, -12 + 0.5 * i, -12 + 0.5 * j]);
-      expect(cross.v[j * 49 + i]).toBeCloseTo(
-        Math.max(-30, 10 * Math.log10((w[0] ** 2 + w[1] ** 2) / If)),
-        4,
-      );
+      expect(cross.v[j * 49 + i]).toBeCloseTo(db(m.steadyWave([24, -12 + 0.5 * i, -12 + 0.5 * j]), If), 4);
+      expect(cross.v[j * 49 + i]).toBeCloseTo(B.cross.at(i, j).db, 5);
     }
     expect(cross.range).toEqual([-30, 3]);
     expect(map.range).toEqual([-30, 3]);
   });
 
-  it("Temporal Laser: the dish's 48 emitters, 2.6 m spot, 11.1% behind", () => {
+  it("Temporal Laser: the dish's 48 emitters on his 0.6 m grid, 2.6 m spot, 11.13% behind", () => {
     const m = model("dish");
+    const B = hisBeam(m);
     const series = at("l15-laser-beam");
     const map = heat(series[0]);
     expect(m.steady(m.focus)).toBeCloseTo(0.0093555, 7);
-    expect(map.label).toContain(`focus amplitude ${m.steady(m.focus).toPrecision(5)}`);
-    expect(map.label).toContain("half-power width 2.6 m");
-    expect(map.label).toContain("behind: 11.1%");
-    const em = xy(labelled(series, "48 emitters"));
+    expect([map.nx, map.ny]).toEqual([138, 168]);
+    expect(map.label).toContain("Width at the focus: 2.6 m");
+    expect(F.rounded(100 * B.back)).toBe("11.13");
+    expect(map.label).toContain("behind the array 11.13%");
+    const em = xy(labelled(series.slice(1), "48 emitters"));
     expect(em.x[0]).toBe(m.emitters[0].p[0]);
     const fw = m.steadyWave(m.focus);
     for (const [i, j] of [
       [20, 60],
       [54, 50],
-      [70, 12],
+      [120, 150],
     ] as const) {
-      const w = m.steadyWave([-30 + i, -50 + j, 0]);
-      expect(map.v[j * 83 + i]).toBeCloseTo(
-        Math.max(-30, 10 * Math.log10((w[0] ** 2 + w[1] ** 2) / (fw[0] ** 2 + fw[1] ** 2))),
+      expect(map.v[j * 138 + i]).toBeCloseTo(
+        db(m.steadyWave([-30 + 0.6 * i, -50 + 0.6 * j, 0]), fw[0] ** 2 + fw[1] ** 2),
         4,
       );
+      expect(map.v[j * 138 + i]).toBeCloseTo(B.axial.at(i, j).db, 5);
     }
+    const cross = heat(at("l15-laser-cross-section")[0]);
+    expect(cross.v[24 * 49 + 24]).toBeCloseTo(0, 6);
+    expect(cross.v[10 * 49 + 30]).toBeCloseTo(B.cross.at(30, 10).db, 5);
   });
 
   it("pulse cloud dots are his envelope over compareScale", () => {
     const m = model("disk");
     expect(m.period).toBeCloseTo(2.966485496610375e-7, 20);
     expect(m.compareScale).toBe(0.01875);
+    // A still is his phase 0, before firing: no dots, every emitter idle.
+    const still = at("l12-beam-pulse");
+    expect(still.some((q) => q.label.includes("grid points"))).toBe(false);
+    expect(xy(labelled(still, "113 emitters idle")).x.length).toBe(113);
+    // Mid-pulse at the focus, at his play pace (phase = t / 9.5 s).
     const now = m.at(m.focus).earliest + m.pulseWidth / 2;
-    const series = at("l12-beam-pulse");
+    const series = at("l12-beam-pulse", (9.5 * now) / m.period);
     const strong = xy(labelled(series, "over 50%"));
     strong.x.forEach((x, i) => {
       const n = m.at([x, strong.y[i], strong.z[i]]).sample(now, true) / m.compareScale;
@@ -617,15 +695,15 @@ describe("tkb plotted values are his numbers", () => {
 
     const single = model("single", "flat");
     expect(single.steady(single.focus)).toBeCloseTo(0.01875, 12);
-    const one = at("l15-emitter-pulse");
-    const idle = xy(labelled(one, "1 emitters"));
-    expect([idle.x[0], idle.y[0], idle.z[0]]).toEqual([0, 0, 0]);
     const t = single.at(single.focus).earliest + single.pulseWidth / 2;
+    const one = at("l15-emitter-pulse", (9.5 * t) / single.period);
     expect(labelled(one, "Focus").label).toContain(
       single.lag(single.at(single.focus).sample(t)).toExponential(2),
     );
-    for (const play of [2, 3.1, 5]) {
-      const now = (play / 8) * single.period;
+    const idle = xy(labelled(at("l15-emitter-pulse"), "1 emitters idle"));
+    expect([idle.x[0], idle.y[0], idle.z[0]]).toEqual([0, 0, 0]);
+    for (const play of [2, 3.1, 5, 12]) {
+      const now = Math.min(1, play / 9.5) * single.period;
       const frame = at("l15-emitter-pulse", play);
       single.probes.forEach(
         (q: Any) =>
@@ -639,7 +717,7 @@ describe("tkb plotted values are his numbers", () => {
   it("pulse trace is model.lag of the wave at his five probes", () => {
     const m = model("disk");
     const series = at("l12-pulse-trace");
-    expect(series.length).toBe(6);
+    expect(series.length).toBe(7);
     m.probes.forEach((q: Any, j: number) => {
       const s = xy(series[j]);
       expect(s.label).toContain(q.label);
@@ -647,7 +725,22 @@ describe("tkb plotted values are his numbers", () => {
         expect(s.y[i]).toBe(m.lag(m.at(q.p).sample(((s.x[i] as number) / 1e9) as number)));
     });
     expect(xy(series[1]).label).toContain("2.44×");
-    expect(xy(series[1]).label).toContain("accumulated 2.56e-12 s");
+    expect(series[6]).toMatchObject({ kind: "hline", y: 0 });
+    // His clock cards (viewer.js:2566-2568): exact integral of the linear part + his timeline of the excess.
+    const paths = m.probes.map((q: Any) => m.at(q.p));
+    const excess = g("emittedPulse").timeline(m.period, 1536, m.probes);
+    excess.advance((u: number) => paths.map((a: Any) => m.nonlinearLag(a.sample(u))), 1537);
+    const card = (i: number, u: number) => paths[i].integral(u) + (excess.read(i, u)?.lag ?? 0);
+    expect(xy(series[1]).label).toContain(`accumulated ${card(1, 0).toExponential(2)} s`);
+    for (const t of [3, 6.2, 9.5]) {
+      const u = Math.min(1, t / 9.5) * m.period;
+      const frame = at("l12-pulse-trace", t);
+      m.probes.forEach(
+        (_: Any, i: number) =>
+          void expect(xy(frame[i]).label).toContain(`accumulated ${card(i, u).toExponential(2)} s`),
+      );
+    }
+    expect(card(1, m.period)).toBeGreaterThan(0);
   });
 
   // crystalSolve (viewer.js:1268-1277), called directly.
@@ -682,30 +775,44 @@ describe("tkb plotted values are his numbers", () => {
     expect(r.core).toBeCloseTo(216.55971021495887, 6);
     const series = at("l13-crystal-map");
     const map = heat(series[0]);
-    expect(map.label).toContain("core intensity × 216.560");
+    // His note prints the core with his four-digit format (viewer.js:1400).
+    expect(F.rounded(r.core)).toBe("216.6");
+    expect(map.label).toContain("Core intensity × 216.6");
     expect(labelled(series, "178 sites").label).toContain("Bragg spacing 2.998 m");
     expect(g("temporalCrystal").braggSpacing("sc", lab.C / 50e6)).toBeCloseTo(2.99792458, 9);
+    // His crystalMap axial plane: x −6…42, y −16…16, every 0.5 m (viewer.js:1333).
     expect(map.x).toEqual([-6, 42]);
-    expect(map.v[16 * map.nx + 30]).toBeCloseTo(10 * Math.log10(r.core), 4); // the core [24, 0, 0]
+    expect(map.y).toEqual([-16, 16]);
+    expect([map.nx, map.ny]).toEqual([97, 65]);
+    expect(map.v[32 * 97 + 60]).toBeCloseTo(10 * Math.log10(r.core), 4); // the core [24, 0, 0]
+    const hisMap = g("his:crystalMap")({ run: { solution: r.sol, I0: r.I0 }, crystal: { radius: 11 } });
     for (const [i, j] of [
       [22, 4],
-      [10, 20],
-      [44, 16],
-    ] as const)
-      expect(map.v[j * map.nx + i]).toBeCloseTo(
-        Math.max(-25, 10 * Math.log10(r.I([-6 + i, -16 + j, 0]) / r.I0([24, 0, 0]))),
+      [10, 40],
+      [88, 33],
+    ] as const) {
+      expect(map.v[j * 97 + i]).toBeCloseTo(
+        10 * Math.log10(Math.max(1e-9, r.I([-6 + 0.5 * i, -16 + 0.5 * j, 0]) / r.I0([24, 0, 0]))),
         4,
       );
+      expect(map.v[j * 97 + i]).toBeCloseTo(hisMap.axial.at(i, j).db, 5);
+    }
+    expect(map.contours).toEqual([0, 10]);
+    expect(map.range?.[0]).toBe(-25);
+    // Top of his colour scale: max(6, the brightest cell within the crystal radius), viewer.js:1348.
+    const inside = hisMap.axial.cells.filter(
+      (c: Any) => c.db !== null && Math.hypot(c.p[0] - 24, c.p[1]) < 11,
+    );
+    expect(map.range?.[1]).toBeCloseTo(Math.max(6, ...inside.map((c: Any) => c.db)), 4);
     const A = Math.hypot(...(r.sol.field([24, 0, 0]) as number[]));
     expect(A).toBeCloseTo(0.27174, 5);
     expect(r.beam.steadyLag(A)).toBeCloseTo(0.019937, 6);
-    expect(labelled(series, "Crystal core").label).toContain(
-      `lag ${(3600 * r.beam.steadyLag(A)).toExponential(3)} s/h`,
-    );
+    expect(labelled(series, "Crystal core").label).toContain(g("his:fractionText")(r.beam.steadyLag(A)));
+    expect(map.label).toContain(`loses ${F.lag(3600 * r.beam.steadyLag(A))}`);
     // Twelve chambers per site is more than his 900-scatterer limit.
     expect(at("l13-crystal-map", 0, { unit: 1 })[0]?.label).toContain("2136 scatterers: too many");
     // Other strengths (inventory): 1 → 0.0722.
-    expect(heat(at("l13-crystal-map", 0, { strength: 3 })[0]).label).toContain("core intensity × 0.07219");
+    expect(heat(at("l13-crystal-map", 0, { strength: 3 })[0]).label).toContain("Core intensity × 0.07219");
   });
 
   it("Level 13 spectrum: his 49 solves over ±18%", () => {
@@ -723,37 +830,50 @@ describe("tkb plotted values are his numbers", () => {
     expect(core.y[29]).toBeCloseTo(r.core, 9);
     expect(core.y[29]).toBeCloseTo(3.544, 3);
     expect(past.y[29]).toBeCloseTo(r.I([44, 0, 0]) / r.I0([44, 0, 0]), 9);
+    // His crystalQuality on the same 49 solves, printed as his note prints it.
+    const sweep = core.x.map((_, i) => ({
+      f: 50e6 * (1 - 0.18 + (0.36 * i) / 48),
+      core: core.y[i],
+      past: past.y[i],
+    }));
+    expect(sweep[29]?.f).toBeCloseTo(51.875e6, 3);
+    const q = g("his:crystalQuality")(sweep, 50e6);
+    const marker = xy(series[2]).label;
+    if (q) expect(marker).toContain(`Q ≈ ${F.rounded(q.q)}`);
+    else expect(marker).toContain("no core resonance");
+    // Values under ×0.01 sit on his axis floor.
+    for (const v of [...core.y, ...past.y]) expect(v).toBeGreaterThanOrEqual(0.01);
   });
 
-  it("Level 13 search: each cell is his solve at that spacing and hollow core", () => {
+  it("Level 13 search: each dot is his solve at that spacing and hollow core", () => {
     const series = at("l13-crystal-optimize");
-    const map = heat(series[0]);
+    const coarse = series[0];
+    if (coarse?.kind !== "points") throw new Error("not points");
     const bragg = g("temporalCrystal").braggSpacing("sc", lab.C / 50e6);
-    const as: number[] = [];
-    for (let a = bragg * 0.82; a <= bragg * 1.25; a += bragg * 0.02) as.push(a);
-    expect(map.nx).toBe(as.length);
-    expect(map.ny).toBe(6);
-    expect(map.x[0]).toBe(as[0]);
-    const factors = [0.45, 0.55, 0.62, 0.7, 0.8, 0.92];
-    for (const [i, j] of [
-      [5, 2],
-      [0, 0],
-      [17, 4],
-      [21, 5],
-    ] as const)
-      expect(map.v[j * map.nx + i]).toBeCloseTo(
-        Math.log10(solve13(50e6, as[i], (factors[j] as number) * bragg).core),
-        4,
-      );
+    const tries: [number, number][] = [];
+    for (let a = bragg * 0.82; a <= bragg * 1.25; a += bragg * 0.02)
+      for (const f of [0.45, 0.55, 0.62, 0.7, 0.8, 0.92]) tries.push([a, f * bragg]);
+    expect(coarse.x.length).toBe(tries.length);
+    expect(coarse.label).toContain(`${tries.length} layouts`);
+    for (const i of [0, 13, 77, tries.length - 1]) {
+      const [a, cav] = tries[i] as [number, number];
+      expect(coarse.x[i]).toBe(a);
+      expect(coarse.y[i]).toBe(cav);
+      expect(coarse.c?.[i]).toBeCloseTo(Math.log10(solve13(50e6, a, cav).core), 6);
+    }
+    expect(xy(series[1]).x.length).toBe(25);
     const best = labelled(series, "Best:");
-    const m = best.label.match(/spacing ([\d.]+) m, core ([\d.]+) m → core intensity × ([\d.e+]+)/);
+    const m = best.label.match(/spacing ([\d.]+) m, core ([\d.]+) m → core intensity × ([\d.,]+)\./);
     if (!m) throw new Error(best.label);
-    let top = 0;
-    for (let i = 0; i < map.v.length; i++) top = Math.max(top, 10 ** (map.v[i] as number));
-    expect(Number(m[3])).toBeGreaterThanOrEqual(Number(top.toPrecision(4)) * 0.9999);
-    // The refined best is itself one of his solves.
-    expect(solve13(50e6, Number(m[1]), Number(m[2])).core / Number(m[3])).toBeCloseTo(1, 0);
-    expect(labelled(series, "Bragg spacing").label).toContain("3.00 m");
+    const top = Math.max(...Array.from(coarse.c ?? []).map((v) => 10 ** v));
+    expect(Number((m[3] as string).replace(/,/g, ""))).toBeGreaterThanOrEqual(
+      Number(top.toPrecision(4)) * 0.9999,
+    );
+    const bx = xy(best);
+    expect(bx.x[0]?.toFixed(2)).toBe(m[1]);
+    expect(bx.y[0]?.toFixed(2)).toBe(m[2]);
+    expect(F.rounded(solve13(50e6, bx.x[0], bx.y[0]).core)).toBe(m[3]);
+    expect(labelled(series, "Bragg spacing").label).toContain("Bragg spacing 2.998 m");
   });
 
   const sww = g("createStasisWave")(
@@ -854,9 +974,18 @@ describe("tkb plotted values are his numbers", () => {
       CHARGE_KEYS.forEach((name, i) => {
         const m = sww.analyze(chargeConfig(name), { radius: 46, radial: 36 });
         expect(m.lagPerW / (flat[i] as number)).toBeCloseTo(1, 3);
-        const d = xy(at("l15-charge-clock", 0, { design: i })[3]);
-        expect(d.y[0]).toBe(m.lagPerW * 10 ** (d.x[0] as number));
-        expect(1 - (d.y[0] as number)).toBeCloseTo(rate[i] as number, 7);
+        const id = i === 0 ? "l15-charge-clock" : `l15-${name}-clock`;
+        expect(defaultParams(def(id)).design).toBe(i);
+        const d = xy(at(id)[3]);
+        if (i < 2) {
+          expect(d.y[0]).toBe(m.lagPerW * 10 ** (d.x[0] as number));
+          expect(1 - (d.y[0] as number)).toBeCloseTo(rate[i] as number, 7);
+        } else {
+          // His default Wave solve (gravity at 1/1000): lagPerW becomes study.ratio × CHARGE_FLAT_LAG_PER_W.
+          const want = sww.designs[name].study.ratio * g("his:CHARGE_FLAT_LAG_PER_W");
+          expect(g("his:CHARGE_FLAT_LAG_PER_W")).toBe(4.008e-48);
+          expect((d.y[0] as number) / (want * 10 ** (d.x[0] as number))).toBeCloseTo(1, 12);
+        }
       });
     },
   );
@@ -873,14 +1002,20 @@ describe("tkb plotted values are his numbers", () => {
     expect(dots.x).toEqual(nested.radii);
     expect(dots.x[15]).toBe(32768);
     expect(dots.label).toContain("16 shells");
-    expect(dots.label).toContain("mass 1.324e+31 kg");
-    expect(rate.label).toContain(`cycle mean ${nested.mean.toPrecision(5)} s/s`);
+    // His note: mass in solar masses (levelEight.SUN), his four-digit format.
+    expect(dots.label).toContain(`mass ${F.rounded(nested.mass / g("levelEight").SUN)} solar masses`);
+    expect(nested.mass).toBeCloseTo(1.324e31, -28);
+    expect(dots.label).toContain(`Outer radius ${F.distanceText(32768)}`);
+    expect(dots.label).toContain("The assumed shell material passed the local radial stability screen.");
+    expect(rate.label).toContain(`ticks for ${g("his:duration")(3600 * nested.mean)} per distant hour`);
     expect(xy(at("l14-shells", 0, { preset: 1 })[1]).x.length).toBe(63);
-    expect(xy(at("l14-shells", 0, { preset: 4 })[0]).label).toContain("cycle mean 0.0062136 s/s");
+    const light = S.create("light", 1, lab.C, lab.G);
+    expect(light.mean).toBeCloseTo(0.0062136, 7);
+    expect(xy(at("l14-shells", 0, { preset: 4 })[1]).label).toContain("Radially unstable equilibrium.");
     // The breathing arrangement at three phases.
     const moving = S.create("breathing", 1, lab.C, lab.G);
     for (const t of [2, 4, 7]) {
-      const frame = moving.frame(t / 8);
+      const frame = moving.frame(t / 9.5);
       const live = xy(at("l14-shells", t, { preset: 2 })[0]);
       for (const i of [10, 200, 300]) expect(live.y[i]).toBe(frame.rateAt(live.x[i]));
       expect(xy(at("l14-shells", t, { preset: 2 })[1]).x[15]).toBe(frame.radius);
@@ -891,17 +1026,26 @@ describe("tkb plotted values are his numbers", () => {
     const trace = at("l14-shell-trace", 0, { preset: 2 });
     const line = xy(trace[0]);
     expect(line.x.length).toBe(181);
+    expect(line.x[180]).toBe(breathing.period);
+    expect(line.x[90]).toBeCloseTo(breathing.period / 2, 15);
+    expect(xy(at("l14-shells", 0, { preset: 2 })[0]).label).toContain(
+      `Rate swings from ${breathing.range[0].toPrecision(4)} to ${breathing.range[1].toPrecision(4)} s/s`,
+    );
     for (const i of [0, 45, 90, 180]) expect(line.y[i]).toBe(breathing.frame(i / 180).rate);
     expect(line.y[0]).toBeCloseTo(0.010527, 6);
     expect(line.y[90]).toBeCloseTo(0.0062912, 7);
     expect(trace[2]).toMatchObject({ kind: "hline", y: 0.01 });
     expect(line.label).toContain(`cycle mean ${breathing.mean.toPrecision(5)} s/s`);
-    expect(xy(trace[0]).label).toContain(breathing.period.toExponential(3));
+    expect(xy(trace[0]).label).toContain(`0 s to ${g("his:duration")(breathing.period)}`);
+    // The cursor: a still is his phase 0; then his pace, phase = t / 9.5 s.
+    expect(xy(trace[1]).x).toEqual([0, 0]);
+    expect(xy(at("l14-shell-trace", 4.75, { preset: 2 })[1]).x[0]).toBeCloseTo(breathing.period / 2, 15);
     // A stationary arrangement: one hour, 34.241 s on the centre clock.
     expect(nested.frame(1).elapsed).toBeCloseTo(34.241, 3);
     const flat = at("l14-shell-trace");
     expect(new Set(xy(flat[0]).y)).toEqual(new Set([nested.mean]));
-    expect(xy(flat[1]).y[0]).toBe(nested.frame(0.5).rate);
+    expect(xy(flat[0]).x[180]).toBe(3600);
+    expect(xy(flat[0]).label).toContain(`Center clock rate ${nested.frame(0).rate.toPrecision(5)} s/s`);
   });
 
   it("focus: his well at 10^7.78, mean 0.0085778", () => {
@@ -951,7 +1095,8 @@ describe("tkb plotted values are his numbers", () => {
   it("calm chamber: his rates at his probes, and the fill trace", () => {
     const CC = g("calmChamber");
     const all = CC.create("calm-all");
-    const series = at("calm-all-profile");
+    // Full chamber: the end of his play (phase 1, t ≥ 9.5 s).
+    const series = at("calm-all-profile", 9.5);
     const profile = xy(series[0]);
     const radii: number[] = g("calmChamberData").radii;
     expect(profile.x).toEqual(radii);
@@ -968,12 +1113,14 @@ describe("tkb plotted values are his numbers", () => {
     expect(xy(at("calm-waves-profile")[1]).y[0]).toBeCloseTo(0.071791, 6);
     expect(xy(at("calm-wall-profile")[1]).y[0]).toBeCloseTo(0.60286, 5);
     expect(new Set(xy(at("calm-core-profile")[0]).y)).toEqual(new Set([1]));
-    // Half-way through the fill.
-    const mid = xy(at("calm-all-profile", all.inv.fill_seconds / 2)[1]);
-    expect(mid.y[0]).toBe(all.rateAt(0, 0.5));
+    // A still is his phase 0: the empty store. Half-way through the fill is phase 1/4 of his period.
+    expect(xy(at("calm-all-profile")[1]).y[0]).toBe(all.rateAt(0, all.fillAt(0)));
+    expect(all.period).toBeCloseTo(2 * all.inv.fill_seconds, 9);
+    const mid = xy(at("calm-all-profile", 9.5 / 4)[1]);
+    expect(mid.y[0]).toBe(all.rateAt(0, all.fillAt(all.period / 4)));
     expect(mid.y[0]).toBeCloseTo(0.13298, 5);
 
-    const trace = at("calm-trace");
+    const trace = at("calm-trace", 9.5);
     const passenger = xy(trace[0]);
     expect(passenger.x.length).toBe(161);
     expect(passenger.x[160]).toBeCloseTo(15.0729, 4);
@@ -981,7 +1128,13 @@ describe("tkb plotted values are his numbers", () => {
     expect(passenger.y[160]).toBeCloseTo(0.0085899, 7);
     for (const i of [0, 40, 80, 160])
       expect(passenger.y[i]).toBe(all.rateAt(0, all.fillAt((all.period * i) / 160)));
-    expect(xy(trace[3]).y[100]).toBe(all.rateAt(250, all.fillAt((all.period * 100) / 160)));
+    // His default probe is the passenger: only its line; another probe adds its own line.
+    expect(trace.filter((q) => q.kind === "line" && !q.label.startsWith("cursor")).length).toBe(1);
+    const withMid = at("calm-trace", 9.5, { probe: 3 });
+    expect(withMid[0]?.label).toContain(`Mid crystal (250 m) ${all.rateAt(250, 1).toPrecision(4)} s/s`);
+    const mid250 = xy(withMid[1]);
+    expect(mid250.label).toBe("Mid crystal (250 m)");
+    expect(mid250.y[100]).toBe(all.rateAt(250, all.fillAt((all.period * 100) / 160)));
     expect(all.elapsed(0, all.period)).toBeCloseTo(1.4435, 4);
     expect(labelled(trace, "passenger has aged").label).toContain(
       `aged ${all.elapsed(0, all.period).toPrecision(4)} s`,
@@ -1023,18 +1176,24 @@ describe("tkb plotted values are his numbers", () => {
     expect(map.label).toContain(one.behind.map((v) => v.toPrecision(3)).join(", "));
     expect(map.label).toContain(one.echo.map((v) => v.toPrecision(3)).join(", "));
     expect(map.label).toContain("169 chambers");
+    // His 168 × 104 cells (toolkit.js:240-249), at their centres, on his fixed ±1.6 scale.
+    expect([map.nx, map.ny]).toEqual([168, 104]);
+    expect(map.range).toEqual([-1.6, 1.6]);
+    const cell = (i: number, j: number) => [-21 + (42 * (i + 0.5)) / 168, 1.5, -13 + (26 * (j + 0.5)) / 104];
     for (const [i, j] of [
       [10, 20],
       [50, 5],
+      [140, 90],
     ] as const) {
-      const v = one.sol.field([-21 + (42 * i) / 63, 1.5, -13 + (26 * j) / 39]);
-      expect(map.v[j * 64 + i]).toBeCloseTo(v[0], 6); // phase 0: the real part
+      const v = one.sol.field(cell(i, j)) || [0, 0];
+      expect(map.v[j * 168 + i]).toBeCloseTo(v[0], 6); // phase 0: the real part
     }
     // A quarter of his 1.6 s cycle later the picture is minus the imaginary part.
     const later = heat(at("kit-reflector", 0.4)[0]);
-    const v = one.sol.field([-21 + (42 * 10) / 63, 1.5, -13 + (26 * 20) / 39]);
-    expect(later.v[20 * 64 + 10]).toBeCloseTo(-v[1], 6);
-    expect(xy(series[1]).x).toEqual(new Array(13).fill(0));
+    const v = one.sol.field(cell(10, 20));
+    expect(later.v[20 * 168 + 10]).toBeCloseTo(-v[1], 6);
+    // His chambers inside the picture: |z| ≤ 13 m (nine of each column of 13 at 3 m).
+    expect(xy(series[1]).x).toEqual(new Array(9).fill(0));
     // Two layers, and the wider spacing (inventory: 0.1808% / 99.08%, and 89.34% / 13.12%).
     const two = direct(2, -1.2, 3);
     expect(two.through).toBeCloseTo(0.1808, 4);

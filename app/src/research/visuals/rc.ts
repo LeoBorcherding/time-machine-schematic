@@ -5,7 +5,7 @@
 // runCase() of receiver_processor_browser_test.py. Defaults are each page's values at load.
 import type { Param, Series } from "@/plot/contract";
 import { type Any, type LabGetter, lin, memo, type PageEval, type PlotDef } from "../plot-def";
-import type { Visual } from "./types";
+import type { Difference, Visual } from "./types";
 
 export const RC = "research-archive/rotating_chambers_research_archive";
 const CR = `${RC}/clock_reversal_simulator.html`;
@@ -28,6 +28,22 @@ const sl = (id: string, label: string, min: number, max: number, step: number, v
   step,
   value,
 });
+/** A choice of his (a select, buttons or a checkbox): his option labels, values 0…n-1 unless given. */
+const choice = (id: string, label: string, labels: string[], value: number, values?: number[]): Param => {
+  const v = values ?? labels.map((_, i) => i);
+  return {
+    id,
+    label,
+    min: Math.min(...v),
+    max: Math.max(...v),
+    step: v.length > 1 ? Math.min(...v.slice(1).map((x, i) => x - (v[i] as number))) : 1,
+    value,
+    options: labels.map((l, i) => ({ value: v[i] as number, label: l })),
+  };
+};
+const OFF_ON = ["off", "on"];
+const cos = (text: string): Difference => ({ severity: "cosmetic", text });
+const miss = (text: string): Difference => ({ severity: "missing-feature", text });
 const col = (rows: number[][], i: number) => rows.map((r) => r[i] as number);
 const pick = <T>(list: readonly T[], i: number) =>
   list[Math.max(0, Math.min(list.length - 1, Math.round(i)))] as T;
@@ -68,6 +84,10 @@ interface CrRun {
   hub: [number, number];
   gc: number | null;
   thresholdEq: string;
+  thresholdText: string;
+  /** his chart: the d attributes drawPaths() writes (220 samples each, his SVG pixels) */
+  freqPath: string;
+  countPath: string;
 }
 
 /** Sets his sliders, plays his own step(ts) loop from t = 0 to T at 1×, then puts his state back. */
@@ -94,7 +114,7 @@ playing=true;simTime=0;lastFrame=null;phaseCycles=0;count=0;prevCount=0;history=
 const p=getP(),h=vals.clockHand,o={t:[],g:[],fe:[],phase:[],count:[],hx:[],hy:[],dir:[],big:[]};let ts=0;
 const put=()=>{const g=gOfT(simTime,p);o.t.push(simTime);o.g.push(g);o.fe.push(fEffOfG(g,p));o.phase.push(phaseCycles);o.count.push(count);o.hx.push(+h.getAttribute('x2'));o.hy.push(+h.getAttribute('y2'));o.dir.push(vals.dirStat.textContent);o.big.push(vals.bigCount.textContent)};
 step(0);put();while(playing){ts+=${CR_FRAME_MS};step(ts);put()}
-o.hub=[+h.getAttribute('x1'),+h.getAttribute('y1')];o.gc=gCrit(p);o.thresholdEq=vals.thresholdEq.textContent;
+o.hub=[+h.getAttribute('x1'),+h.getAttribute('y1')];o.gc=gCrit(p);o.thresholdEq=vals.thresholdEq.textContent;o.thresholdText=vals.thresholdText.textContent;o.freqPath=vals.freqPath.getAttribute('d');o.countPath=vals.countPath.getAttribute('d');
 [playing,simTime,lastFrame,phaseCycles,count,prevCount,history]=keep;els.speed.value=speed0;render();
 return JSON.stringify(o)})()`),
     ),
@@ -115,14 +135,52 @@ const crCalls =
   "step(ts) played from 0 to T with sliders fc, fr, fa, ginf, tau, stepsPerCycle (speed moves the playhead): gOfT(t, p), fEffOfG(g, p), phaseCycles, countFromPhase(phaseCycles, stepsPerCycle), gCrit(p); #clockHand, #dirStat, #bigCount, #thresholdEq as his render() writes them";
 /** The frame of his run the play clock is at. */
 export const crIndex = (r: CrRun, p: Any, t: number) => {
-  const tc = (t * p.speed) % p.T;
+  // his step() stops at T (playing = false)
+  const tc = Math.min(t * p.speed, p.T);
   let i = 0;
   while (i < r.t.length - 1 && (r.t[i + 1] as number) <= tc) i++;
   return i;
 };
 const crBase = { topics: ["time-chamber"], calls: crCalls, params: crParams, pages: [CR], animate: true };
 
+/** "M x y L x y …" of his path into points. */
+export const svgPath = (d: string) => {
+  const n = d.replace(/[ML]/g, " ").trim().split(/\s+/).map(Number);
+  const x: number[] = [];
+  const y: number[] = [];
+  for (let i = 0; i + 1 < n.length; i += 2) {
+    x.push(n[i] as number);
+    y.push(n[i + 1] as number);
+  }
+  return { x, y };
+};
+
 const clockReversalDefs: PlotDef[] = [
+  {
+    ...crBase,
+    id: "clock-reversal-chart",
+    title: "Emergent Clock-Reversal Simulator: chart",
+    source: { file: CR, lines: [297, 334] },
+    calls:
+      "drawPaths() after his render(): the d attributes of #freqPath and #countPath (220 samples of fEffOfG(gOfT(t, p), p) and countFromPhase(phase, stepsPerCycle), each scaled to its own min–max) with sliders fc, fr, fa, ginf, tau, T, stepsPerCycle",
+    params: crParams.filter((q) => q.id !== "speed"),
+    animate: false,
+    axes: {
+      x: { label: "his SVG x (px): t from 0 (260) to T (710)", range: [250, 720] },
+      y: { label: "−(his SVG y) (px)", range: [-180, -70] },
+    },
+    note: "His chart has no axis numbers: each curve is scaled to its own min–max inside 90 px. The points are the ones his drawPaths() writes into the SVG; SVG y grows downward, so it is drawn negated.",
+    series: (get, p) => {
+      const r = crRun(get, { ...p, speed: 1 });
+      const f = svgPath(r.freqPath);
+      const c = svgPath(r.countPath);
+      return [
+        { kind: "line", label: "his base line (SVG y = 170)", x: [260, 710], y: [-170, -170] },
+        { kind: "line", label: "blue: relative frequency", x: f.x, y: f.y.map((v) => -v) },
+        { kind: "line", label: "gold: count", x: c.x, y: c.y.map((v) => -v) },
+      ];
+    },
+  },
   {
     ...crBase,
     id: "clock-reversal-frequency",
@@ -136,7 +194,7 @@ const clockReversalDefs: PlotDef[] = [
       return [
         {
           kind: "line",
-          label: `blue: relative frequency · t = ${(r.t[i] as number).toFixed(2)} s, g = ${(r.g[i] as number).toFixed(3)} Hz, f_eff = ${(r.fe[i] as number).toFixed(3)} Hz, ${r.dir[i]} · threshold status: ${r.thresholdEq}`,
+          label: `relative frequency · t = ${(r.t[i] as number).toFixed(2)} s, g = ${(r.g[i] as number).toFixed(3)} Hz, f_eff = ${(r.fe[i] as number).toFixed(3)} Hz, ${r.dir[i]} · threshold status: ${r.thresholdEq} ${r.thresholdText}`,
           x: r.t,
           y: r.fe,
         },
@@ -156,7 +214,7 @@ const clockReversalDefs: PlotDef[] = [
       return [
         {
           kind: "line",
-          label: `gold: count · now ${r.count[i]} (display ${r.big[i]}), phase cycles = ${(r.phase[i] as number).toFixed(3)}, ${r.dir[i]}`,
+          label: `count · now ${r.count[i]} (display ${r.big[i]}), phase cycles = ${(r.phase[i] as number).toFixed(3)}, ${r.dir[i]}`,
           x: r.t,
           y: r.count,
         },
@@ -256,8 +314,10 @@ interface ChamberRun {
 }
 
 /** His frame() loop without the receiver: initial(), then stepState(s, p) kept every SAMPLE_EVERY steps. */
+/** His history window at page load (s); the run replays it. */
+export const CHAMBER_WINDOW = 30;
 export function chamberRun(get: LabGetter, file: string, p: Any): ChamberRun {
-  const key = J([chamberP(p), p.window]);
+  const key = J([chamberP(p), CHAMBER_WINDOW]);
   return latest(get, `chamber-${file}`, key, () =>
     JSON.parse(
       page(
@@ -285,33 +345,32 @@ const chamberParams: Param[] = [
   sl("mass", "mass of each object (kg)", 0, 40, 1, 10),
   sl("displacement", "mass displacement (m)", 0, 0.075, 0.005, 0.05),
   sl("fg", "mass oscillation rate (Hz)", 0.25, 3, 0.25, 1),
-  sl(
-    "geom",
-    "geom: spatial geometry (0 overlapping, separate polarizations; 1 perpendicular axes)",
-    0,
-    1,
-    1,
-    0,
-  ),
-  sl(
+  choice("geom", "geom: spatial geometry", ["Overlapping, separate polarizations", "Perpendicular axes"], 0),
+  choice(
     "center",
-    "center: central magnet (0 co-rotating with wave, 1 stationary, 2 counter-rotating with wave, 3 with outer orbit, 4 against outer orbit, 5 with outer lab spin, 6 against outer lab spin, 7 absent)",
-    0,
-    7,
-    1,
+    "center: central magnet",
+    [
+      "Co-rotating with wave",
+      "Stationary",
+      "Counter-rotating with wave",
+      "Co-rotating with outer orbit",
+      "Counter-rotating with outer orbit",
+      "Co-rotating with outer lab spin",
+      "Counter-rotating with outer lab spin",
+      "Absent",
+    ],
     0,
   ),
-  sl("dropout", "dropout: detector blackout (0 off, 1 hold count)", 0, 1, 1, 0),
-  sl("window", "history window (s)", 10, 120, 5, 30),
+  choice("dropout", "dropout: detector blackout (hold count)", OFF_ON, 0),
   sl("speed", "playback speed ×", 0.1, 3, 0.1, 1),
 ];
 const chamberCalls =
-  "initial(), then stepState(s, p) every DT with p = {det, mod, beta (β), rot, ginf, tau, orbit, spin, outer, central, mass, displacement, fg, geom, center, dropout}, kept every SAMPLE_EVERY steps for window seconds (speed moves the playhead); each row is observe(s, p) with field(s, p)";
+  "initial(), then stepState(s, p) every DT with p = {det, mod, beta (β), rot, ginf, tau, orbit, spin, outer, central, mass, displacement, fg, geom, center, dropout}, kept every SAMPLE_EVERY steps for his page-load history window of 30 s (speed moves the playhead); each row is observe(s, p) with field(s, p)";
 const chamberNote =
-  "Sliders start at his page-load values (“No auxiliary coupling”: coupling scale 0 Hz, so nothing reverses); set coupling scale to 8 Hz for his “Reversal demo” preset. The run restarts from initial() when a slider moves and replays the first window seconds; his page keeps its state and runs on.";
+  "Sliders start at his page-load values (“No auxiliary coupling”: coupling scale 0 Hz, so nothing reverses); set coupling scale to 8 Hz for his “Reversal demo” preset. The run restarts from initial() when a slider moves and replays his first 30 s history window; his page keeps its state and runs on.";
 
 export const chamberAt = (r: ChamberRun, p: Any, t: number) => {
-  const tc = (t * p.speed) % p.window;
+  const tc = (t * p.speed) % CHAMBER_WINDOW;
   const dt = ((r.rows[1]?.[K.t] as number) ?? 1) - ((r.rows[0]?.[K.t] as number) ?? 0);
   const i = Math.max(0, Math.min(r.rows.length - 1, Math.floor(tc / dt + 1e-9)));
   return { i, row: r.rows[i] as number[], soFar: r.rows.slice(0, i + 1) };
@@ -347,14 +406,22 @@ function chamberDefs(file: string, prefix: string, name: string, at: (line: numb
     id: `${prefix}-${id}`,
     title: `${name}: History · ${title}`,
     source: { file, lines: [at(45), at(55)] },
-    axes: { x: { label: "external time (s)", sym: "t" }, y: { label: unit } },
-    note: chamberNote,
+    axes: { x: { label: "external time (s)", sym: "t", range: [0, CHAMBER_WINDOW] }, y: { label: unit } },
+    note: `${chamberNote} The trace is coloured by the sign of the phase rate, as his (forward / reverse).`,
     series: (get, p, t) => {
       const r = chamberRun(get, file, p);
       const { row, soFar } = chamberAt(r, p, t);
       const x = col(soFar, K.t);
       return [
-        { kind: "line", label: names[0], x, y: col(soFar, K[key]) },
+        {
+          kind: "line",
+          label: names[0],
+          x,
+          y: col(soFar, K[key]),
+          c: col(soFar, K.rate),
+          colormap: "coolwarm",
+          cRange: [-1e-9, 1e-9],
+        },
         { kind: "line", label: names[1], x, y: col(soFar, K[other]), dashed: true },
         { kind: "hline", label: "0", y: 0 },
         {
@@ -454,9 +521,12 @@ function chamberDefs(file: string, prefix: string, name: string, at: (line: numb
           { kind: "line", label: "half circle", x: half.x, y: half.y, dashed: true },
           {
             kind: "line",
-            label: "last 1.1 s",
+            label: "last 1.1 s (coloured by the sign of the phase rate)",
             x: trail.map((q) => 2 * (q[K.zr] as number)),
             y: trail.map((q) => 2 * (q[K.zi] as number)),
+            c: trail.map((q) => q[K.rate] as number),
+            colormap: "coolwarm",
+            cRange: [-1e-9, 1e-9],
           },
           {
             kind: "line",
@@ -506,10 +576,26 @@ const MODES = ["live", "input", "off"] as const;
 /** The slider's integer as his 5-digit bit string (his default "10110" = 22). */
 export const bits = (n: number) => Math.round(n).toString(2).padStart(5, "0");
 
+/** His receiver readouts (rxRender) and processor readouts (procRender), read after each sampled row. */
+export const RX_READS = [
+  "txNode",
+  "rxStatus",
+  "rxQ",
+  "rxEnergy",
+  "rxInEnergy",
+  "rxOutEnergy",
+  "sentBits",
+  "echoBits",
+];
+export const PROC_READS = ["procFidelity", "procStateFidelity", "procMin", "procResidual"];
 interface RxRun {
   rows: number[][]; // t, input, outR, outI, q, phase, energy, incident, outgoing
   procRows: number[][]; // t, f, energy (his procRecord)
+  /** every fourth mode of rx.a (81 of 321) after each row, and his plot amplitude scale (largest |a_j|, at least .01) */
   modes: number[][];
+  peaks: number[];
+  /** his readouts after each row, in RX_READS then PROC_READS order */
+  reads: string[][];
   off: number | null;
   sent: string;
   decoded: string;
@@ -517,75 +603,111 @@ interface RxRun {
   postE: number;
   energy: number;
   minF: number | null;
-  /** his readouts after rxRender() / procRender() at the end of the run, by element id */
+  /** his readouts at the end of the run, by element id */
   read: Record<string, string>;
   RN: number;
   tEnd: number;
+  /** his state.t at each sampled row, when his rxRender/procRender drew it */
+  ts: number[];
+  /** his p.window at the end of the run (30 s at load, 10 after his echo demo) */
+  win: number;
 }
 export const rxArgs = (p: Any) => ({
   msg: bits(p.message ?? 22),
-  target: p.rxTarget ?? 6.633,
+  target: p.rxTarget ?? 0,
   loss: p.rxLoss ?? 0,
   mode: pick(MODES, p.processorMode ?? 0),
   gain: p.procGain ?? 1,
   drift: p.procDrift ?? 0,
+  echo: (p.echoDemo ?? 0) >= 0.5,
+  send: (p.send ?? 0) >= 0.5,
 });
 
 /**
- * runCase() of his receiver_processor_browser_test.py, on his page: defaults, tau .12, coupling 0,
- * the bit train from 0.5 s, stepState + rxStep every DT until 4.2 s after the train, setTarget(target)
- * when the transmitter turns off. His own rxRender / procRender write the end readouts. His page state
- * and inputs are put back afterwards.
+ * His page from load, stepped as his frame() does (runCase() of his receiver_processor_browser_test.py
+ * is the same loop): either his “Run echo demo (reset)” button (echoDemo), whose automatic target his
+ * stopTx sets at transmitter off, or his page-load settings with the coupling target slider (rxTarget, which
+ * sets ginf) and, if `send`, his “Send bit train” button at t = 0. The run lasts until 4.2 s after the train.
+ * His rxRender / procRender write the readouts after every sampled row. His page state and inputs are put
+ * back afterwards.
  */
+/** The last run per page and arguments, for `rxWindow`, which has no getter. */
+const rxRuns = new Map<string, RxRun>();
 export function rxRun(get: LabGetter, file: string, p: Any): RxRun {
   const key = J(rxArgs(p));
-  return latest(get, `rx-${file}`, key, () =>
+  const r: RxRun = latest(get, `rx-${file}`, key, () =>
     JSON.parse(
       page(
         get,
         file,
       )(`(()=>{const A=${key},hasProc=typeof processorInitial==='function';
-const ids=[...Object.keys(defaults),'rxLoss','geom','center','quickCoupling','rxTarget'].concat(hasProc?['processorMode','procGain','procDrift']:[]);
-const keepV=ids.map(k=>$(k).value),keepD=$('dropout').checked,keepHint=$('rxHint').textContent,keepG=[p,state,rx,current,playing,hasProc?proc:null];
-playing=false;
-for(const[k,v]of Object.entries(defaults))$(k).value=v;$('tau').value=.12;$('ginf').value=0;$('geom').value='overlap';$('center').value='co';$('dropout').checked=false;$('rxLoss').value=A.loss;
+const ids=[...Object.keys(defaults),'rxLoss','geom','center','quickCoupling','rxTarget','message'].concat(hasProc?['processorMode','procGain','procDrift']:[]);
+const keepV=ids.map(k=>$(k).value),keepD=$('dropout').checked,keepHint=$('rxHint').textContent,keepG=[p,state,rx,current,playing,hasProc?proc:null,run.rows,acc,last];
+$('message').value=A.msg;
 if(hasProc){$('processorMode').value=A.mode;$('procGain').value=A.gain;$('procDrift').value=A.drift}
-liveChange();state=initial();rx=receiverInitial();if(hasProc)proc=processorInitial();
-const start=.5,end=start+A.msg.length*RSLOT;rx.tx={bits:A.msg,start,end};
-let switched=false,nrow=0;const modes=[];
+if(A.echo){$('echoDemo').onclick()}
+else{for(const[k,v]of Object.entries(defaults))$(k).value=v;$('geom').value='overlap';$('center').value='co';$('dropout').checked=false;$('rxLoss').value=0;setTarget(A.target);$('reset').onclick();if(A.send)sendTrain(false)}
+$('rxLoss').value=A.loss;playing=false;if(hasProc)proc=processorInitial();
+const end=rx.tx?rx.tx.end:.5+A.msg.length*RSLOT,reads=[${J([...RX_READS, ...PROC_READS])}].flat().filter(k=>$(k));
+let nrow=0;const modes=[],peaks=[],rd=[],ts=[];
+const snap=()=>{ts.push(state.t);rxRender();if(hasProc)procRender();rd.push(reads.map(k=>$(k).textContent));const a=[];let peak=.01;for(let j=0;j<RN;j++)peak=Math.max(peak,Math.hypot(rx.a[2*j],rx.a[2*j+1]));for(let j=0;j<RN;j+=4)a.push(rx.a[2*j],rx.a[2*j+1]);modes.push(a);peaks.push(peak)};
 while(state.t<end+4.2){const t=state.t,b=state.b,m=b+(p.ginf-b)*(-Math.expm1(-DT/(2*p.tau)));stepState(state,p,DT);rxStep(t,b,m,state.b,DT);
-if(!switched&&rx.off!==null){switched=true;setTarget(A.target)}
-if(rx.rows.length>nrow){nrow=rx.rows.length;if(nrow%5===1){const a=[];for(let j=0;j<RN;j+=4)a.push(rx.a[2*j],rx.a[2*j+1]);modes.push(a)}}}
-rxRender();if(hasProc)procRender();const read={};
-for(const k of ['rxStatus','rxQ','rxEnergy','rxInEnergy','rxOutEnergy','sentBits','echoBits'].concat(hasProc?['procFidelity','procStateFidelity','procMin','procResidual']:[]))read[k]=$(k).textContent;
-const out={rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy,r.incident,r.outgoing]),procRows:hasProc?proc.rows.map(r=>[r.t,r.f,r.energy]):[],modes,off:rx.off,sent:rx.sent,decoded:rx.decoded,inE:rx.inE,postE:rx.postE,energy:rx.energy,minF:hasProc?proc.min:null,read,RN,tEnd:state.t};
-[p,state,rx,current,playing]=keepG;if(hasProc)proc=keepG[5];ids.forEach((k,i)=>{$(k).value=keepV[i]});$('dropout').checked=keepD;$('rxHint').textContent=keepHint;labels();render();
+if(rx.rows.length>nrow){nrow=rx.rows.length;snap()}}
+const read=Object.fromEntries(reads.map((k,i)=>[k,rd.at(-1)[i]]));
+const out={rows:rx.rows.map(r=>[r.t,r.input,r.outR,r.outI,r.q,r.phase,r.energy,r.incident,r.outgoing]),procRows:hasProc?proc.rows.map(r=>[r.t,r.f,r.energy]):[],modes,peaks,reads:rd,off:rx.off,sent:rx.sent,decoded:rx.decoded,inE:rx.inE,postE:rx.postE,energy:rx.energy,minF:hasProc?proc.min:null,read,RN,tEnd:state.t,ts,win:p.window};
+[p,state,rx,current,playing]=keepG;if(hasProc)proc=keepG[5];run.rows=keepG[6];acc=keepG[7];last=keepG[8];ids.forEach((k,i)=>{$(k).value=keepV[i]});$('dropout').checked=keepD;$('rxHint').textContent=keepHint;labels();render();
 return JSON.stringify(out)})()`),
     ),
   );
+  rxRuns.set(`${file}:${key}`, r);
+  return r;
 }
+/** His graph's time window at the shown row (rxRender/procRender): max(0, now − window) to max(window, now). */
+export const rxWindow =
+  (file: string) =>
+  (p: Any, t: number): { x?: [number, number] } => {
+    const r = rxRuns.get(`${file}:${J(rxArgs(p))}`);
+    if (!r) return {};
+    const now = r.ts[rxAt(r, p, t).i] ?? 0;
+    return { x: [Math.max(0, now - r.win), Math.max(r.win, now)] };
+  };
+/** His readout `id` after row i of the run. */
+export const rxRead = (r: RxRun, i: number, id: string) => {
+  const k = [...RX_READS, ...PROC_READS].filter((x) => r.read[x] !== undefined).indexOf(id);
+  return r.reads[Math.min(i, r.reads.length - 1)]?.[k] ?? "";
+};
 
+const pressed = (button: string) => [`not pressed (his page-load state)`, `pressed: ${button}`];
 const rxParams: Param[] = [
-  sl("message", "message: 5 bits, the slider value in binary (his 10110 = 22)", 0, 31, 1, 22),
+  choice(
+    "message",
+    "message (his text box, 10110 at load; five-bit messages offered)",
+    Array.from({ length: 32 }, (_, i) => bits(i)),
+    22,
+  ),
   sl(
     "rxTarget",
-    "rxTarget: live coupling target after transmitter off (Hz; 0 store, threshold 4.583, echo target 6.633)",
+    "rxTarget: live coupling target (Hz; his Set target buttons: 0, threshold 4.583, echo target 6.633); with the echo demo, his demo sets it",
     0,
     12,
     0.001,
-    6.633,
+    0,
   ),
   sl("rxLoss", "rxLoss: memory energy loss rate (s⁻¹)", 0, 1, 0.01, 0),
+  choice("send", "send: his “Send bit train” button, at t = 0", pressed("Send bit train"), 0),
+  choice("echoDemo", "echoDemo: his “Run echo demo (reset)” button", pressed("Run echo demo (reset)"), 0),
   sl("speed", "playback speed ×", 0.1, 3, 0.1, 1),
 ];
 const procParams: Param[] = [
-  ...rxParams.slice(0, 3),
-  sl(
+  ...rxParams.slice(0, 5),
+  choice(
     "processorMode",
-    "processorMode: connection (0 bidirectional field, 1 disconnect after transmission, 2 uncoupled)",
-    0,
-    2,
-    1,
+    "processorMode: processor connection",
+    [
+      "Bidirectional field (receive + echo)",
+      "Disconnect after transmission (control)",
+      "Uncoupled processor (control)",
+    ],
     0,
   ),
   sl("procGain", "procGain: processor interaction strength ×", 0, 2, 0.05, 1),
@@ -593,10 +715,10 @@ const procParams: Param[] = [
   sl("speed", "playback speed ×", 0.1, 3, 0.1, 1),
 ];
 const rxCalls =
-  "his “Run echo demo”: defaults with tau .12, ginf 0; rx.tx = {bits: message, start: .5}; stepState(state, p, DT); rxStep(t, b0, bmid, b1, DT) until 4.2 s after the train; setTarget(rxTarget) at transmitter off; loss = rxLoss; rows = rx.rows; rxRender() readouts (speed moves the playhead)";
-const procCalls = `${rxCalls}; processorMode, procGain, procDrift feed procStep(e, dt, mode, gain, drift); proc.rows from procRecord(t); procRender() readouts`;
+  "his page from load with #message = message, #rxLoss = rxLoss: either his “Run echo demo (reset)” button (echoDemo; its stopTx sets the coupling to √44 at transmitter off) or his page-load controls with setTarget(rxTarget) and, if send, sendTrain() at t = 0; then stepState(state, p, DT) and rxStep(t, b0, bmid, b1, DT) until 4.2 s after the train; rows = rx.rows; rxRender() readouts after each row (speed moves the playhead)";
+const procCalls = `${rxCalls}; processorMode, procGain, procDrift feed procStep(e, dt, mode, gain, drift); proc.rows from procRecord(t); procRender() readouts after each row`;
 const rxNote =
-  "The run is his “Run echo demo (reset)” as scripted by runCase() of his receiver_processor_browser_test.py (the recipe behind receiver_processor_test_results.json), restarted when a slider moves. The coupling target starts at 6.633 Hz, the value his demo sets itself when the transmitter turns off (his slider reads 0 Hz at page load, before anything is sent).";
+  "The sliders start at his page load: nothing has been sent, so the fields are zero. “send” presses his Send bit train at t = 0 with the coupling target slider in force; “echoDemo” presses his Run echo demo (reset) (tau 0.12 s, coupling 0, then his automatic 6.633 Hz echo target at transmitter off), the run his receiver_processor_test_results.json records. The run restarts when a slider moves.";
 
 export const rxAt = (r: RxRun, p: Any, t: number) => {
   const tc = (t * p.speed) % r.tEnd;
@@ -617,23 +739,26 @@ function receiverDefs(file: string, prefix: string, name: string, at: (line: num
       id: `${prefix}-transmit-recover`,
       title: `${name}: Transmit → store → recover`,
       source: { file, lines: [at(73), at(84)] },
-      axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "field · I" } },
+      axisRange: rxWindow(file),
+      // his strips span ±max(1.15, largest |field|); his fields stay below 1.02, so ±1.15
+      axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "field · I", range: [-1.15, 1.15] } },
       note: rxNote,
       series: (get, p, t) => {
         const r = rxRun(get, file, p);
         const { i, row } = rxAt(r, p, t);
         const soFar = r.rows.slice(0, i + 1);
         const x = col(soFar, 0);
+        const rd = (id: string) => rxRead(r, i, id);
         return [
           {
             kind: "line",
-            label: `Incoming field · I · t = ${(row[0] as number).toFixed(2)} s: memory phase rate q ${signed(row[4] as number)}, stored signal energy ${(row[6] as number).toFixed(4)}, incident field energy ${(row[7] as number).toFixed(4)}`,
+            label: `Incoming field · I · t = ${(row[0] as number).toFixed(2)} s · ${rd("txNode")} · ${rd("rxStatus") || "—"} · memory phase rate q ${rd("rxQ")}, stored signal energy ${rd("rxEnergy")}, incident field energy ${rd("rxInEnergy")}`,
             x,
             y: col(soFar, 1),
           },
           {
             kind: "line",
-            label: `Outgoing field · I · at the end of the run: transmitted sequence ${r.read.sentBits}, detected outgoing pulses ${r.read.echoBits}, post-shutdown / total incident energy ${r.read.rxOutEnergy}`,
+            label: `Outgoing field · I · transmitted sequence ${rd("sentBits")}, detected outgoing pulses ${rd("echoBits")}, post-shutdown / total incident energy ${rd("rxOutEnergy")}`,
             x,
             y: col(soFar, 2),
           },
@@ -646,27 +771,38 @@ function receiverDefs(file: string, prefix: string, name: string, at: (line: num
       id: `${prefix}-memory-modes`,
       title: `${name}: Coherent memory · complex mode amplitudes`,
       source: { file, lines: [at(60), at(78)] },
-      axes: { x: { label: "Re a_j" }, y: { label: "Im a_j" } },
-      note: `${rxNote} Every fourth mode of rx.a (81 of 321), as he draws them, at snapshots every 50 ms of his run.`,
+      axes: {
+        x: { label: "Re a_j ÷ plot amplitude scale", range: [-1.125, 1.125] },
+        y: { label: "Im a_j ÷ plot amplitude scale", range: [-1.125, 1.125] },
+      },
+      note: `${rxNote} Every fourth mode of rx.a (81 of 321), divided by the largest |a_j| (his plot amplitude scale, at least 0.01), as he draws them; his two guide circles and cross-hairs at his sizes.`,
       series: (get, p, t) => {
         const r = rxRun(get, file, p);
-        const { i } = rxAt(r, p, t);
-        const k = Math.max(0, Math.min(r.modes.length - 1, Math.floor(i / 5)));
-        const a = r.modes[k] as number[];
-        const row = r.rows[Math.min(r.rows.length - 1, 5 * k)] as number[];
+        const { i, row } = rxAt(r, p, t);
+        const a = r.modes[Math.min(i, r.modes.length - 1)] as number[];
+        const peak = r.peaks[Math.min(i, r.peaks.length - 1)] as number;
         const x: number[] = [];
         const y: number[] = [];
         for (let j = 0; j < a.length; j += 2) {
-          x.push(0, a[j] as number);
-          y.push(0, a[j + 1] as number);
+          x.push(0, (a[j] as number) / peak);
+          y.push(0, (a[j + 1] as number) / peak);
         }
         const q = row[4] as number;
+        const one = circle(1);
+        const half = circle(0.5);
         return [
+          { kind: "line", label: "guide circle", x: one.x, y: one.y },
+          { kind: "line", label: "half circle", x: half.x, y: half.y },
+          { kind: "line", label: "cross-hair", x: [-1.125, 1.125], y: [0, 0] },
+          { kind: "line", label: "cross-hair", x: [0, 0], y: [-1.125, 1.125] },
           {
             kind: "line",
-            label: `${a.length / 2} of ${r.RN} shown · t = ${(row[0] as number).toFixed(2)} s · ${q < 0 ? "negative" : "positive"} detuning rate (q ${signed(q)}) · internal detuning coordinate ${(row[5] as number).toFixed(2)} s`,
+            label: `Plot amplitude scale ${peak.toFixed(3)} · ${a.length / 2} of ${r.RN} shown · t = ${(row[0] as number).toFixed(2)} s · ${q < 0 ? "negative" : "positive"} detuning rate (q ${signed(q)}) · Internal detuning coordinate ${(row[5] as number).toFixed(2)} s`,
             x,
             y,
+            c: x.map(() => q),
+            colormap: "coolwarm",
+            cRange: [-1e-9, 1e-9],
           },
         ];
       },
@@ -684,28 +820,29 @@ const processorDefs: PlotDef[] = [
     params: procParams,
     pages: [PROC],
     animate: true,
-    axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "fraction", range: [0, 1] } },
-    note: `${rxNote} With the defaults this is cases[0] of receiver_processor_test_results.json.`,
+    axisRange: rxWindow(PROC),
+    axes: { x: { label: "external time (s)", sym: "t" }, y: { label: "%", range: [0, 100] } },
+    note: `${rxNote} With echoDemo pressed this is cases[0] of receiver_processor_test_results.json.`,
     series: (get, p, t) => {
       const r = rxRun(get, PROC, p);
       const { i, row } = rxAt(r, p, t);
       const soFar = r.procRows.slice(0, i + 1);
-      const now = pick(r.procRows, i);
       const x = col(soFar, 0);
+      const rd = (id: string) => rxRead(r, i, id);
       return [
         {
           kind: "line",
-          label: `Blue: processor operation fidelity · now ${(100 * (now[1] as number)).toFixed(4)}% · at the end of the run: fidelity to identity ${r.read.procFidelity}, state restoration (initial |0⟩) ${r.read.procStateFidelity}, lowest in run ${r.read.procMin}`,
+          label: `Blue: processor operation fidelity · Operation fidelity to identity ${rd("procFidelity")}, State restoration (initial |0⟩) ${rd("procStateFidelity")}, Lowest operation fidelity in run ${rd("procMin")}`,
           x,
-          y: col(soFar, 1),
+          y: col(soFar, 1).map((v) => 100 * v),
         },
         {
           kind: "line",
-          label: `gold: remaining receiver energy / incident energy · at the end of the run ${r.read.procResidual}`,
+          label: `gold: remaining receiver energy / incident energy ${rd("procResidual")}`,
           x,
-          y: col(soFar, 2),
+          y: col(soFar, 2).map((v) => 100 * v),
         },
-        ...txOff(r, row[0] as number, 0, 1, "transmitter shutdown"),
+        ...txOff(r, row[0] as number, 0, 100, "transmitter shutdown"),
       ];
     },
   },
@@ -766,41 +903,37 @@ const out={solids,fit:fitRadius(A.level,'all'),probe:c.O.p,read,calc:{R:c.O.R,f:
 t=t0;focusMode=f0;return JSON.stringify(out)})()`),
   );
 
-const waveLevel = sl(
+const waveLevel = choice(
   "level",
-  "level (1 one full chamber, 2 8-chamber cube, 3 full 3-level network)",
+  "level",
+  ["1 — one full chamber", "2 — 8-chamber cube", "3 — full 3-level network"],
   1,
-  3,
-  1,
-  1,
+  [1, 2, 3],
 );
-const wavePattern = sl(
+const wavePattern = choice(
   "pattern",
-  "pattern: radial pattern (0 fixed radius, 1 synchronized, 2 alternating 180°, 3 traveling 120°)",
-  0,
-  3,
-  1,
+  "pattern: radial pattern",
+  ["Fixed radius", "Synchronized", "Alternating 180°", "Traveling 120°"],
   3,
 );
 const waveSpeed = sl("speed", "speed ×", 0.1, 2, 0.05, 0.55);
 const waveAxes: PlotDef["axes"] = {
-  x: { label: "X ÷ fit radius", range: [-1, 1] },
-  y: { label: "Y ÷ fit radius", range: [-1, 1] },
-  z: { label: "Z ÷ fit radius", range: [-1, 1] },
+  x: { label: "X", unit: "m" },
+  y: { label: "Y", unit: "m" },
+  z: { label: "Z", unit: "m" },
 };
 const waveNote =
-  "Positions are divided by his fitRadius(level, 'all') so the three levels fill the same box (the size is in the first label). The delays are his live estimates, read from his readouts after his own draw().";
+  "Positions are his, in metres; his fitRadius(level, 'all') (in the first label) is the size his camera fits. The delays are his live estimates, read from his readouts after his own draw().";
 const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: number) => {
   const f = waveFrame(get, p, (t * p.speed) % 20, focus);
-  const k = 1 / f.fit;
   const of = (type: string, label: string, size: number): Series => {
     const s = f.solids.filter((o) => o[0] === type);
     return {
       kind: "points",
       label,
-      x: s.map((o) => o[1] * k),
-      y: s.map((o) => o[2] * k),
-      z: s.map((o) => o[3] * k),
+      x: s.map((o) => o[1]),
+      y: s.map((o) => o[2]),
+      z: s.map((o) => o[3]),
       size,
     };
   };
@@ -809,7 +942,7 @@ const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: nu
   const out: Series[] = [
     of(
       "gravity",
-      `Gravity spheres · displayed chambers: ${f.read.chamberCount}, total moving solids: ${f.read.partCount} · box = ±${f.fit.toFixed(2)} m`,
+      `Gravity spheres · displayed chambers: ${f.read.chamberCount}, total moving solids: ${f.read.partCount} · his fit radius ${f.fit.toFixed(2)} m`,
       big,
     ),
     of("outer", "Orbiting magnets", big * 0.6),
@@ -828,9 +961,9 @@ const waveSeries = (focus: "center" | "orbit") => (get: LabGetter, p: Any, t: nu
     out.push({
       kind: "points",
       label: `Moving clock probe · radius ${f.read.liveRadius}, speed ${f.read.liveSpeed} · gravity ${f.read.liveGravity} + motion ${f.read.liveMotion} = total ${f.read.liveTotal} · orbit − center ${f.read.liveDifference} · mean motion ${f.read.liveMeanMotion} · proper time per hour ${f.read.liveProper} · ${f.read.liveClearance}`,
-      x: [(f.probe[0] as number) * k],
-      y: [(f.probe[1] as number) * k],
-      z: [(f.probe[2] as number) * k],
+      x: [f.probe[0] as number],
+      y: [f.probe[1] as number],
+      z: [f.probe[2] as number],
       size: 7,
     });
   return out;
@@ -862,7 +995,7 @@ const waveDefs: PlotDef[] = [
     params: [
       waveLevel,
       wavePattern,
-      sl("orbitHz", "orbitHz: orbit frequency (Hz)", 0, 50, 0.01, 0.05),
+      sl("orbitHz", "orbitHz: orbit frequency (Hz)", 0, 50, 0.000001, 0.05),
       sl("chamberMass", "chamberMass: mass per chamber (kg)", 0, 505000000, 1000, 5050000),
       waveSpeed,
     ],
@@ -874,6 +1007,19 @@ const waveDefs: PlotDef[] = [
     series: waveSeries("orbit"),
   },
 ];
+
+/** His time slider and Play button (both pages load paused at t = 0): t advances at speed×, back to 0 after 20. */
+export const hisClock = (p: Any, t: number) => {
+  if (p.play < 0.5) return p.time;
+  const x = p.time + t * p.speed;
+  return x <= 20 ? x : (x - 20) % 20;
+};
+const playParams = (speed: number, step: number): Param[] => [
+  sl("time", "time (s)", 0, 20, step, 0),
+  choice("play", "play: his Play button", ["paused (his page-load state)", "playing"], 0),
+  sl("speed", "speed ×", 0.01, 1, 0.01, speed),
+];
+const PATTERN_LABELS = ["Traveling 120°", "Alternating 180°", "Synchronized", "Fixed radii"];
 
 // ---------------------------------------------------------------------------------------------
 // single_chamber_3d_fixed.html
@@ -915,21 +1061,20 @@ const singleDef: PlotDef = {
   title: "Inside one rotating chamber",
   topics: ["time-chamber"],
   source: { file: SINGLE, lines: [34, 35] },
-  calls: "chamberState(t, scale, pattern, extra, global, phase·π/180).out (t advances at speed×)",
+  calls:
+    "chamberState(t, scale, pattern, extra, global, phase·π/180).out at his time t (the time slider; with play, t advances at speed×)",
   params: [
-    sl(
+    choice(
       "pattern",
-      "pattern (0 traveling 120°, 1 alternating 180°, 2 synchronized, 3 fixed radii)",
-      0,
-      3,
-      1,
+      "pattern",
+      ["Traveling 120° (default)", "Alternating 180°", "Synchronized", "Fixed radii"],
       0,
     ),
-    sl("scale", "scale (1 original 40.4 kg, 5 large replica 5,050 kg)", 1, 5, 4, 1),
+    choice("scale", "scale", ["Original (40.4 kg)", "Large replica (5,050 kg)"], 1, [1, 5]),
     sl("phase", "phase offset ψ (°)", 0, 360, 1, 0),
-    sl("global", "global: whole chamber rotation (0 off, 1 on)", 0, 1, 1, 1),
-    sl("extra", "extra: local tilts (0 off, 1 on)", 0, 1, 1, 1),
-    sl("speed", "speed ×", 0.01, 1, 0.01, 0.1),
+    choice("global", "global: whole chamber rotation", OFF_ON, 1),
+    choice("extra", "extra: local tilts", OFF_ON, 1),
+    ...playParams(0.1, 0.001),
   ],
   pages: [SINGLE],
   animate: true,
@@ -942,7 +1087,7 @@ const singleDef: PlotDef = {
   note: "Centre positions and body axes only, as his page says: no clock number is computed here. Positions are divided by the size multiplier s, as his view does. Trails are his: 56 samples over the last 0.12·s seconds.",
   series: (get, p, t) => {
     const s = singleArgs(p, 0).s;
-    const f = singleFrame(get, p, (t * p.speed) % 20);
+    const f = singleFrame(get, p, hisClock(p, t));
     const k = 1 / s;
     const of = (type: string) => f.out.filter((o) => o.type === type);
     const pts = (type: string, label: string, size: number): Series => ({
@@ -1075,55 +1220,36 @@ const atlasDef: PlotDef = {
   topics: ["time-cube", "time-pair"],
   source: { file: ATLAS_PAGE, lines: [43, 75] },
   calls:
-    "orbitalGeometry(defs[family][0], t, scale, orbit).C / .sc; viewerBodies(key, t) with #pattern, #phase; centre paths over t − 1…t; draw() readouts #massTotal, #details and its view extent (t advances at speed×)",
+    "orbitalGeometry(defs[family][0], t, scale, orbit).C / .sc; viewerBodies(key, t) with #pattern, #phase; centre paths over t − 1…t; draw() readouts #massTotal, #details and its view extent, at his time t (the time slider; with play, t advances at speed×)",
   params: [
-    sl(
+    choice(
       "family",
-      `family: system (${ATLAS.map(([k], i) => `${i} ${k}`).join(", ")})`,
-      0,
-      ATLAS.length - 1,
-      1,
+      "family: system",
+      ATLAS.map(([, title]) => title),
       0,
     ),
-    sl(
-      "orbit",
-      "orbit: extra system rotation (0 none, 1 X 0.7 Hz / Z 0.9 Hz, 2 X 2 Hz / Z 2 Hz)",
-      0,
-      2,
-      1,
-      0,
-    ),
-    sl(
-      "pattern",
-      "pattern (0 traveling 120°, 1 alternating 180°, 2 synchronized, 3 fixed radii)",
-      0,
-      3,
-      1,
-      0,
-    ),
-    sl(
+    choice("orbit", "orbit: extra system rotation", ["None", "X 0.7 Hz / Z 0.9 Hz", "X 2 Hz / Z 2 Hz"], 0),
+    choice("pattern", "pattern", PATTERN_LABELS, 0),
+    choice(
       "phase",
-      "phase between chambers (0 shared phase, 1 alternating neighbors, 2 traveling phases)",
-      0,
-      2,
-      1,
+      "phase between chambers",
+      ["Shared phase", "Alternating neighbors", "Traveling phases"],
       0,
     ),
-    sl("scale", "scale, single chamber only (1 original · 40.4 kg, 5 large · 5,050 kg)", 1, 5, 4, 1),
-    sl("speed", "speed ×", 0.01, 1, 0.01, 0.1),
+    choice("scale", "scale (single chamber only)", ["Original · 40.4 kg", "Large · 5,050 kg"], 1, [1, 5]),
+    ...playParams(0.1, 0.001),
   ],
   pages: [ATLAS_PAGE],
   animate: true,
   dims: 3,
   axes: {
-    x: { label: "X ÷ view extent", range: [-0.56, 0.56] },
-    y: { label: "Y ÷ view extent", range: [-0.56, 0.56] },
-    z: { label: "Z ÷ view extent", range: [-0.56, 0.56] },
+    x: { label: "X", unit: "m" },
+    y: { label: "Y", unit: "m" },
+    z: { label: "Z", unit: "m" },
   },
-  note: "Geometry only: the atlas computes no clock number. Positions are divided by his own view extent (the `extent` his draw() sets; its size is in the first label) so every family fills the box. Internal bodies use his latest geometry (independent pair tilts) with whole-chamber rotation on.",
+  note: "Geometry only: the atlas computes no clock number. Positions are his, in metres; his view extent (the `extent` his draw() sets) is in the first label. Internal bodies use his latest geometry (independent pair tilts) with whole-chamber rotation on.",
   series: (get, p, t) => {
-    const f = atlasFrame(get, p, (t * p.speed) % 20);
-    const k = 1 / f.extent;
+    const f = atlasFrame(get, p, hisClock(p, t));
     const n = f.C.length;
     const gap = /Nearest envelope gap(.+)$/.exec(f.details)?.[1] ?? "";
     const of = (type: string, label: string, size: number): Series => {
@@ -1131,19 +1257,19 @@ const atlasDef: PlotDef = {
       return {
         kind: "points",
         label,
-        x: s.map((o) => o[1] * k),
-        y: s.map((o) => o[2] * k),
-        z: s.map((o) => o[3] * k),
+        x: s.map((o) => o[1]),
+        y: s.map((o) => o[2]),
+        z: s.map((o) => o[3]),
         size,
       };
     };
     const out: Series[] = [
       {
         kind: "points",
-        label: `${f.title}: ${n} chamber${n === 1 ? "" : "s"}, ${n * 10} solid sources, total mass ${f.mass} · ${f.parameters} · box = ±${(0.56 * f.extent).toFixed(2)} m`,
-        x: f.C.map((c) => (c[0] as number) * k),
-        y: f.C.map((c) => (c[1] as number) * k),
-        z: f.C.map((c) => (c[2] as number) * k),
+        label: `${f.title}: ${n} chamber${n === 1 ? "" : "s"}, ${n * 10} solid sources, total mass ${f.mass} · ${f.parameters} · his view extent ${f.extent.toFixed(2)} m`,
+        x: f.C.map((c) => c[0] as number),
+        y: f.C.map((c) => c[1] as number),
+        z: f.C.map((c) => c[2] as number),
         size: n === 1 ? 3 : 7,
       },
       of(
@@ -1159,9 +1285,9 @@ const atlasDef: PlotDef = {
         out.push({
           kind: "line",
           label: `C${i + 1} center path (${f.sc[i] === 5 ? "large replica" : "original"}, envelope radius ${((0.4 + f.a) * (f.sc[i] as number)).toFixed(5)} m)`,
-          x: tr.map((q) => (q[0] as number) * k),
-          y: tr.map((q) => (q[1] as number) * k),
-          z: tr.map((q) => (q[2] as number) * k),
+          x: tr.map((q) => q[0] as number),
+          y: tr.map((q) => q[1] as number),
+          z: tr.map((q) => q[2] as number),
         });
       });
     return out;
@@ -1183,7 +1309,6 @@ export const GAP_CONFIGS: [string, string][] = [
   ["large_fixed", "A: large chamber fixed"],
   ["large_orbiting", "B: large chamber orbiting"],
 ];
-const GAP_BANDS = 5;
 
 interface GapRow {
   configuration: string;
@@ -1226,40 +1351,37 @@ const gapScene = (config: number): PlotDef => ({
   source: { file: GAP_CSV, lines: [1, 687] },
   calls: `nested_chamber_3d_grid.csv rows with configuration = ${pick(GAP_CONFIGS, config)[0]}: x, y, z and the column of the chosen quantity × its factor`,
   params: [
-    sl("quantity", `quantity (${GAP_QUANTITIES.map(([l], i) => `${i} ${l}`).join(", ")})`, 0, 4, 1, 0),
+    choice(
+      "quantity",
+      "quantity",
+      GAP_QUANTITIES.map(([l]) => l),
+      0,
+    ),
   ],
   data: [GAP_CSV],
   dims: 3,
+  // his scenes use aspectmode "data": one scale on all three axes (x spans 0.471–2.529 m, y and z −0.5–0.5 m)
   axes: {
-    x: { label: "Along centerline (m)" },
-    y: { label: "Transverse (m)" },
-    z: { label: "Height (m)" },
+    x: { label: "Along centerline (m)", range: [0.47, 2.53] },
+    y: { label: "Transverse (m)", range: [-1.03, 1.03] },
+    z: { label: "Height (m)", range: [-1.03, 1.03] },
   },
-  note: `His viewer is one Plotly figure whose ten traces are this CSV (written by nested_chamber_3d.py) times the factor in each label. He colours each point by its value on a scale shared by the two scenes; here the same shared range is cut into ${GAP_BANDS} equal bands, one series per band (low to high). Grid follows the line of centers; these are numerical samples, not a complete GR solution.`,
+  note: "His viewer is one Plotly figure whose ten traces are this CSV (written by nested_chamber_3d.py) times the factor in each label. Each point is coloured by its value on his Viridis scale over his shared range (cmin–cmax over both scenes). Grid follows the line of centers; these are numerical samples, not a complete GR solution.",
   series: (get, p) => {
     const tr = gapTrace(get, p.quantity, config);
-    const out: Series[] = [];
-    for (let b = 0; b < GAP_BANDS; b++) {
-      const lo = tr.cmin + ((tr.cmax - tr.cmin) * b) / GAP_BANDS;
-      const hi = tr.cmin + ((tr.cmax - tr.cmin) * (b + 1)) / GAP_BANDS;
-      const idx = tr.value
-        .map((v, i) => ({ v, i }))
-        .filter(
-          ({ v }) =>
-            Math.min(GAP_BANDS - 1, Math.floor(((v - tr.cmin) / (tr.cmax - tr.cmin)) * GAP_BANDS)) === b,
-        )
-        .map(({ i }) => i);
-      if (!idx.length) continue;
-      out.push({
+    return [
+      {
         kind: "points",
-        label: `${tr.label}: ${lo.toPrecision(4)} to ${hi.toPrecision(4)} (${idx.length} of ${tr.value.length} points)`,
-        x: idx.map((i) => tr.x[i] as number),
-        y: idx.map((i) => tr.y[i] as number),
-        z: idx.map((i) => tr.z[i] as number),
-        size: 3 + 1.5 * b,
-      });
-    }
-    return out;
+        label: `${tr.label}: colour scale ${tr.cmin.toPrecision(5)} to ${tr.cmax.toPrecision(5)}`,
+        x: tr.x,
+        y: tr.y,
+        z: tr.z,
+        size: 5,
+        c: tr.value,
+        colormap: "viridis",
+        cRange: [tr.cmin, tr.cmax],
+      },
+    ];
   },
 });
 const gapDefs: PlotDef[] = [gapScene(0), gapScene(1)];
@@ -1304,34 +1426,52 @@ const receiverSources = (file: string, at: (l: number) => number) => [
 const chamberShows =
   "Three canvases. Chamber · top view: four moving masses (E, W, N, S, with their mass), two rotating standing-wave ribbons (A, B), the outer coil on its orbit ring with its N/S body, the central magnet, an arrow for the outer dipole field at the centre, a ring for the auxiliary-mode population, grid rings and N/S/E/W marks, with g and β visibility printed. Phase detector · I/Q plane: the complex relative phase as an arrow on two circles with its last 1.1 s trail (green forward, gold reverse), FORWARD/REVERSE PHASE, angle and coherence, plus an 8-bit register and six detail readouts. History: three strips against external time over the last window seconds — relative phase (cycles) with the zero-coupling comparison dashed, relative frequency (Hz) with the eigenfrequency estimate dashed, persistent signed count with the zero-coupling count dashed — each with a zero line and the current point. Stat tiles: external time, unwrapped phase, measured relative frequency with direction, retained count. Controls: preset, geometry, 13 model sliders, central-magnet mode, detector blackout, playback speed, history window, quick coupling slider, Play/Pause, Reset, Export CSV. It runs on without end from the state it is in.";
 const chamberLive =
-  "Five plots from his own stepState run: the top view in metres (masses, wave A/B as straight axes, coil orbit, coil body axis, centre field arrow, central magnet axis; g, β visibility, tide Q in the labels); the I/Q plane with his two circles, 1.1 s trail and arrow, state/angle/coherence/count in the label; and his three history strips, each with its dashed comparison, zero line and current point. All his model sliders, geometry, central-magnet mode, blackout, speed and window are sliders at his page-load values.";
-const chamberDiffs = [
-  "the run always starts from initial() and replays the first `window` seconds in a loop; his page runs on without end and keeps its state when a control changes",
-  "no preset dropdown: his presets only set sliders (Reversal demo = coupling scale 8 Hz, Below threshold = 2.5 Hz, Counter-rotating magnet = center 2, Perpendicular waves = geom 1); the sliders are there, the one-click presets are not",
-  "no quick coupling slider (it mirrors the coupling scale slider), no Play/Pause, Reset state or Export CSV buttons",
-  "geometry, central magnet mode and detector blackout are integer sliders instead of a dropdown / checkbox",
-  "the history is three separate plots instead of three strips of one canvas; time axis grows from 0 with the run instead of his fixed window with a moving time cursor line",
-  "history traces are one colour each; his are green while the phase rate is positive and gold while negative",
-  "top view: waves A and B are straight lines along their axes, not his cosine ribbons with the live amplitude and phase of the clock mode",
-  "top view: the outer coil and the central magnet are a line along their axis, not his N/S block drawings; the dashed line from coil to centre is not drawn",
-  "top view: the auxiliary-population ring and glow, the three grid rings, the cross-hairs and the N/S/E/W letters are not drawn (the axes carry W/E, S/N)",
-  "top view: masses are equal-size points; his discs grow with the mass and carry E/W/N/S and “10 kg” labels",
-  "I/Q plane: the trail is one colour; no arrowhead; the 8-bit two's-complement register is not drawn",
-  "stat tiles and detail readouts are folded into series labels; “Central magnet rate” and “Directional tide Q” appear in the top-view labels; the Live summary's minimum coherence and the integration-check line are not shown",
+  "Five plots from his own stepState run: the top view in metres (masses, wave A/B as straight axes, coil orbit, coil body axis, centre field arrow, central magnet axis; g, β visibility, tide Q in the labels); the I/Q plane with his two circles, 1.1 s trail and arrow, state/angle/coherence/count in the label; and his three history strips over his 30 s window, each with its dashed comparison, zero line and current point, traces coloured by the sign of the phase rate. His model sliders, geometry, central-magnet mode, blackout and speed are controls at his page-load values.";
+const chamberDiffs: Difference[] = [
+  miss(
+    "his page runs on without end and keeps its state when a control changes; here the run starts from initial() and replays his first 30 s history window in a loop",
+  ),
+  miss(
+    "no preset menu: his presets only set sliders (Reversal demo = coupling scale 8 Hz, Below threshold = 2.5 Hz, Counter-rotating magnet = central magnet counter-rotating, Perpendicular waves = perpendicular geometry); the sliders are there, the one-click presets are not",
+  ),
+  miss(
+    "no quick coupling slider (it mirrors the coupling scale slider), no history window slider (his page-load 30 s is used), no Play/Pause, Reset state or Export CSV buttons",
+  ),
+  cos("the history is three separate plots instead of three strips of one canvas"),
+  cos(
+    "history traces and the I/Q trail are coloured by the sign of the phase rate on a two-colour map; his colours are green (forward) and gold (reverse)",
+  ),
+  miss(
+    "top view: waves A and B are straight lines along their axes, not his cosine ribbons with the live amplitude and phase of the clock mode",
+  ),
+  miss(
+    "top view: the outer coil and the central magnet are a line along their axis, not his N/S block drawings; the dashed line from coil to centre is not drawn",
+  ),
+  miss(
+    "top view: the auxiliary-population ring and glow, the three grid rings, the cross-hairs and the N/S/E/W letters are not drawn (the axes carry W/E, S/N)",
+  ),
+  miss(
+    "top view: masses are equal-size points; his discs grow with the mass and carry E/W/N/S and “10 kg” labels",
+  ),
+  miss("I/Q plane: no arrowhead; the 8-bit two's-complement register is not drawn"),
+  cos("stat tiles and detail readouts are series-label text"),
+  miss("the Live summary's minimum coherence and the integration-check line are not shown"),
 ];
 const receiverShows =
   "Two canvases and a readout row. rxGraph: incoming field · I and outgoing field · I against external time in two stacked strips over the last window seconds, a gold dashed “TX off” line. rxModes: 81 of the 321 memory-mode amplitudes as lines from the centre of two circles, scaled to the largest amplitude, gold or green by the sign of the detuning rate, with the amplitude scale and internal detuning coordinate printed. Readouts: transmitter ON/OFF, status text, memory phase rate q, stored signal energy, incident field energy, post-shutdown / total incident energy, transmitted sequence, detected outgoing pulses. Controls: message (1–12 bits), Send bit train, Transmitter off, Erase stored field, Export CSV, live coupling target slider with three set buttons (0, 4.583, 6.633 Hz), memory energy loss rate, Run echo demo (reset).";
 const receiverLive =
-  "Two plots of his “Run echo demo” run: incoming and outgoing field · I against external time, drawn up to the playhead, with the TX off line; and the 81 mode amplitudes as lines from the origin at the playhead. q, stored and incident energy, the sent and detected sequences and the post-shutdown energy fraction are in the labels (the last three as his readouts print them at the end of the run). Sliders: message, coupling target after transmitter off, loss rate, playback speed.";
-const receiverDiffs = [
-  "always his “Run echo demo (reset)” run (tau 0.12 s, coupling 0, train starts at 0.5 s, 4.2 s after the train), replayed in a loop; his page lets you send at any time into the running chamber and runs on",
-  "coupling target slider starts at 6.633 Hz, the value his echo demo sets itself at transmitter off; his slider reads 0 Hz at page load",
-  "the message is a slider over the 32 five-bit messages (value in binary) instead of a 1–12 bit text box",
-  "no Send bit train, Transmitter off, Erase stored field, Export receiver CSV buttons; the three “Set target” buttons are the slider values 0, 4.583 and 6.633",
-  "incoming and outgoing fields share one axis instead of two stacked strips; the time axis grows from 0 instead of his fixed window",
-  "mode amplitudes are drawn at their own size, not rescaled to the largest (“Plot amplitude scale”); his two guide circles and cross-hairs are not drawn; one colour instead of gold/green by sign of q (the sign is in the label)",
-  "mode picture updates every 50 ms of his run, not every frame",
-  "transmitter ON/OFF node, status text and the transmitted/detected sequences are label text; sequences and the energy fraction are the end-of-run readouts, not live",
+  "Two plots of his receiver from page load: incoming and outgoing field · I against external time, drawn up to the playhead, with the TX off line; and the 81 mode amplitudes as lines from the centre, divided by his plot amplitude scale, inside his two guide circles and cross-hairs, coloured by the sign of q. His readouts (transmitter ON/OFF, status, q, stored and incident energy, sent and detected sequences, post-shutdown energy fraction) are in the labels as his rxRender writes them at the playhead. Controls: message, coupling target, loss rate, his Send bit train and Run echo demo (reset) buttons, playback speed.";
+const receiverDiffs: Difference[] = [
+  miss(
+    "his page runs on and lets you send at any moment into the running chamber; here the run starts at page load, Send bit train acts at t = 0 only, and the run lasts until 4.2 s after the train, replayed in a loop",
+  ),
+  miss("his message box takes 1–12 bits; the 32 five-bit messages are offered"),
+  miss(
+    "no Transmitter off, Erase stored field or Export receiver CSV buttons; the three Set target buttons are values of the coupling target slider",
+  ),
+  cos("incoming and outgoing fields share one plot instead of two stacked strips"),
+  cos("the mode lines are coloured by the sign of q on a two-colour map; his are gold / green"),
+  cos("his transmitter node, status text and sequences are series-label text"),
 ];
 
 export const visuals: Visual[] = [
@@ -1341,15 +1481,19 @@ export const visuals: Visual[] = [
     title: "Emergent Clock-Reversal Simulator",
     where: `${CR}:124`,
     shows:
-      "One SVG: a phase-clock dial with a hand, a 4-digit count, and a small chart with the relative frequency (blue) and the count (gold) against time over 0…T, each scaled to its own range, plus a status line (t, g, f_eff, phase cycles, count). Stat tiles: external time, coupling g(t) in Hz, relative frequency f_eff(t) in Hz, digital count with forward/backward/paused/holding. A threshold panel prints g_crit or that none exists. Controls: f_c, f_r, f_a, g∞, τ, T, steps per cycle, speed; Pause, Reset, Load reversal demo.",
-    live: "Three plots from his own step() run: f_eff (Hz) against time, the count against time, and the clock hand in his SVG coordinates. Time, g, f_eff, phase cycles, count, the 4-digit display, direction and his threshold text are in the labels. Sliders: his eight, at his page-load values (the same as his reversal demo).",
+      "One SVG: a phase-clock dial with a hand, a 4-digit count, and a small chart with the relative frequency (blue) and the count (gold) against time over 0…T, each scaled to its own range, plus a status line (t, g, f_eff, phase cycles, count). Stat tiles: external time, coupling g(t) in Hz, relative frequency f_eff(t) in Hz, digital count with forward/backward/paused/holding. A threshold panel prints g_crit or that none exists, and a coloured sentence. Controls: f_c, f_r, f_a, g∞, τ, T, steps per cycle, speed; Pause, Reset, Load reversal demo. It plays from load and stops at T.",
+    live: "Four plots: his chart (the two paths his drawPaths() writes, in his SVG pixels); f_eff (Hz) and the count against time from his own step() run, stopping at T as his does; and the clock hand in his SVG coordinates. Time, g, f_eff, phase cycles, count, the 4-digit display, direction and his threshold text and sentence are in the labels. Sliders: his eight, at his page-load values (the same as his reversal demo).",
     differences: [
-      "frequency and count are two plots with real units on the y axis; his are two curves in one small chart, each normalised to its own min–max with no axis numbers",
-      "the curves are the values his animation steps through (step(): trapezoid sum at 1/60 s frames); his chart curves come from drawPaths (220 samples, rectangle sum), which can differ by a count near a transition",
-      "the playhead restarts at 0 when it reaches T; his animation stops at T",
-      "the clock hand is a separate plot (a line from his hub to his hand tip, SVG y negated); the dial circle, hub dot and “phase clock” caption are not drawn",
-      "the 4-digit count, stat tiles, status line and threshold text are series-label text; his coloured threshold sentence (“Final coupling exceeds threshold…”) is not shown",
-      "no Pause, Reset or Load reversal demo buttons",
+      cos(
+        "f_eff and the count are also drawn as two plots with units (the values his step() steps through, which his stat tiles print); his normalised chart itself is clock-reversal-chart",
+      ),
+      miss(
+        "the dial circle, hub dot and “phase clock” caption are not drawn; the hand is a line from his hub to his hand tip",
+      ),
+      cos("the 4-digit count, stat tiles, status line and threshold text are series-label text"),
+      miss(
+        "no Pause, Reset or Load reversal demo buttons (the demo's values are the sliders' page-load values)",
+      ),
     ],
     sources: [
       `${CR}:217 gOfT(t, p)`,
@@ -1357,9 +1501,15 @@ export const visuals: Visual[] = [
       `${CR}:227 gCrit(p)`,
       `${CR}:265 countFromPhase(phaseCycles, stepsPerCycle)`,
       `${CR}:269 render() (#clockHand, #dirStat, #bigCount)`,
+      `${CR}:297 drawPaths() (#freqPath, #countPath)`,
       `${CR}:336 step(ts)`,
     ],
-    plots: ["clock-reversal-frequency", "clock-reversal-count", "clock-reversal-hand"],
+    plots: [
+      "clock-reversal-chart",
+      "clock-reversal-frequency",
+      "clock-reversal-count",
+      "clock-reversal-hand",
+    ],
     status: "live",
   },
   {
@@ -1418,14 +1568,15 @@ export const visuals: Visual[] = [
     where: `${PROC}:16`,
     shows:
       "Two canvases and a readout row. procGraph: processor operation fidelity (blue) and remaining receiver energy / incident energy (gold) from 0 to 100% against external time over the last window seconds, a dashed gold line at transmitter shutdown. procSphere: the qubit Bloch vector as an arrow in the X/Z projection of a circle, the initial |0⟩ marked at the north pole, the vector's three components printed. Readouts: operation fidelity to identity, state restoration (initial |0⟩), lowest operation fidelity in run, receiver energy remaining / incident. Controls: processor connection (bidirectional / disconnect after transmission / uncoupled), interaction strength, independent drift, Run processor reversal demo (reset).",
-    live: "One plot of his processor reversal demo run: operation fidelity and remaining receiver energy / incident energy (0 to 1) against external time, drawn up to the playhead, with the transmitter-shutdown line. His four readouts are in the labels as he prints them at the end of the run. Sliders: message, coupling target, loss rate, connection, interaction strength, drift, playback speed.",
+    live: "One plot of his processor from page load: operation fidelity and remaining receiver energy / incident energy (0 to 100%) against external time, drawn up to the playhead, with the transmitter-shutdown line. His four readouts are in the labels as his procRender writes them at the playhead. Controls: message, coupling target, loss rate, his Send bit train and Run echo demo (reset) buttons (his processor demo is the echo demo with the processor at its page-load settings), connection, interaction strength, drift, playback speed.",
     differences: [
-      "the Bloch sphere (procSphere) is not drawn: the Bloch vector exists only as an expression inside his procRender that paints the canvas; it is neither returned nor written to a readout, so it cannot be read without re-typing his expression",
-      "always his demo run replayed in a loop (see the receiver entry); his page runs on",
-      "y axis is a 0–1 fraction, his is 0–100%; values are not clipped to 0–100% as his drawing does",
-      "the four readouts are end-of-run values in label text, not live; “now” fidelity is taken from his recorded rows",
-      "coupling target starts at 6.633 Hz (set by his demo at transmitter off; 0 Hz at page load); message is a 5-bit slider; processor connection is an integer slider instead of a dropdown",
-      "the time axis grows from 0 instead of his fixed window",
+      miss(
+        "the Bloch sphere (procSphere) is not drawn: the Bloch vector exists only as an expression inside his procRender that paints the canvas; it is neither returned nor written to a readout",
+      ),
+      miss("the run starts at page load and replays in a loop (see the receiver entry); his page runs on"),
+      miss(
+        "no separate “Run processor reversal demo (reset)” button: it is the echo-demo button with the processor controls at their page-load values",
+      ),
     ],
     sources: [
       `${PROC}:65 processorInitial()`,
@@ -1445,15 +1596,23 @@ export const visuals: Visual[] = [
     title: "Nested chamber component & wave lab",
     where: `${WAVE}:22`,
     shows:
-      "A 3D-style canvas of level 1 (one full chamber), 2 (8-chamber cube) or 3 (full 3-level network, 48 chambers): every gravity sphere, orbiting magnet and central magnet in motion with short motion trails, dashed chamber shells, X/Y/Z axes, hierarchy guide lines, chamber labels, a gold dot at the centre; optional gold/purple “conceptual” wave-contour rings. Side boxes: live clock-rate estimates (centre, orbit), displayed chambers, total moving solids, explanatory text. Controls: level, wave overlay, time, speed, radial pattern, zoom, Pause/Reset, fit and view buttons, six checkboxes, wave gain, centre/orbit emphasis tabs.",
-    live: "A 3D plot of the same solids from his chamberInstances × chamberState at his time t, with the centre point; his centre and orbit delay readouts, chamber count and solid count are in the labels. Sliders: level, radial pattern, speed.",
+      "A 3D-style canvas of level 1 (one full chamber), 2 (8-chamber cube) or 3 (full 3-level network, 48 chambers): every gravity sphere, orbiting magnet and central magnet in motion with short motion trails, dashed chamber shells, X/Y/Z axes, hierarchy guide lines, chamber labels, a gold dot at the centre; optional gold/purple “conceptual” wave-contour rings. Side boxes: live clock-rate estimates (centre, orbit), displayed chambers, total moving solids, explanatory text. Controls: level, wave overlay, time, speed, radial pattern, zoom, Pause/Reset, fit and view buttons, six checkboxes, wave gain, centre/orbit emphasis tabs. It plays from load.",
+    live: "A 3D plot in metres of the same solids from his chamberInstances × chamberState at his time t, with the centre point; his centre and orbit delay readouts, chamber count, solid count and fit radius are in the labels. Controls: level, radial pattern, speed.",
     differences: [
-      "positions are divided by his fitRadius so every level fills one box; his canvas rescales the camera instead (same effect, different axis numbers)",
-      "motion trails are not drawn",
-      "chamber shells, reference axes with X/Y/Z labels, hierarchy guides and “Chamber n” labels are not drawn",
-      "the wave-contour overlay (gold gravitational / purple clock-rate rings) and its gain control are not offered: his legend calls them conceptual, nothing computes them",
-      "spheres and magnets are points of one size per kind, not shaded spheres and cylinders at their own radii with axis sticks",
-      "no time slider, Pause/Reset, zoom, fit or view buttons, checkboxes; the explanatory side text is not shown",
+      cos("his camera fits the scene to fitRadius; the plot's three axes scale on their own"),
+      miss("motion trails are not drawn"),
+      miss(
+        "chamber shells, reference axes with X/Y/Z labels, hierarchy guides and “Chamber n” labels are not drawn",
+      ),
+      miss(
+        "the wave-contour overlay (gold gravitational / purple clock-rate rings) and its gain control are not offered: his legend calls them conceptual, nothing computes them",
+      ),
+      miss(
+        "spheres and magnets are points of one size per kind, not shaded spheres and cylinders at their own radii with axis sticks",
+      ),
+      miss(
+        "no time slider, Pause/Reset, zoom, fit or view buttons, checkboxes; the explanatory side text is not shown",
+      ),
     ],
     sources: [
       `${WAVE}:52 chamberState(t, s, pattern, extra, global, psi)`,
@@ -1472,12 +1631,15 @@ export const visuals: Visual[] = [
     where: `${WAVE}:24`,
     shows:
       "With the orbit tab selected: the same 3D-style scene with a purple moving clock probe on its orbit, and a calculator panel printing the live orbit delay, radius, speed, gravity term, motion term, total, orbit − centre difference, mean motion delay, proper time per hour and a clearance note. Controls: orbit frequency (Hz), Original speed, Match 2.420 ns/h speed*, mass per chamber (kg), plus the page's level/pattern/speed controls.",
-    live: "The same 3D plot with the probe at his orbitState position; all nine calculator readouts are in the probe's label exactly as his renderCalc prints them. Sliders: level, radial pattern, orbit frequency, mass per chamber, speed.",
+    live: "The same 3D plot in metres with the probe at his orbitState position; all nine calculator readouts are in the probe's label exactly as his renderCalc prints them. Controls: level, radial pattern, orbit frequency, mass per chamber, speed.",
     differences: [
-      "the calculator readouts are one long series label, not a panel",
-      "no “Original speed” and “Match 2.420 ns/h speed*” buttons (the first is the slider's default; the second sets the slider from his own formula and is not offered)",
-      "orbit frequency slider steps by 0.01 Hz over 0–50; his number box steps by 0.000001",
-      "positions divided by his fitRadius; trails, shells, axes, guides, labels, wave rings not drawn; bodies are points (as in the wave-lab entry)",
+      cos("the calculator readouts are one long series label, not a panel"),
+      miss(
+        "no “Original speed” and “Match 2.420 ns/h speed*” buttons (the first is the slider's page-load value; the second sets the slider from his own formula and is not offered)",
+      ),
+      miss(
+        "trails, shells, axes, guides, labels and wave rings are not drawn; bodies are points (as in the wave-lab entry)",
+      ),
     ],
     sources: [
       `${WAVE}:42 orbitState(level, time)`,
@@ -1495,15 +1657,22 @@ export const visuals: Visual[] = [
     title: "Inside one rotating chamber",
     where: `${SINGLE}:4`,
     shows:
-      "A 3D canvas of one chamber: six gravity spheres (G1±…G3±) with a spin marker and axis stick, three outer electromagnets (E1…E3) and the central magnet (C) as cylinders with axis sticks, motion trails, three dashed envelope circles, fixed and rotating X/Y/Z axes, labels; optional “Conceptual EM fields”. Readouts: time, total mass, and for the inspected part its mass, radius, length, centre, distance from centre, axial direction, axial spin term. Controls: Play, Reset time, four views, pattern, scale (original / large replica), time, speed, zoom, phase offset, seven checkboxes, component inspector.",
-    live: "A 3D plot of chamberState(t).out: the ten bodies as points, their axis sticks, and his nine motion trails; mass, radius and spin terms of each kind and the total mass are in the labels. Sliders: pattern, scale, phase offset, whole chamber rotation, local tilts, speed.",
+      "A 3D canvas of one chamber: six gravity spheres (G1±…G3±) with a spin marker and axis stick, three outer electromagnets (E1…E3) and the central magnet (C) as cylinders with axis sticks, motion trails, three dashed envelope circles, fixed and rotating X/Y/Z axes, labels; optional “Conceptual EM fields”. Readouts: time, total mass, and for the inspected part its mass, radius, length, centre, distance from centre, axial direction, axial spin term. Controls: Play, Reset time, four views, pattern, scale (original / large replica), time, speed, zoom, phase offset, seven checkboxes, component inspector. It loads paused at t = 0.",
+    live: "A 3D plot of chamberState(t).out at his time t: the ten bodies as points, their axis sticks, and his nine motion trails; mass, radius and spin terms of each kind and the total mass are in the labels. Controls: pattern, scale, phase offset, whole chamber rotation, local tilts, his time slider, his Play button, speed; it opens paused at t = 0 as his page does.",
     differences: [
-      "the three envelope circles and the fixed / rotating reference axes with their labels are not drawn",
-      "the “Conceptual EM fields” overlay is not offered (his page labels it “not solved”)",
-      "spheres and cylinders are points with an axis stick; the spin marker on each sphere is not drawn; per-body id labels are not drawn",
-      "no component inspector: the per-part centre, distance and axial direction readouts are not shown (mass, radius and spin term per kind are in the labels)",
-      "no time slider, Play/Reset, zoom or view buttons, and no labels / trails / axes / envelope checkboxes (trails are always on); starts playing, his page starts paused at t = 0",
-      "scale, whole-chamber rotation and local tilts are integer sliders instead of a dropdown / checkboxes",
+      miss(
+        "the three envelope circles and the fixed / rotating reference axes with their labels are not drawn",
+      ),
+      miss("the “Conceptual EM fields” overlay is not offered (his page labels it “not solved”)"),
+      miss(
+        "spheres and cylinders are points with an axis stick; the spin marker on each sphere and per-body id labels are not drawn",
+      ),
+      miss(
+        "no component inspector: the per-part centre, distance and axial direction readouts are not shown (mass, radius and spin term per kind are in the labels)",
+      ),
+      miss(
+        "no Reset time, zoom or view buttons, and no labels / trails / axes / envelope checkboxes (trails are always on)",
+      ),
     ],
     sources: [`${SINGLE}:34 state(t, s, pattern, extra, global, psi) = window.chamberState`],
     plots: ["single-rotating-chamber"],
@@ -1517,20 +1686,30 @@ export const visuals: Visual[] = [
       title: `From one chamber to orbital systems: ${title}`,
       where: `${ATLAS_PAGE}:${19 + i}`,
       shows: `The atlas canvas with system “${title}” selected: ${key === "single" ? "the chamber interior (ten bodies, trails, envelope circles)" : "each chamber as an envelope disc labelled C1…, its internal bodies where large enough, centre paths over the last second, dashed links between neighbours for ring/polyhedron systems"}, reference axes and a scale bar. Readouts: chamber count, solid sources, spheres / magnets, total mass, the selected chamber's mass, envelope radius, centre and nearest envelope gap, the selected component's data, the system description and orbital parameters. Controls: system, focus, Play/Reset, views, time, speed, zoom, scale (single only), radial pattern, internal geometry version, extra system rotation, phase between chambers, mass multiplier, chamber and component inspectors, seven checkboxes.`,
-      live: `The shared atlas plot at family ${i}: chamber centres from orbitalGeometry, every internal body from viewerBodies${key === "single" ? "" : ", and each centre's path over the last second"}; his title, parameter line, total mass${key === "single" ? "" : ", C1's nearest envelope gap"} and envelope radii are in the labels. Sliders: family, extra rotation, pattern, phase, scale, speed.`,
+      live: `The shared atlas plot in metres with “${title}” chosen in its system control: chamber centres from orbitalGeometry, every internal body from viewerBodies${key === "single" ? "" : ", and each centre's path over the last second"}; his title, parameter line, total mass${key === "single" ? "" : ", C1's nearest envelope gap"}, view extent and envelope radii are in the labels. Controls: system, extra rotation, pattern, phase, scale, his time slider, his Play button, speed; it opens paused at t = 0 as his page does.`,
       differences: [
         ...(i === 0
           ? []
           : [
-              `this system is family ${i} of one plot whose slider starts at 0 (Single chamber), his page-load system`,
+              cos(
+                `one plot serves all 22 systems; like his page it opens on Single chamber, and this one is “${title}” in its system control`,
+              ),
             ]),
-        "positions are divided by his view extent so every system fills the box (his canvas does the same with its camera; the axis numbers differ)",
-        "envelope discs and circles, C-labels, reference axes, the scale bar and the dashed neighbour links are not drawn",
-        "internal bodies are always drawn, as points; he draws them as spheres/cylinders only where a chamber is large enough on screen, else a single dot",
-        ...(key === "single" ? ["the single chamber's motion trails are not drawn"] : []),
-        "no focus on a selected chamber, no chamber / component inspectors: only C1's nearest envelope gap is shown, and no per-component readout",
-        `not offered: internal geometry version “Earlier: no extra pair tilts”, mass multiplier (1/10/100/1000), whole-chamber rotation off, conceptual EM overlay${key === "hybrid" ? ", and the hybrid-only phase modes “Different nested frequencies” and “Closest approach”" : ""}`,
-        "no time slider, Play/Reset, zoom or view buttons; starts playing, his page starts paused at t = 0",
+        cos("his camera fits the scene to his view extent; the plot's three axes scale on their own"),
+        miss(
+          "envelope discs and circles, C-labels, reference axes, the scale bar and the dashed neighbour links are not drawn",
+        ),
+        miss(
+          "internal bodies are always drawn, as points; he draws them as spheres/cylinders only where a chamber is large enough on screen, else a single dot",
+        ),
+        ...(key === "single" ? [miss("the single chamber's motion trails are not drawn")] : []),
+        miss(
+          "no focus menu (his page loads on “Selected chamber interior”), no chamber / component inspectors: only C1's nearest envelope gap is shown, and no per-component readout",
+        ),
+        miss(
+          `not offered: internal geometry version “Earlier: no extra pair tilts”, mass multiplier (1/10/100/1000), whole-chamber rotation off, conceptual EM overlay${key === "hybrid" ? ", and the hybrid-only phase mode “Different nested frequencies (hybrid)”" : ""}`,
+        ),
+        miss("no Reset, zoom or view buttons"),
       ],
       sources: [
         `${ATLAS_PAGE}:44 geometry(key, t, singleScale, extraOrbit) = window.orbitalGeometry`,
@@ -1550,13 +1729,12 @@ export const visuals: Visual[] = [
     where: `${GAP_HTML}:3886`,
     shows:
       "One Plotly figure with two 3-D scatter scenes side by side, “A: large chamber fixed” and “B: large chamber orbiting”: 343 points each (a 7×7×7 grid in the gap), axes Along centerline (m), Transverse (m), Height (m), every point coloured by the selected quantity on a colour scale shared by both scenes, with a colour bar and hover values. One dropdown picks the quantity: peak gravity-only slowdown (×10⁻²⁴), peak frame dragging (×10⁻²¹ rad/s), minimum sampled acceleration (×10⁻⁸ m/s²), peak Newtonian tidal norm (×10⁻⁶ s⁻²), co-rotating clock SR deficit (×10⁻¹³).",
-    live: "Two 3D plots, one per scene, of the same 343 points each from his CSV (identical to the Plotly traces), with his axis titles; the selected quantity × his factor splits the points into five value bands over his shared colour range, one series per band with its range in the label. One slider picks his five quantities.",
+    live: "Two 3D plots, one per scene, of the same 343 points each from his CSV (identical to the Plotly traces), with his axis titles and one scale on all three axes; each point is coloured by the selected quantity × his factor on his Viridis scale over his shared range (cmin–cmax over both scenes). His dropdown picks his five quantities.",
     differences: [
-      "colour: five equal value bands (one series each, larger points for higher bands) instead of a continuous colour scale with a colour bar",
-      "the two scenes are two plots instead of one figure side by side",
-      "no hover read-out of each point's x, y, z and value",
-      "the quantity is an integer slider instead of a dropdown",
-      "the three axes are scaled independently to their data ranges",
+      cos(
+        "the two scenes are two plots instead of one figure side by side; the plot box is a cube with the same scale on every axis, his box is stretched along the centerline",
+      ),
+      miss("no hover read-out of each point's x, y, z and value"),
     ],
     sources: [
       `${GAP_CSV}:1 the 686 rows behind the ten Plotly traces`,

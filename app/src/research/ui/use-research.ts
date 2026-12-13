@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadResearch, research, tmUrl } from "@/tm/runtime";
+import { HIS_FILE, hisProgram, hisSpec } from "../his-source";
 import type { LabGetter, PlotDef } from "../plot-def";
 import { plotDefs } from "../plots";
 
@@ -67,9 +68,27 @@ function loadData(path: string) {
   return p;
 }
 
+// lab/viewer.js as text, for his private functions (PlotDef.his), each evaluated once.
+let hisText: string | null = null;
+let hisLoad: Promise<void> | null = null;
+const hisFns = new Map<string, unknown>();
+function loadHis() {
+  hisLoad ??= fetch(tmUrl(HIS_FILE)).then(async (r) => {
+    if (!r.ok) throw new Error(`failed to load ${HIS_FILE}`);
+    hisText = await r.text();
+  });
+  return hisLoad;
+}
+
 /** Reads his globals; "page:<path>" gives an evaluator for one of his loaded archive pages,
- * "data:<path>" the text of one of his result files. */
+ * "data:<path>" the text of one of his result files, "his:<name>" a private viewer.js function. */
 export const labGet: LabGetter = <T>(name: string) => {
+  if (name.startsWith("his:")) {
+    if (hisText == null) throw new Error(`${name} is not loaded`);
+    const fn = name.slice(4);
+    if (!hisFns.has(fn)) hisFns.set(fn, new Function(`return ${hisProgram(hisText, ...hisSpec(fn))}`)()); // global scope, like his scripts
+    return hisFns.get(fn) as T;
+  }
   if (name.startsWith("data:")) {
     const text = dataText.get(name.slice(5));
     if (text == null) throw new Error(`${name} is not loaded`);
@@ -88,6 +107,7 @@ export function loadFor(defs: PlotDef[]) {
       ...[...new Set(defs.flatMap((d) => d.extraScripts ?? []))].map(injectExtra),
       ...[...new Set(defs.flatMap((d) => d.pages ?? []))].map(loadPage),
       ...[...new Set(defs.flatMap((d) => d.data ?? []))].map(loadData),
+      ...(defs.some((d) => d.his?.length) ? [loadHis()] : []),
     ]).then(() => undefined),
   );
 }
