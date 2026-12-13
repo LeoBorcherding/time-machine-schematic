@@ -30,7 +30,10 @@ describe("core simulations", () => {
       const params = all.get(m?.id ?? "")?.params ?? [];
       for (const [k, v] of Object.entries(decodeParams(m?.p))) {
         const q = params.find((x) => x.id === k);
-        expect(q?.options?.some((o) => o.value === v), `${id} ${k}:${v}`).toBe(true);
+        expect(
+          q?.options?.some((o) => o.value === v),
+          `${id} ${k}:${v}`,
+        ).toBe(true);
       }
     }
   });
