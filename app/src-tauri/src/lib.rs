@@ -54,6 +54,17 @@ fn set_app_icon(app: tauri::AppHandle, png: Vec<u8>) -> Result<(), String> {
 
 /// Saves an exported plot or PDF into Downloads (the webview has no download handler) and
 /// reveals it. Name collisions get " (n)" like a browser download.
+/// Renders a plot (PlotJSON plus the app's resolved colors and view) to PNG on the native GPU,
+/// with no webview involved. Used by figure export and the agent.
+#[tauri::command]
+async fn plot_render(spec: String, width: u32, height: u32, scale: f64) -> Result<tauri::ipc::Response, String> {
+    let o = tm_plot_engine::native::Options { width, height, scale };
+    let png = tauri::async_runtime::spawn_blocking(move || tm_plot_engine::native::render_png(&spec, o))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(png))
+}
+
 #[tauri::command]
 fn save_download(app: tauri::AppHandle, name: String, bytes: Vec<u8>) -> Result<String, String> {
     use tauri_plugin_opener::OpenerExt;
@@ -108,6 +119,7 @@ pub fn run() {
             app_info,
             set_app_icon,
             save_download,
+            plot_render,
             backend::backend_status,
             backend::backend_restart,
             backend::backend_logs,

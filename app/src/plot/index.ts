@@ -11,7 +11,15 @@ export {
 } from "./data";
 export { type DeckItem, deckStep, PlotDeck, type PlotDeckProps } from "./deck";
 export { toSVG } from "./draw";
-export { downloadBlob, type ExportOptions, exportPlot, plotPrims } from "./export";
+export type { Backend, Nav, ViewName } from "./engine";
+export {
+  downloadBlob,
+  type ExportOptions,
+  engineJSON,
+  exportPlot,
+  plotPrims,
+  renderNative,
+} from "./export";
 export { LIGHT, type Theme } from "./layout2d";
 export { type PlotModel, plotModel } from "./model";
 export { toPDF } from "./pdf";
@@ -31,4 +39,3 @@ export {
   useSavedPlots,
 } from "./store";
 export { seriesColors } from "./style";
-export type { Nav, ViewName } from "./three/nav";

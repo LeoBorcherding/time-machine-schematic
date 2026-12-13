@@ -14,15 +14,15 @@ import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
 import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
+import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
-import { LIGHT, type Theme } from "./layout2d";
+import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
+import { optionSummary } from "./options";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
+import { stageTheme, useStage } from "./stage";
 import { recordExport, savePlot } from "./store";
 import { isGrid } from "./style";
-import { appTheme } from "./theme";
-import { type Nav, type ViewName, viewLabel } from "./three/nav";
-import type { Backend } from "./three/scene";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
 import { adhocKey, stashSpec } from "./workspace/adhoc";
@@ -108,6 +108,7 @@ export function PlotView({
   /** Extra header buttons, before the export menu. */
   headerExtra?: React.ReactNode;
 }) {
+  const { look } = usePlotLook(spec);
   const root = useRef<HTMLDivElement>(null);
   const [paramsLocal, setParamsLocal] = useState(() => defaultParams(spec.params));
   const params = paramsProp ?? paramsLocal;
@@ -132,7 +133,10 @@ export function PlotView({
     propertiesDefault ?? !!(spec.params?.length || spec.animate),
   );
   const showProps = showPropsState && !noProperties;
-  const [theme, setTheme] = useState<Theme>(LIGHT);
+  const background = useStage((s) => s.background);
+  const theme = stageTheme(background);
+  const stageBox = useStage((s) => s.box);
+  const surfaceGrid = useStage((s) => s.surfaceGrid);
   const [backend, setBackend] = useState<Backend | "failed" | null>(null);
   const [navText, setNavText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -152,18 +156,6 @@ export function PlotView({
     if (outlinerDefault == null && (root.current?.clientWidth ?? 1000) < 720) setShowOutliner(false);
     if (propertiesDefault == null && (root.current?.clientWidth ?? 1000) < 560) setShowProps(false);
   }, [outlinerDefault, propertiesDefault]);
-
-  // Theme follows the app (light/dark, style).
-  useEffect(() => {
-    const read = () => setTheme(appTheme(root.current));
-    read();
-    const mo = new MutationObserver(read);
-    mo.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style", "data-theme", "data-style"],
-    });
-    return () => mo.disconnect();
-  }, []);
 
   // Animation clock
   useEffect(() => {
@@ -231,6 +223,10 @@ export function PlotView({
       nav: navRef.current ?? undefined,
       window: windowRef.current ?? undefined,
       forceWebGL,
+      look,
+      theme,
+      box: stageBox,
+      wireframe: surfaceGrid,
     });
   };
   const doExport = async (format: "png" | "svg" | "pdf") => {
@@ -248,7 +244,7 @@ export function PlotView({
   const doSave = async () => {
     setBusy("save");
     try {
-      return await savePlot(shown(), { params, t });
+      return await savePlot(shown(), { params, t, look });
     } finally {
       setBusy(null);
     }
@@ -328,6 +324,11 @@ export function PlotView({
           <PanelLeft />
         </HeaderButton>
         <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
+        {optionSummary(spec.params, params) && (
+          <span className="min-w-0 shrink truncate text-ink-muted" data-option-summary>
+            {optionSummary(spec.params, params)}
+          </span>
+        )}
         {(spec.provenance || spec.byUser) && (
           <span className="hidden shrink-0 @lg:inline-flex">
             <ProvenanceBadge p={spec.provenance ?? "user"} />
@@ -434,6 +435,7 @@ export function PlotView({
               onNav={onNav}
               onBackend={setBackend}
               forceWebGL={forceWebGL}
+              look={look}
             />
           ) : (
             <View2D

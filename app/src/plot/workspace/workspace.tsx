@@ -12,10 +12,10 @@ import { cn } from "@/lib/utils";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
 import type { PlotSpec } from "../contract";
 import { defaultParams, resolveSeries, type Scales } from "../data";
+import type { Nav } from "../engine";
 import type { UserFormula } from "../formula/spec";
 import { blankFormula, useUserFormulas } from "../formula/store";
 import { PlotView, type PlotViewHandle } from "../plot-view";
-import type { Nav } from "../three/nav";
 import type { Window2D } from "../view2d";
 import { stashedSpec } from "./adhoc";
 import { FormulaBar, useFormulaDraft } from "./formula-bar";
@@ -77,6 +77,14 @@ const OVERLAY_HINT = "Overlay needs the same quantity on each axis of every pinn
 /** Research plots share the app-wide symbol colors; other plots color from their own spec. */
 const colorsOf = (key: string) => (parseKey(key).kind === "research" ? symbolColors : undefined);
 
+/** What Compute costs: the registry's measured time when it has one. */
+function slowNote(key: string) {
+  const def = plotDefById.get(parseKey(key).id) as { slowSeconds?: number } | undefined;
+  const s = def?.slowSeconds;
+  if (!s) return "This one runs his full solver several times (a few seconds).";
+  return `This one runs his full solver, about ${s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`}. The page freezes while it runs.`;
+}
+
 function StageMessage({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-card border border-line bg-surface-raised p-6 text-center text-sm text-ink-muted">
@@ -111,7 +119,7 @@ function PlotPane({
     return (
       <StageMessage>
         <p className="font-semibold text-ink">{entry.title}</p>
-        <p>This one runs his full solver several times (a few seconds).</p>
+        <p>{slowNote(entry.key)}</p>
         <Button variant="secondary" onClick={onCompute}>
           Compute
         </Button>

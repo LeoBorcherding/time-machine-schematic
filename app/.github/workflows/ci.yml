@@ -18,6 +18,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      # The plot engine builds to wasm before vite; the CLI must match the crate's wasm-bindgen.
+      - run: cargo install wasm-bindgen-cli --locked --version "$(grep -A1 'name = "wasm-bindgen"' engine/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+        shell: bash
       - run: npm ci
       - run: npm run build:web
       - run: npm run typecheck
@@ -44,9 +53,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            engine
+      - run: cargo install wasm-bindgen-cli --locked --version "$(grep -A1 'name = "wasm-bindgen"' engine/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+        shell: bash
       # generate_context! embeds the built frontend, so it has to exist before cargo runs.
       - run: npm ci && npm run build:web
       - run: cargo fmt --check
@@ -55,6 +69,10 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
+      - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+        working-directory: engine
+      - run: cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+        working-directory: engine
 
   # backend:start
   backend:

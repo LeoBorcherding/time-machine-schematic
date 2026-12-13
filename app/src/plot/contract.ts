@@ -109,10 +109,7 @@ export interface Param {
   max: number;
   step?: number;
   value: number;
-  /**
-   * A choice, not a quantity: each value with its label (his own option labels). Renderers show a
-   * dropdown or segmented control instead of a slider. Additive, optional.
-   */
+  /** A choice, not a quantity: the value is one of these, shown by label (never as a slider). */
   options?: { value: number; label: string }[];
 }
 
