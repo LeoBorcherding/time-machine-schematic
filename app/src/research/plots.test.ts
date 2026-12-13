@@ -179,9 +179,12 @@ describe("plot factories call Austin's functions", () => {
 
   it("sliders only exist where his function takes that input", () => {
     for (const d of plotDefs)
-      for (const p of d.params ?? [])
+      for (const p of d.params ?? []) {
+        // the shared Resolution control is about sampling, not an input of his function
+        if (p.id === "detail") continue;
         expect(d.calls, `${d.id}.${p.id}`).toContain(
           ({ L: "focus", beta: "β" } as Record<string, string>)[p.id] ?? p.id,
         );
+      }
   });
 });

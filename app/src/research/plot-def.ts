@@ -109,6 +109,28 @@ export function memoLast<T>(get: LabGetter, slot: string, key: string, make: () 
   return value;
 }
 
+/**
+ * The one resolution control every sampled plot shares. Add RESOLUTION to a def's params and size
+ * its grids and curves with `detailed(p, n)`: at whole multiples his own sample points stay in the
+ * set, with more of his function evaluated between them.
+ */
+export const RESOLUTION: Param = {
+  id: "detail",
+  label: "Resolution",
+  min: 0.5,
+  max: 8,
+  value: 1,
+  options: [
+    { value: 0.5, label: "½×" },
+    { value: 1, label: "1× (his)" },
+    { value: 2, label: "2×" },
+    { value: 4, label: "4×" },
+    { value: 8, label: "8×" },
+  ],
+};
+export const detailed = (p: Record<string, number>, n: number) =>
+  Math.max(2, Math.round((n - 1) * (p.detail ?? 1)) + 1);
+
 /** A regular nx×ny grid of f(x, y), row-major with x fastest (the engine's surface/heatmap layout). */
 export function grid(
   x: [number, number],
