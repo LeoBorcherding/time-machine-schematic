@@ -12,6 +12,7 @@ import { plotDefById } from "@/research/plots";
 import { colorsFor } from "@/symbols/colors";
 import type { SymbolId } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
+import { AnalyzeSection, liveChanged, registerLive, useMarks } from "./analyze-panel";
 import type { PlotSpec } from "./contract";
 import { type AxisKey, defaultParams, type Extent, type Scales } from "./data";
 import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
@@ -116,6 +117,7 @@ export function PlotView({
   const spec = useMemo(() => withUserRanges(specIn, prefs.range), [specIn, prefs.range]);
   const colormap = colormapProp ?? prefs.colormap;
   const { look } = usePlotLook(spec);
+  const marks = useMarks(spec.id);
   const root = useRef<HTMLDivElement>(null);
   const [paramsLocal, setParamsLocal] = useState(() => defaultParams(spec.params));
   const params = paramsProp ?? paramsLocal;
@@ -186,6 +188,7 @@ export function PlotView({
     const m = plotModel(spec, { params, t: tt, scales, hidden, symbolColors });
     perf.build += (performance.now() - t0 - perf.build) * 0.1;
     m.series = withColorPrefs(m.series, colormap, prefs.cRange);
+    if (marks.length) m.series = [...m.series, ...marks];
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
     // A window that follows time (axisRange) has to move, so it never grows-only.
     if (spec.animate && !spec.axisRange && ext.current?.key === key)
@@ -198,7 +201,7 @@ export function PlotView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `build` reads these; `t` re-runs it when the clock is set
   const model: PlotModel = useMemo(
     () => build(clock.current.t),
-    [spec, params, t, scales, hidden, symbolColors, colormap, prefs.cRange],
+    [spec, params, t, scales, hidden, symbolColors, colormap, prefs.cRange, marks],
   );
   const animator = useRef<Animator | null>(null);
   const speedRef = useRef(speed);
@@ -231,6 +234,30 @@ export function PlotView({
       }),
     [spec.id],
   );
+  // What the Analyze section reads: the series on screen now, the 2D window, a finer re-evaluation.
+  const liveRef = useRef({ params, scales, hidden, symbolColors });
+  liveRef.current = { params, scales, hidden, symbolColors };
+  useEffect(
+    () =>
+      registerLive(spec.id, {
+        model: () => buildRef.current(clock.current.t),
+        window: () => (spec.dims === 2 ? windowRef.current : null),
+        evalAt: (patch) => {
+          const l = liveRef.current;
+          return plotModel(spec, {
+            params: { ...l.params, ...patch },
+            t: clock.current.t,
+            scales: l.scales,
+            hidden: l.hidden,
+            symbolColors: l.symbolColors,
+          }).series;
+        },
+      }),
+    [spec],
+  );
+  const seriesKey = model.series.map((s) => `${s.kind}:${s.label}`).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-announce when the drawn series change
+  useEffect(liveChanged, [seriesKey, params]);
   const resetTime = () => {
     clock.current.t = 0;
     clock.current.last = 0;
@@ -542,6 +569,7 @@ export function PlotView({
                 onResetTime={resetTime}
               />
             }
+            extra={<AnalyzeSection spec={spec} panel />}
           />
         )}
       </div>

@@ -19,6 +19,7 @@ import type { Formula, SymbolDef } from "@/symbols/contract";
 import { useSymbolHover } from "@/symbols/hover";
 import { SymbolKey } from "@/symbols/key";
 import { Tex } from "@/symbols/tex";
+import { AnalyzeSection } from "../analyze-panel";
 import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Extent, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
@@ -272,6 +273,8 @@ export function InspectorPane({
           </Button>
         )}
       </Section>
+
+      {spec && <AnalyzeSection spec={spec} />}
 
       <Section id="view" title="View">
         {!spec ? (
