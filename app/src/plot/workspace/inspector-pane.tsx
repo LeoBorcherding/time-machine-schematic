@@ -25,6 +25,8 @@ import type { Param, PlotSpec } from "../contract";
 import type { AxisKey, Scales } from "../data";
 import { type Nav, VIEWS, type ViewName } from "../engine";
 import { LookPanel } from "../look-panel";
+import { OptionPicker } from "../option-picker";
+import { isLayerParam, paramLabel, paramOptions } from "../options";
 import { ProvenanceBadge } from "../panels";
 import type { PlotViewHandle } from "../plot-view";
 import { formatNumber } from "../scale";
@@ -81,6 +83,13 @@ function ParamRow({
   const step = p.step ?? (p.max - p.min) / 200;
   const clamp = (v: number) => Math.min(p.max, Math.max(p.min, v));
   const changed = Math.abs(value - p.value) > step / 1e6;
+  if (paramOptions(p))
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="text-xs text-ink-muted">{paramLabel(p)}</span>
+        <OptionPicker p={p} value={value} onChange={onChange} />
+      </div>
+    );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hover links the slider to its symbol in the plot
     <div
@@ -203,6 +212,11 @@ export function InspectorPane({
 
   return (
     <>
+      {paramDefs.filter(isLayerParam).map((p) => (
+        <InspectorSection key={`layers-${p.id}`} title="Layers">
+          <OptionPicker p={p} value={params[p.id] ?? p.value} onChange={(v) => onParam(p.id, v)} vertical />
+        </InspectorSection>
+      ))}
       <InspectorSection
         title={
           <span className="flex items-center">

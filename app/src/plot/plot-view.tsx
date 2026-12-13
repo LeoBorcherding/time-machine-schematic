@@ -18,6 +18,7 @@ import { type Backend, type Nav, type ViewName, viewLabel } from "./engine";
 import { downloadBlob, exportPlot } from "./export";
 import { usePlotLook } from "./look";
 import { type PlotModel, plotModel } from "./model";
+import { optionSummary } from "./options";
 import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { stageTheme, useStage } from "./stage";
 import { recordExport, savePlot } from "./store";
@@ -323,6 +324,11 @@ export function PlotView({
           <PanelLeft />
         </HeaderButton>
         <span className="min-w-0 truncate font-semibold text-ink">{spec.title}</span>
+        {optionSummary(spec.params, params) && (
+          <span className="min-w-0 shrink truncate text-ink-muted" data-option-summary>
+            {optionSummary(spec.params, params)}
+          </span>
+        )}
         {(spec.provenance || spec.byUser) && (
           <span className="hidden shrink-0 @lg:inline-flex">
             <ProvenanceBadge p={spec.provenance ?? "user"} />

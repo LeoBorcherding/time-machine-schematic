@@ -8,6 +8,8 @@ import type { Param, PlotSpec, Series } from "./contract";
 import type { AxisKey, Scales } from "./data";
 import { LookPanel } from "./look-panel";
 import type { PlotModel } from "./model";
+import { OptionPicker } from "./option-picker";
+import { paramLabel, paramOptions } from "./options";
 import { formatNumber } from "./scale";
 import { isGrid } from "./style";
 
@@ -146,6 +148,13 @@ function ParamRow({
 }) {
   const setSym = useSymbolHover((s) => s.set);
   const step = p.step ?? (p.max - p.min) / 200;
+  if (paramOptions(p))
+    return (
+      <div className="flex flex-col gap-1 px-2.5 py-1.5">
+        <span className="truncate text-xs text-ink-muted">{paramLabel(p)}</span>
+        <OptionPicker p={p} value={value} onChange={onChange} />
+      </div>
+    );
   return (
     <label
       className="flex flex-col gap-1 px-2.5 py-1.5"
