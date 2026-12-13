@@ -1,7 +1,7 @@
 //! Colormaps as evenly spaced stops (sampled from matplotlib's tables), baked into one LUT
 //! texture: 256 texels per map, one row each.
 
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     "viridis",
     "magma",
     "inferno",
@@ -14,8 +14,9 @@ pub const NAMES: [&str; 12] = [
     "field-gravity",
     "field-magnetic",
     "field-stacks",
+    "wave-blue-gold",
 ];
-const STOPS: [&str; 12] = [
+const STOPS: [&str; 13] = [
     "440154 482475 414487 355f8d 2a788e 21918c 22a884 44bf70 7ad151 bddf26 fde725",
     "000004 140e36 3b0f70 641a80 8c2981 b73779 de4968 f7705c fe9f6d fecf92 fcfdbf",
     "000004 160b39 420a68 6a176e 932667 bc3754 dd513a f37819 fca50a f6d746 fcffa4",
@@ -30,11 +31,17 @@ const STOPS: [&str; 12] = [
     "603612 de9238 ffecb2",
     "102a74 34aaec dcf8ff",
     "28185c 8c5ce6 ffd696",
+    // Austin's signed wave colours (lab/toolkit.js:260): P + (col − P)·0.9|v|, P = #0c1929, gold
+    // #ffd18c below zero, blue #79c8fb above. Linear in |v| each side, so three stops are exact.
+    "e7bf82 0c1929 6eb6e6",
 ];
 
 /// Maps whose middle means zero: an unfixed range is made symmetric about it.
 pub fn diverging(row: u32) -> bool {
-    NAMES.get(row as usize) == Some(&"magenta-green")
+    matches!(
+        NAMES.get(row as usize),
+        Some(&"magenta-green") | Some(&"wave-blue-gold")
+    )
 }
 pub const LUT_W: u32 = 256;
 pub const LUT_H: u32 = NAMES.len() as u32;
@@ -115,6 +122,34 @@ mod tests {
         // coolwarm's middle is its neutral gray.
         let mid = sample(row(Some("coolwarm")), 0.5);
         assert!((mid[0] - 0xdd as f32 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn wave_blue_gold_is_his_formula() {
+        // P + (col − P)·0.9|v| at v = −1, 0, 0.5, 1.
+        let p = [0x0c as f32, 0x19 as f32, 0x29 as f32];
+        let his = |col: [f32; 3], v: f32| {
+            p.map(|_| 0.0)
+                .iter()
+                .enumerate()
+                .map(|(c, _)| (p[c] + (col[c] - p[c]) * 0.9 * v.abs()) / 255.0)
+                .collect::<Vec<_>>()
+        };
+        let r = row(Some("wave-blue-gold"));
+        let blue = [0x79 as f32, 0xc8 as f32, 0xfb as f32];
+        let gold = [0xff as f32, 0xd1 as f32, 0x8c as f32];
+        for (t, want) in [
+            (0.0, his(gold, -1.0)),
+            (0.5, his(blue, 0.0)),
+            (0.75, his(blue, 0.5)),
+            (1.0, his(blue, 1.0)),
+        ] {
+            let got = sample(r, t);
+            for c in 0..3 {
+                assert!((got[c] - want[c]).abs() < 1.0 / 255.0, "t {t}: {got:?} vs {want:?}");
+            }
+        }
+        assert!(diverging(r));
     }
 
     #[test]

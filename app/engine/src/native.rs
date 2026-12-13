@@ -100,8 +100,7 @@ pub fn load(s: Scene) -> Result<Core, String> {
     if let Some(w) = s.window {
         core.set_window(w, true);
     }
-    (core.wire, core.contours, core.look, core.show_box, core.smooth_grids) =
-        (wire, contours, look, show_box, smooth);
+    (core.wire, core.contours, core.look, core.show_box, core.smooth_grids) = (wire, contours, look, show_box, smooth);
     Ok(core)
 }
 

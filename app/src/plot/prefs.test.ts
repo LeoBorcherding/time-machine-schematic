@@ -47,3 +47,20 @@ describe("formula strip", async () => {
     expect(plotFormulas({ id: "l12-icosahedron-lag-map" }).calls).toMatch(/chamberBeam/);
   });
 });
+
+describe("equal aspect", async () => {
+  const { letterbox } = await import("./layout2d");
+  const { sampleColormap } = await import("./colormap");
+  it("letterboxes the plot area to the window's shape", () => {
+    const r = letterbox({ x: 50, y: 10, w: 800, h: 400 }, [-55, 55], [-55, 55]);
+    expect(r.w).toBeCloseTo(r.h);
+    expect(r.x).toBeCloseTo(250);
+    expect(letterbox({ x: 0, y: 0, w: 900, h: 900 }, [0, 42], [0, 26]).h).toBeCloseTo((900 * 26) / 42);
+  });
+  it("draws his wave palette: P at zero, gold below, blue above", () => {
+    const hex = (c: number[]) => c.map((v) => Math.round(v * 255));
+    expect(hex(sampleColormap("wave-blue-gold", 0.5))).toEqual([0x0c, 0x19, 0x29]);
+    expect(hex(sampleColormap("wave-blue-gold", 1))).toEqual([0x6e, 0xb6, 0xe6]);
+    expect(hex(sampleColormap("wave-blue-gold", 0))).toEqual([0xe7, 0xbf, 0x82]);
+  });
+});
