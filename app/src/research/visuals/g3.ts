@@ -217,10 +217,8 @@ function atPhase(g: ReturnType<typeof complexGrid>, w: number) {
   return out;
 }
 const PHASE_SECONDS = 4;
-const PHASE_FRAMES = 32; // temporal-crystal.gif plays one cycle in 32 frames
-/** Display phase of the 4 s loop, stepped like the GIF's 32 frames per cycle. */
-const steppedPhase = (t: number) =>
-  (TAU * Math.floor((Math.max(0, t) / PHASE_SECONDS) * PHASE_FRAMES)) / PHASE_FRAMES;
+/** Display phase of the 4 s loop (the GIF shows 32 frames of it; here it runs continuously). */
+const steppedPhase = (t: number) => (TAU * Math.max(0, t)) / PHASE_SECONDS;
 
 // The diagonal slice of the Mantle and reflector figures: the plane x − 24 = y through the core,
 // which holds four of the eight beam lines. (h, v) are metres along the diagonal and along z.
@@ -292,10 +290,11 @@ const metres = (label: string, range: [number, number]) => ({ label, unit: "m", 
 const BEAM_NS: [number, number] = [4, 430]; // the first and last clock readings of temporal-beam.gif
 const BEAM_FRAMES = 50; // its frame count
 const BEAM_SECONDS = 9;
-/** The clock of temporal-beam.gif's frame at play time t: 50 even steps from 4 to 430 ns. */
+/** The clock of temporal-beam.gif at play time t: 4 to 430 ns (his 50 frames, run continuously). */
 export const beamNs = (t: number) =>
   BEAM_NS[0] +
-  (Math.floor(loop(t, BEAM_SECONDS) * BEAM_FRAMES) * (BEAM_NS[1] - BEAM_NS[0])) / (BEAM_FRAMES - 1);
+  (Math.min(BEAM_FRAMES - 1, loop(t, BEAM_SECONDS) * BEAM_FRAMES) * (BEAM_NS[1] - BEAM_NS[0])) /
+    (BEAM_FRAMES - 1);
 const A_SPACING = 2.818;
 const A_RADIUS = 11;
 const A_CAVITY = 0.5;

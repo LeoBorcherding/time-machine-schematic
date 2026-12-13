@@ -23,6 +23,7 @@ import { Outliner, Properties, ProvenanceBadge } from "./panels";
 import { stageTheme, useStage } from "./stage";
 import { recordExport, savePlot } from "./store";
 import { isGrid } from "./style";
+import { perf } from "./use-engine";
 import { View2D, type Window2D } from "./view2d";
 import { View3D, type ViewportApi } from "./view3d";
 import { adhocKey, stashSpec } from "./workspace/adhoc";
@@ -185,7 +186,9 @@ export function PlotView({
   // While animating, the extent only grows, so axes don't jump every frame.
   const ext = useRef<{ key: string; extent: Extent } | null>(null);
   const model: PlotModel = useMemo(() => {
+    const t0 = performance.now();
     const m = plotModel(spec, { params, t, scales, hidden, symbolColors });
+    perf.build += (performance.now() - t0 - perf.build) * 0.1;
     if (colormap) m.series = m.series.map((s) => (isGrid(s) ? { ...s, colormap } : s));
     const key = JSON.stringify([spec.id, params, scales, [...hidden]]);
     // A window that follows time (axisRange) has to move, so it never grows-only.
@@ -351,6 +354,7 @@ export function PlotView({
                 title="Renderer backend"
               >
                 {backend === "failed" ? "no GPU" : backend}
+                {backend !== "failed" && <FrameStats />}
               </span>
             )}
           </>
@@ -609,3 +613,21 @@ const RestoreIcon = () => (
     <path d="M14 6.5H9.5V2M2 9.5h4.5V14M9.5 6.5 14 2M6.5 9.5 2 14" />
   </svg>
 );
+
+/** Frames per second and the cost of a frame (math, then draw), refreshed twice a second. */
+function FrameStats() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!perf.frame) return;
+      const idle = performance.now() - perf.last > 600;
+      setText(
+        idle
+          ? ""
+          : ` · ${Math.round(1000 / perf.frame)} fps · math ${perf.build.toFixed(1)} + draw ${perf.draw.toFixed(1)} ms`,
+      );
+    }, 500);
+    return () => clearInterval(id);
+  }, []);
+  return <span title="Frames per second; time to compute the series and to draw one frame">{text}</span>;
+}

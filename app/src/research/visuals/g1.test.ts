@@ -158,7 +158,15 @@ describe("g1 plotted values equal his functions", () => {
         expect(parts[7 + i].plane).toBe(i);
         expect(xyz(find(ss, "points", `${name} electromagnet`))).toEqual(parts[7 + i].p);
         const orbit = find(ss, "line", `${name} orbit`);
-        expect(xyz(orbit, orbit.x.length - 1)).toEqual(parts[7 + i].p);
+        // the loop is closed, passes through the magnet, and stays at his .track from the center
+        xyz(orbit, 0).forEach((v, k) => {
+          expect(v).toBeCloseTo(parts[7 + i].p[k], 12);
+        });
+        xyz(orbit, orbit.x.length - 1).forEach((v, k) => {
+          expect(v).toBeCloseTo(parts[7 + i].p[k], 12);
+        });
+        for (const j of [10, 40, 70])
+          expect(Math.hypot(...xyz(orbit, j))).toBeCloseTo(parts[7 + i].track, 12);
         const body = find(ss, "line", `${name} magnet body`);
         expect(xyz(body, 1)[0]).toBe(parts[7 + i].p[0] + 0.15 * parts[7 + i].n[0]);
       });
@@ -176,7 +184,16 @@ describe("g1 plotted values equal his functions", () => {
       const magnets = find(ss, "points", "3 outer electromagnets");
       for (let i = 0; i < 3; i++) expect(xyz(magnets, i)).toEqual(parts[7 + i].p);
       expect(xyz(find(ss, "points", "1 central magnet"))).toEqual(parts[6].p);
-      expect(ss.filter((s) => s.kind === "line").length).toBe(9);
+      // 9 orbit loops (6 masses, 3 magnets), 3 magnet bars, 1 core bar
+      const lines = ss.filter((s) => s.kind === "line");
+      expect(lines.length).toBe(13);
+      // each mass loop passes through its mass and keeps its distance from the center
+      lines.slice(0, 6).forEach((loop, i) => {
+        xyz(loop, 0).forEach((v, k) => {
+          expect(v).toBeCloseTo(parts[i].p[k], 12);
+        });
+        expect(Math.hypot(...xyz(loop, 33))).toBeCloseTo(Math.hypot(...parts[i].p), 12);
+      });
     }
   });
 

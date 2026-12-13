@@ -26,6 +26,8 @@ export interface LibraryEntry {
   thumbnail?: Blob;
   /** The demos of his original pages this plot redraws (empty for a plain model plot). */
   demos: DemoRef[];
+  /** One of the core simulations (the default view); unset for readouts and variants. */
+  core?: boolean;
   /** Lowercased haystack for search. */
   text: string;
 }
@@ -192,8 +194,11 @@ export function buildLibrary(input: {
   saved?: SavedLike[];
   formulas?: FormulaLike[];
   visuals?: VisualLike[];
+  /** Ids of the core simulations. */
+  core?: string[];
 }): LibraryEntry[] {
   const demosOf = demoIndex(input.visuals ?? []);
+  const core = new Set(input.core ?? []);
   const topicById = new Map(input.topics.map((t) => [t.id, t]));
   const groupById = new Map(input.groups.map((g) => [g.id, g]));
   const groupOrder = new Map(input.groups.map((g, i) => [g.id, i]));
@@ -206,6 +211,7 @@ export function buildLibrary(input: {
     return {
       key: d.id,
       kind: "research",
+      core: core.has(d.id) || undefined,
       title: d.title,
       group,
       topics: known,

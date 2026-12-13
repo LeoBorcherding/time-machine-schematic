@@ -3,7 +3,17 @@
 // maps the play clock to his time/phase, turns his select options into integer sliders, and repeats
 // the short call sequences his viewer makes (cited at each use).
 import type { Param, Series } from "@/plot/contract";
-import { type Any, type LabGetter, lin, line, log, memo, type PlotDef } from "../plot-def";
+import {
+  type Any,
+  detailed,
+  type LabGetter,
+  lin,
+  line,
+  log,
+  memo,
+  type PlotDef,
+  RESOLUTION,
+} from "../plot-def";
 import type { Difference, Visual } from "./types";
 
 const C0 = [24, 0, 0]; // CRYSTAL_CENTER, viewer.js:1267 and stasis-wave.js:6 (= emittedPulse focus)
@@ -264,14 +274,13 @@ function icosaScene(id: string, title: string, topics: string[], extra: Any, ext
 
 function icosaMap(id: string, title: string, topics: string[], extra: Any, extraText: string): PlotDef {
   const hyper = extra.cornerStroke != null;
-  const n = 21;
   return {
     id,
     title,
     topics,
     source: { file: "lab/chamber-beam.js", lines: [44, 60] },
-    calls: icosaCalls(extraText, "sample([x, y, 0], layer = change) / differenceScale"),
-    params: [...(hyper ? ICOSA_PARAMS.filter((q) => q.id !== "phase") : ICOSA_PARAMS), LAYER],
+    calls: `${icosaCalls(extraText, "sample([x, y, 0], layer = change) / differenceScale")}, on a (20·detail + 1)² grid`,
+    params: [...(hyper ? ICOSA_PARAMS.filter((q) => q.id !== "phase") : ICOSA_PARAMS), LAYER, RESOLUTION],
     animate: true,
     axes: { x: metres("x"), y: metres("y") },
     note: "The plane z = 0 through the array. Change with drive on is shown in units of his differenceScale, with the colour capped at the ±8 of his legend; the total modeled lag is shown as log₁₀. Holes are points inside a solid, where his sample returns null.",
@@ -281,6 +290,7 @@ function icosaMap(id: string, title: string, topics: string[], extra: Any, extra
       const f = beamFrame(get, sel, time);
       const change = !on(p.layer);
       const half = 1.08 * Math.hypot(...(f.probes[1].p as number[]));
+      const n = detailed(p, 21);
       const v = new Float32Array(n * n);
       for (let j = 0; j < n; j++)
         for (let i = 0; i < n; i++) {

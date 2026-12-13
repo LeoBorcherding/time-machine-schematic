@@ -5,7 +5,7 @@
 // arguments the viewer passes. Readouts the viewer computes with math typed inline are left out and
 // named in each Visual's `reason`.
 import type { Series } from "@/plot/contract";
-import { type Any, grid, type LabGetter, lin, memo, type PlotDef } from "../plot-def";
+import { type Any, grid, type LabGetter, lin, memo, memoLast, type PlotDef } from "../plot-def";
 import type { Difference, Visual } from "./types";
 
 const TM = "time_machine.html";
@@ -647,9 +647,8 @@ function paintOnce(
   out.norm = hisPaint(get, name, layer, slice)(list, f);
   return out;
 }
-/** His play loop quantized to 48 frames, so a frame's grid is built once. */
-const FRAMES = 48;
-const frameTime = (t: number) => (Math.floor(((t / LOOP) % 1) * FRAMES) / FRAMES) * LOOP;
+/** Where the clock is in his play loop. Continuous: the field is rebuilt every frame, so it flows. */
+const frameTime = (t: number) => ((t / LOOP) % 1) * LOOP;
 const layerControls = (p: Any, _layer: FieldLayer) => controls(p);
 
 /** His legend readout (legend, viewer.js:1020): title and the normalizer's min and max. */
@@ -661,26 +660,41 @@ function legendText(get: LabGetter, layer: FieldLayer, norm: Any): string {
     norm.density ? `${v < 0 ? "−" : ""}${Math.abs(v).toExponential(1)} J/m³` : lag(3600 * v);
   return `${layer.legend}: ${fmt(norm.min)} … ${fmt(norm.max)}`;
 }
-/** His tint() palette for a layer (viewer.js:585-601); the engine ships them under these names. */
-const paletteOf = (key: string) =>
-  key === "overlap" ? "magenta-green" : `field-${key === "both" ? "temporal" : key}`;
+/** His own palette for a field layer (lab/viewer.js:585-592); interference is his signed magenta/green. */
+const hisPalette = (key: string) =>
+  key === "overlap"
+    ? "magenta-green"
+    : ((
+        {
+          both: "field-temporal",
+          gravity: "field-gravity",
+          magnetic: "field-magnetic",
+          stacks: "field-stacks",
+        } as Record<string, string>
+      )[key] ?? "field-temporal");
 const segLine = (
   label: string,
   segs: Drawn["segs"],
   side: number,
-  palette: string,
+  pal: string,
   extra: Partial<Series> = {},
 ) => {
-  const x: number[] = [];
-  const y: number[] = [];
-  const z: number[] = [];
-  const v: number[] = [];
-  for (const s of segs) {
-    x.push((s.a[0] ?? 0) / side, (s.b[0] ?? 0) / side, Number.NaN);
-    y.push((s.a[1] ?? 0) / side, (s.b[1] ?? 0) / side, Number.NaN);
-    z.push((s.a[2] ?? 0) / side, (s.b[2] ?? 0) / side, Number.NaN);
-    const w = typeof s.v === "number" ? s.v : Number.NaN;
-    v.push(w, w, w);
+  const signed = pal === "magenta-green";
+  const n = segs.length * 3;
+  const x = new Float64Array(n);
+  const y = new Float64Array(n);
+  const z = new Float64Array(n);
+  const v = new Float64Array(n);
+  for (let i = 0, k = 0; i < segs.length; i++, k += 3) {
+    const s = segs[i] as Drawn["segs"][number];
+    x[k] = (s.a[0] ?? 0) / side;
+    x[k + 1] = (s.b[0] ?? 0) / side;
+    y[k] = (s.a[1] ?? 0) / side;
+    y[k + 1] = (s.b[1] ?? 0) / side;
+    z[k] = (s.a[2] ?? 0) / side;
+    z[k + 1] = (s.b[2] ?? 0) / side;
+    x[k + 2] = y[k + 2] = z[k + 2] = Number.NaN;
+    v[k] = v[k + 1] = v[k + 2] = typeof s.v === "number" ? s.v : Number.NaN;
   }
   return {
     kind: "line",
@@ -689,35 +703,29 @@ const segLine = (
     y,
     z,
     c: v,
-    colormap: palette,
-    cRange: palette === "magenta-green" ? [-1, 1] : [0, 1],
+    colormap: pal,
+    cRange: signed ? [-1, 1] : [0, 1],
     ...extra,
   } as Series;
 };
 /** His warped lattice (paintLattice) of one layer: frame edges and the inner segments by value. */
 function latticeSeries(get: LabGetter, layer: string, c: Controls, t: number, tesla: number): Series[] {
-  const d = memo(get, `tka-lattice-${layer}-${JSON.stringify(c)}-${tesla}-${frameTime(t)}`, () =>
+  const d = memoLast(get, `tka-lattice-${layer}`, `${JSON.stringify(c)}-${tesla}-${frameTime(t)}`, () =>
     paintOnce(get, "paintLattice", layer, c, frameTime(t), tesla),
   );
   const side = d.f.side;
+  const pal = hisPalette(layer);
   const L = FIELD_LAYERS.find((l) => l.key === layer) ?? FIELD_LAYERS[3];
   const inner = d.segs.filter((s) => typeof s.v === "number");
   const rim = d.segs.filter((s) => typeof s.v !== "number");
   const out: Series[] = [];
-  if (rim.length)
-    out.push({ ...segLine("Lattice frame", rim, side, paletteOf(layer)), c: undefined } as Series);
-  if (inner.length)
-    out.push(segLine(`Warped lattice · ${legendText(get, L, d.norm)}`, inner, side, paletteOf(layer)));
+  if (rim.length) out.push({ ...segLine("Lattice frame", rim, side, pal), c: undefined } as Series);
+  if (inner.length) out.push(segLine(`Warped lattice · ${legendText(get, L, d.norm)}`, inner, side, pal));
   return out;
 }
 /** His contour segments on one slice plane, in that plane's own axes (labCamera's xy, xz, yz). */
-function planeLines(
-  label: string,
-  segs: Drawn["segs"],
-  side: number,
-  plane: string,
-  palette: string,
-): Series {
+function planeLines(label: string, segs: Drawn["segs"], side: number, plane: string, pal: string): Series {
+  const signed = pal === "magenta-green";
   const [a, b] = plane === "xz" ? [0, 2] : plane === "yz" ? [1, 2] : [0, 1];
   const x: number[] = [];
   const y: number[] = [];
@@ -734,8 +742,8 @@ function planeLines(
     x,
     y,
     c,
-    colormap: palette,
-    cRange: palette === "magenta-green" ? [-1, 1] : [0, 1],
+    colormap: pal,
+    cRange: signed ? [-1, 1] : [0, 1],
   } as Series;
 }
 const sliceOptions = [
@@ -757,6 +765,7 @@ function hisCuts(get: LabGetter, signed: boolean): number[] {
 
 function layerDefs(layer: FieldLayer): PlotDef[] {
   const signed = layer.key === "overlap";
+  const pal = hisPalette(layer.key);
   const startLevel = layer.key === "stacks" ? 10 : 1;
   const params = [levelParam(1, 11, startLevel), betaParam, sourceParam, teslaParam, familyParam];
   const topics = ["magnetic-sources", "field-interference", "wells-and-waves"];
@@ -815,7 +824,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       },
       note: `${words} His well view over the orbital plane: his paintWell lays the grid, normalizes it and sets each node's depth; the surface is his own height function f.surface at his nodes. Plays his 9.5 s loop in 48 steps.`,
       series: (get, p, t) =>
-        memo(get, `tka-well-${layer.key}-${key(p, t)}`, () => {
+        memoLast(get, `tka-well-${layer.key}`, `${key(p, t)}`, () => {
           const d = paintOnce(get, "paintWell", layer.key, layerControls(p, layer), frameTime(t), p.tesla);
           const cols = Math.round(Math.sqrt(d.polys.length));
           const n = cols + 1;
@@ -832,7 +841,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               z,
-              colormap: paletteOf(layer.key),
+              colormap: pal,
               range: signed ? [-0.6, 0.6] : [-0.6, 0],
             },
           ] as Series[];
@@ -862,7 +871,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       axes: unitBox(),
       note: `${words} His contour slices view: his paintSlices samples the planes, normalizes them and traces his contour cuts with his marching squares; every segment is drawn where he draws it, coloured by its cut. Plays his 9.5 s loop in 48 steps.`,
       series: (get, p, t) =>
-        memo(get, `tka-slices3-${layer.key}-${p.slice}-${key(p, t)}`, () => {
+        memoLast(get, `tka-slices3-${layer.key}`, `${p.slice}-${key(p, t)}`, () => {
           const slice = pick(SLICES, p.slice ?? 0);
           const d = paintOnce(
             get,
@@ -882,8 +891,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               { dashed: true },
             ),
           ];
-          if (d.segs.length)
-            out.push(segLine(legendText(get, layer, d.norm), d.segs, side, paletteOf(layer.key)));
+          if (d.segs.length) out.push(segLine(legendText(get, layer, d.norm), d.segs, side, pal));
           return out;
         }),
     },
@@ -913,7 +921,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
       },
       note: `${words} One of his slice planes flat, as his “Look down” shows it: his own contour segments (paintSlices with his marching squares at his cuts) drawn in the plane, over a heat map of his normalized value (the scale his view colours and contours by: ${signed ? "−1 opposed … +1 aligned" : "0 … 1 on his log scale"}), with contour lines at his cuts; the legend's physical range is in the label. Plane axes are his labCamera.plane axes (orbital plane x, y; X–Z x, z; Y–Z y, z).`,
       series: (get, p, t) =>
-        memo(get, `tka-slicemap-${layer.key}-${p.slice}-${key(p, t)}`, () => {
+        memoLast(get, `tka-slicemap-${layer.key}`, `${p.slice}-${key(p, t)}`, () => {
           const slice = pick(SLICES, p.slice ?? 1);
           const c = layerControls(p, layer);
           const d = paintOnce(get, "paintSlices", layer.key, c, frameTime(t), p.tesla, slice);
@@ -937,13 +945,11 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
               x: [-1, 1],
               y: [-1, 1],
               v,
-              colormap: paletteOf(layer.key),
+              colormap: pal,
               range: signed ? [-1, 1] : [0, 1],
               contours: hisCuts(get, signed),
             },
-            ...(d.segs.length
-              ? [planeLines(legendText(get, layer, d.norm), d.segs, side, slice, paletteOf(layer.key))]
-              : []),
+            ...(d.segs.length ? [planeLines(legendText(get, layer, d.norm), d.segs, side, slice, pal)] : []),
           ] as Series[];
         }),
     },
@@ -1246,7 +1252,7 @@ export const defs: PlotDef[] = [
     note: "His “Magnetic field lines” view: his paintLines seeds lines on each magnet (and 18 golden-angle seeds between small magnets), traces them with his midpoint stepper and draws the moments as white arrows. Each segment is drawn where he draws it; his colour by log |B| is given as the |B| range. Above Level 3 his view draws no lines (the cubes' mirrored moments cancel), and at 0 T there is no field. Plays his 9.5 s loop in 48 steps.",
     series: (get, p, t) => {
       const c = controls(p);
-      return memo(get, `tka-lines-${JSON.stringify(c)}-${p.tesla}-${frameTime(t)}`, () => {
+      return memoLast(get, `tka-lines`, `${JSON.stringify(c)}-${p.tesla}-${frameTime(t)}`, () => {
         const f = hisFrame(get, c, frameTime(t), p.tesla);
         const segs: { a: P3; b: P3; v: Any }[] = [];
         const paint = memo(get, `tka-paint-lines-${p.tesla}`, () =>
@@ -2174,7 +2180,9 @@ const FIELD_SOURCES = [
 const FIELD_LIVE =
   "Four plots per layer from his own paint functions, run unmodified (his-source) with that layer selected: warped lattice (paintLattice), clock-rate well (paintWell, the surface at his node depths, −0.6 × view × his normalized value), contour slices on his three planes (paintSlices with his marching squares at his cuts, his default “Three planes”) and one plane flat as a heat map of his normalized value with contour lines at his cuts. Each label carries his legend title and range (“Temporal drag (log scale)”, “Interference energy · opposed ← → aligned” in J/m³, “Stacks’ own lag (log scale)”). Interference is drawn on his magenta (adds energy) / green (removes it) map, symmetric about zero. All play his 9.5 s loop. Controls: level (all 11, his option text), chamber speed β, apply-to, magnet pole field, map clocks (levels 10-11), slice (his options).";
 const FIELD_DIFFS: Difference[] = [
-  C("Line widths and opacity do not follow the value (colours are his own palettes, viewer.js:585-592)."),
+  C(
+    "Each layer uses his own palette (viewer.js:585-592; interference his magenta-green); line widths and opacity do not follow the value.",
+  ),
   C("x, y, z are divided by the viewer's half-width; his canvas has no axes."),
   C("His four views of a layer are four plots here, and the layer buttons are separate plot sets."),
   C("The loop is played in 48 steps (each step's grid is built once)."),

@@ -170,6 +170,7 @@ function Row({
 /** Past this many plots the tree opens with only the current section unfolded. */
 export const BIG_LIBRARY = 60;
 const COMPACT_KEY = "tm-plot-library-compact";
+const SCOPE_KEY = "tm-plot-library-scope";
 const stored = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -184,7 +185,7 @@ const stored = (key: string) => {
  * plots, then saved ones.
  */
 export function LibraryPane({
-  entries,
+  entries: everything,
   agent,
   q,
   group,
@@ -220,6 +221,21 @@ export function LibraryPane({
 }) {
   // Sections the user folded or unfolded by hand; the rest follow the default below.
   const [folded, setFolded] = useState<Map<string, boolean>>(() => new Map());
+  // Core simulations by default; a search, or the plot that is open, reaches everything.
+  const [scope, setScope] = useState<"core" | "all">(() => (stored(SCOPE_KEY) === "all" ? "all" : "core"));
+  const hasCore = useMemo(() => everything.some((e) => e.core), [everything]);
+  const narrowed = hasCore && scope === "core" && q.trim().length === 0;
+  const entries = useMemo(
+    () =>
+      narrowed ? everything.filter((e) => e.core || e.kind !== "research" || e.key === selected) : everything,
+    [everything, narrowed, selected],
+  );
+  const pickScope = (to: "core" | "all") => {
+    setScope(to);
+    try {
+      localStorage.setItem(SCOPE_KEY, to);
+    } catch {}
+  };
   const [compact, setCompact] = useState(() => {
     const saved = stored(COMPACT_KEY);
     return saved === null ? entries.length > 150 : saved === "1";
@@ -281,6 +297,33 @@ export function LibraryPane({
             /
           </kbd>
         </div>
+        {hasCore && (
+          <fieldset
+            className="grid grid-cols-2 rounded-item border border-line bg-surface p-0.5 text-[11px]"
+            aria-label="How much of the library to list"
+          >
+            {(
+              [
+                ["core", "Core simulations", "One live simulation per temporal system"],
+                ["all", `Everything ${everything.length}`, "Every readout, sweep and variant as well"],
+              ] as const
+            ).map(([id, label, title]) => (
+              <button
+                key={id}
+                type="button"
+                title={title}
+                aria-pressed={scope === id}
+                onClick={() => pickScope(id)}
+                className={cn(
+                  "rounded-[5px] px-2 py-0.5",
+                  scope === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+        )}
         {hasPages && (
           <fieldset
             className="grid grid-cols-2 rounded-item border border-line bg-surface p-0.5 text-[11px]"

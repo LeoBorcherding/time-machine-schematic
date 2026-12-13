@@ -147,21 +147,29 @@ fn look(n_in: vec3<f32>, base: vec3<f32>, pos: vec3<f32>, grain: f32) -> vec4<f3
   let f0 = mix(vec3<f32>(0.04), base, metal);
   let fres = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdh, 5.0);
   let spec = fres * (ggx * vis * ndl * G.light.x);
-  // A cheap environment: the same hemisphere seen in the mirror direction, blurrier when rough.
+  // What reflections see: a procedural studio, whatever the background. A soft horizon, a top
+  // light and a softbox around the key, all blurrier as the surface gets rougher.
   let r = reflect(-v, n);
-  let env = mix(ground, sky, smoothstep(-0.4, 0.6, r.z)) * mix(0.35, 1.0, shine);
+  let rz = dot(r, G.cam_up.xyz) * 0.5 + r.z * 0.5;
+  let horizon = mix(0.05, 0.45, smoothstep(-0.5, 0.7, rz));
+  let top = smoothstep(mix(0.55, 0.1, rough), 0.95, rz) * 0.7;
+  let soft = smoothstep(mix(0.8, 0.2, rough), 1.0, dot(r, l)) * mix(2.2, 0.7, rough);
+  let studio = vec3<f32>(0.92, 0.95, 1.0) * (horizon + top + soft * G.light.x);
+  let env = studio * mix(0.45, 1.0, shine);
   let f_env = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndv, 5.0) * shine;
-  var col = base * (1.0 - metal) * (fill + vec3<f32>(key)) + spec + env * f_env * (0.25 + 0.75 * metal) * G.light.z * 2.0;
+  var col = base * (1.0 - metal) * (fill + vec3<f32>(key)) + spec + env * f_env * (0.3 + 0.7 * metal) * (0.5 + G.light.z);
   // Glow: self-lit in the series color, with the shading flattened toward it.
   col = mix(col, base, glow * 0.4) + base * glow * 1.2;
   let rim = pow(1.0 - ndv, 3.0);
   // In the dark room the edges catch a soft light in their own color; glow turns it into neon.
   let tint = base / max(max(base.r, max(base.g, base.b)), 0.05);
   col += tint * (rim * dark * (0.45 + 1.6 * glow) * G.light.z * 2.0);
-  // Glass: see-through body, bright Fresnel rim, sharp highlight.
-  col += sky * (rim * glass * 0.6);
-  let lum = dot(spec, vec3<f32>(0.333));
-  let alpha = clamp(mix(1.0, 0.1 + rim * 0.85, glass) + lum * glass, 0.0, 1.0);
+  // Glass: a tinted body that never vanishes, a bright Fresnel rim, the studio and a sharp highlight.
+  let fg = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+  let refl = studio * (fg * 1.4 + 0.06) * glass;
+  col = mix(col, base * 1.15, 0.25 * glass) + refl + mix(sky, tint, 0.4) * (rim * glass * 0.8);
+  let lum = dot(spec, vec3<f32>(0.333)) * 2.0 + dot(refl, vec3<f32>(0.333));
+  let alpha = clamp(mix(1.0, 0.28 + rim * 0.9, glass) + lum * glass, 0.0, 1.0);
   return vec4<f32>(col, alpha);
 }
 
