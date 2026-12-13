@@ -1,8 +1,21 @@
 //! Colormaps as evenly spaced stops (sampled from matplotlib's tables), baked into one LUT
 //! texture: 256 texels per map, one row each.
 
-pub const NAMES: [&str; 7] = ["viridis", "magma", "inferno", "plasma", "cividis", "coolwarm", "turbo"];
-const STOPS: [&str; 7] = [
+pub const NAMES: [&str; 12] = [
+    "viridis",
+    "magma",
+    "inferno",
+    "plasma",
+    "cividis",
+    "coolwarm",
+    "turbo",
+    "magenta-green",
+    "field-temporal",
+    "field-gravity",
+    "field-magnetic",
+    "field-stacks",
+];
+const STOPS: [&str; 12] = [
     "440154 482475 414487 355f8d 2a788e 21918c 22a884 44bf70 7ad151 bddf26 fde725",
     "000004 140e36 3b0f70 641a80 8c2981 b73779 de4968 f7705c fe9f6d fecf92 fcfdbf",
     "000004 160b39 420a68 6a176e 932667 bc3754 dd513a f37819 fca50a f6d746 fcffa4",
@@ -10,7 +23,19 @@ const STOPS: [&str; 7] = [
     "00224e 123570 3b496c 575d6d 707173 8a8678 a59c74 c3b369 e1cc55 fee838 fee838",
     "3b4cc0 5977e3 7b9ff9 9ebeff c0d4f5 dddcdc f2cbb7 f7ac8e ee8468 d65244 b40426",
     "30123b 4662d7 36aaf9 1ae4b6 72fe5e c8ef34 faba39 f66b19 ca2a04 7a0403 7a0403",
+    // Austin's signed interference colours (lab/viewer.js:585-601): green below zero, magenta above.
+    "ccffe0 befad7 aff5ce a1f0c5 92ebbc 84e6b3 76e0aa 67dba1 59d698 4ad18f 3ccc86 38bf7e 35b377 31a66f 2e9a68 2a8d60 268058 237451 1f6749 1c5b42 4a2460 57296b 642e77 723282 7f378e 8c3c99 9941a4 a646b0 b44abb c14fc7 ce54d2 d35fd6 d86ada dd76df e281e3 e78ce7 eb97eb f0a2ef f5aef4 fab9f8 ffc4fc",
+    // Austin's field-layer palettes, lab/viewer.js:585-592 (three stops each).
+    "143aaa 18b2a0 ffd078",
+    "603612 de9238 ffecb2",
+    "102a74 34aaec dcf8ff",
+    "28185c 8c5ce6 ffd696",
 ];
+
+/// Maps whose middle means zero: an unfixed range is made symmetric about it.
+pub fn diverging(row: u32) -> bool {
+    NAMES.get(row as usize) == Some(&"magenta-green")
+}
 pub const LUT_W: u32 = 256;
 pub const LUT_H: u32 = NAMES.len() as u32;
 /// Non-finite values: the app's BAD red, never a symbol's color.

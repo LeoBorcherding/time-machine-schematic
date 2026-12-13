@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BAD, PALETTE } from "@/symbols/contract";
 import type { PlotSpec } from "./contract";
-import { computeExtent, parsePlot, revivePlotJSON, serializePlot, toPlotJSON } from "./data";
+import { computeExtent, parsePlot, revivePlotJSON, serializePlot, toPlotJSON, withAxisRange } from "./data";
 import { toSVG } from "./draw";
 import {
   basis,
@@ -191,5 +191,45 @@ describe("saved plots", () => {
     expect(got?.provenance).toBe("agent-generated");
     expect(got?.params).toEqual({ k: 1.5 });
     expect(got?.json.series[2]).toMatchObject({ kind: "heatmap" });
+  });
+});
+
+describe("axisRange", () => {
+  const spec: PlotSpec = {
+    id: "win",
+    title: "Scrolling window",
+    dims: 2,
+    axes: { x: { label: "t", range: [0, 10] }, y: { label: "v", range: [-1, 1] } },
+    params: [{ id: "w", label: "window", min: 1, max: 20, value: 5 }],
+    series: [{ kind: "line", label: "v", x: [0, 100], y: [0, 1] }],
+    axisRange: (p, t) => ({ x: [t, t + p.w!], y: [Number.NaN, 1] }),
+  };
+
+  it("follows params and time, over the static range, axis by axis", () => {
+    const s = withAxisRange(spec, { w: 8 }, 3);
+    expect(s.axes.x.range).toEqual([3, 11]);
+    expect(s.axes.y.range).toEqual([-1, 1]); // a broken range leaves the axis alone
+    expect(withAxisRange(spec, undefined, 0).axes.x.range).toEqual([0, 5]); // default params
+    expect(
+      withAxisRange({
+        ...spec,
+        axisRange: () => {
+          throw new Error("x");
+        },
+      }).axes.x.range,
+    ).toEqual([0, 10]);
+  });
+
+  it("drives the model's extent", () => {
+    const m = plotModel(spec, { params: { w: 2 }, t: 40 });
+    expect(m.spec.axes.x.range).toEqual([40, 42]);
+    expect([m.extent.x[0], m.extent.x[1]]).toEqual([40, 42]);
+  });
+
+  it("is baked into toPlotJSON", () => {
+    const json = toPlotJSON(spec, { w: 4 }, 1);
+    expect(json.axes.x.range).toEqual([1, 5]);
+    expect("axisRange" in json).toBe(false);
+    expect(JSON.parse(JSON.stringify(json)).axes.x.range).toEqual([1, 5]);
   });
 });

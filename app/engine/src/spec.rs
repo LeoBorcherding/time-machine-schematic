@@ -23,6 +23,7 @@ pub struct AxisJson {
     pub unit: Option<String>,
     pub scale: Option<String>,
     pub range: Option<[f64; 2]>,
+    pub reverse: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -75,6 +76,11 @@ pub struct SeriesJson {
     pub ny: u32,
     pub colormap: Option<String>,
     pub range: Option<[f64; 2]>,
+    /// Per-point colormap values (lines, points) and their fixed range.
+    pub c: Nums,
+    #[serde(rename = "cRange")]
+    pub c_range: Option<[f64; 2]>,
+    pub contours: Vec<f64>,
     pub dashed: bool,
     pub size: Option<f64>,
     pub measured: bool,
@@ -381,6 +387,8 @@ impl PlotJson {
                 measured: s.measured,
                 colormap: s.colormap.clone(),
                 range: s.range,
+                c_range: s.c_range,
+                contours: s.contours.clone(),
                 bad: s.bad,
                 ..SeriesMeta::default()
             };
@@ -389,6 +397,7 @@ impl PlotJson {
             match s.kind {
                 Kind::Line | Kind::Points => {
                     (d.x, d.y, d.z) = (s.x.f64s(), s.y.f64s(), s.z.f64s());
+                    d.c = s.c.f32s();
                     for k in 0..d.x.len().min(d.y.len()) {
                         add(0, d.x[k], on);
                         add(1, d.y[k], on);
@@ -481,6 +490,11 @@ impl PlotJson {
             hidden: r.hidden.clone(),
             hovered: None,
             series: meta_series,
+            reverse: crate::scene::Flags3 {
+                x: self.axes.x.reverse,
+                y: self.axes.y.reverse,
+                z: self.axes.z.as_ref().is_some_and(|a| a.reverse),
+            },
         };
         Scene {
             meta,

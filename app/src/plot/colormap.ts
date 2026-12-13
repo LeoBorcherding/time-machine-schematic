@@ -20,6 +20,11 @@ export const COLORMAPS: Record<string, RGB[]> = {
   "magenta-green": table(
     "ccffe0 befad7 aff5ce a1f0c5 92ebbc 84e6b3 76e0aa 67dba1 59d698 4ad18f 3ccc86 38bf7e 35b377 31a66f 2e9a68 2a8d60 268058 237451 1f6749 1c5b42 4a2460 57296b 642e77 723282 7f378e 8c3c99 9941a4 a646b0 b44abb c14fc7 ce54d2 d35fd6 d86ada dd76df e281e3 e78ce7 eb97eb f0a2ef f5aef4 fab9f8 ffc4fc",
   ),
+  // Austin's field-layer palettes, lab/viewer.js:585-592.
+  "field-temporal": table("143aaa 18b2a0 ffd078"),
+  "field-gravity": table("603612 de9238 ffecb2"),
+  "field-magnetic": table("102a74 34aaec dcf8ff"),
+  "field-stacks": table("28185c 8c5ce6 ffd696"),
   turbo: table("30123b 4662d7 36aaf9 1ae4b6 72fe5e c8ef34 faba39 f66b19 ca2a04 7a0403 7a0403"),
 };
 

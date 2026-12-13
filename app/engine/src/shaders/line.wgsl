@@ -9,6 +9,8 @@ struct V {
   @location(0) local: vec4<f32>,
   @location(1) dist: f32,
   @location(2) @interpolate(flat) element: u32,
+  // sRGB; the series color, or the per-point colormap blended along the segment.
+  @location(3) tint: vec3<f32>,
 };
 
 struct Inst {
@@ -63,6 +65,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: Inst) -> V {
   o.local = vec4<f32>(along, side * ext, len, hw);
   o.dist = mix(da, db, along / max(len, 1.0e-5));
   o.element = s.element;
+  o.tint = mix(point_tint(s.element, D.color.rgb), point_tint(s.element + 1u, D.color.rgb), t);
   return o;
 }
 
@@ -85,7 +88,7 @@ fn fs(v: V) -> @location(0) vec4<f32> {
   if (a < 0.004) {
     discard;
   }
-  return vec4<f32>(D.color.rgb, a);
+  return vec4<f32>(v.tint, a);
 }
 
 @fragment

@@ -166,6 +166,10 @@ pub struct SeriesMeta {
     pub colormap: Option<String>,
     /// Fixed colormap range (data units); without it each grid spans its own min..max.
     pub range: Option<[f64; 2]>,
+    /// Fixed range of the per-point values `c`.
+    pub c_range: Option<[f64; 2]>,
+    /// Contour levels on a grid, in its value units.
+    pub contours: Vec<f64>,
     /// hline level (y in 2D, z in 3D).
     pub level: f64,
     pub bad: bool,
@@ -190,6 +194,21 @@ pub struct Meta {
     pub hidden: Vec<usize>,
     pub hovered: Option<usize>,
     pub series: Vec<SeriesMeta>,
+    /// Axes drawn high to low.
+    pub reverse: Flags3,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Flags3 {
+    pub x: bool,
+    pub y: bool,
+    pub z: bool,
+}
+impl Flags3 {
+    pub fn get(&self, i: usize) -> bool {
+        [self.x, self.y, self.z][i]
+    }
 }
 impl Default for Meta {
     fn default() -> Self {
@@ -209,6 +228,7 @@ impl Default for Meta {
             hidden: Vec::new(),
             hovered: None,
             series: Vec::new(),
+            reverse: Flags3::default(),
         }
     }
 }
@@ -226,7 +246,13 @@ impl Meta {
                 e0: e[0],
                 e1: e[1],
                 scale: self.scale(i),
-                half: if self.dims == 3 { HALF[i] } else { 1.0 },
+                // 3D: a negative half-size runs the axis high to low wherever it maps to world.
+                // 2D flips in the projection instead, where the window is.
+                half: if self.dims == 3 {
+                    HALF[i] * if self.reverse.get(i) { -1.0 } else { 1.0 }
+                } else {
+                    1.0
+                },
             }
         };
         Space {
@@ -264,6 +290,8 @@ pub struct SeriesData {
     pub f0: Vec<f32>,
     /// vectors: dirs; mesh: normals (their presence asks for smooth shading).
     pub f1: Vec<f32>,
+    /// Per-point colormap values (lines and points).
+    pub c: Vec<f32>,
     pub idx: Vec<u32>,
 }
 

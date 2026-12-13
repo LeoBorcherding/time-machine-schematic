@@ -115,10 +115,13 @@ export function View2D({
       const rect = eng.rect();
       const win = eng.window();
       const sc = live.current.model.scales;
+      const ax = live.current.model.spec.axes;
+      const [x0, x1] = ax.x.reverse ? [rect.x + rect.w, rect.x] : [rect.x, rect.x + rect.w];
+      const [y0, y1] = ax.y.reverse ? [rect.y, rect.y + rect.h] : [rect.y + rect.h, rect.y];
       frame.current = {
         rect,
-        xm: { d0: win.x[0], d1: win.x[1], r0: rect.x, r1: rect.x + rect.w, scale: sc.x },
-        ym: { d0: win.y[0], d1: win.y[1], r0: rect.y + rect.h, r1: rect.y, scale: sc.y },
+        xm: { d0: win.x[0], d1: win.x[1], r0: x0, r1: x1, scale: sc.x },
+        ym: { d0: win.y[0], d1: win.y[1], r0: y0, r1: y1, scale: sc.y },
       };
       // Only a window the user chose is worth restoring; otherwise the view keeps following the data.
       const user = eng.wasm.window_is_user();

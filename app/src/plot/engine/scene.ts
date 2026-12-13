@@ -35,7 +35,7 @@ function buffers(s: Series): (ArrayLike<number> | undefined)[] {
   switch (s.kind) {
     case "line":
     case "points":
-      return [s.x, s.y, s.z];
+      return [s.x, s.y, s.z, s.c];
     case "surface":
       return [s.z];
     case "heatmap":
@@ -55,12 +55,21 @@ function seriesMeta(s: Series, color: string) {
   const base = { kind: s.kind, label: s.label, color };
   switch (s.kind) {
     case "line":
-      return { ...base, dashed: !!s.dashed };
+      return { ...base, dashed: !!s.dashed, colormap: s.colormap, cRange: s.cRange };
     case "points":
-      return { ...base, size: s.size, measured: !!s.measured };
+      return { ...base, size: s.size, measured: !!s.measured, colormap: s.colormap, cRange: s.cRange };
     case "surface":
     case "heatmap":
-      return { ...base, nx: s.nx, ny: s.ny, x: s.x, y: s.y, colormap: s.colormap, range: s.range };
+      return {
+        ...base,
+        nx: s.nx,
+        ny: s.ny,
+        x: s.x,
+        y: s.y,
+        colormap: s.colormap,
+        range: s.range,
+        contours: s.contours,
+      };
     case "hline":
       return { ...base, level: s.y, bad: !!s.bad };
     default:
@@ -109,6 +118,11 @@ export class PlotEngine {
       yRange: !!m.spec.axes.y.range,
       hidden: [...o.hidden],
       hovered: o.hovered,
+      reverse: {
+        x: !!m.spec.axes.x.reverse,
+        y: !!m.spec.axes.y.reverse,
+        z: !!m.spec.axes.z?.reverse,
+      },
       series: m.series.map((s, i) => seriesMeta(s, m.seriesColor[i]!)),
     });
     if (meta !== this.lastMeta) {
@@ -126,6 +140,7 @@ export class PlotEngine {
         case "line":
         case "points":
           this.wasm.set_xyz(i, f64(s.x), f64(s.y), f64(s.z));
+          this.wasm.set_f32(i, 2, s.c ? f32(s.c) : new Float32Array(0));
           break;
         case "surface":
           this.wasm.set_grid(i, f32(s.z));
