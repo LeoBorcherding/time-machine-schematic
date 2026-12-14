@@ -290,6 +290,7 @@ describe("tkb covers every toolkit demo of levels 12-15", () => {
       frequency: index("pulse-frequency"),
       cancel: index("pulse-cancel"),
       coupling: index("pulse-coupling"),
+      field: 0, // his beam field buttons open on "Wave energy" (beamField = 'energy', viewer.js:1615)
     });
     expect(defaultParams(def("l13-crystal-map"))).toMatchObject({
       pattern: index("crystal-pattern"),

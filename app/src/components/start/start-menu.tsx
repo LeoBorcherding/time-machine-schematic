@@ -4,7 +4,7 @@ import { type BackendStatus, useBackend } from "@/lib/backend";
 import { cn } from "@/lib/utils";
 import { toHex } from "@/plot/theme";
 import pkg from "../../../package.json";
-import { createHourglass, H, type HourglassPalette, type RGB, render, step, W } from "./hourglass";
+import { H, type HourglassPalette, Rewind, type RGB, recordCycle, render, W } from "./hourglass";
 import { isSelectKey, type MenuItem, menuMove } from "./menu";
 
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as RGB;
@@ -38,9 +38,10 @@ export function HourglassCanvas({ className }: { className?: string }) {
     if (!canvas || !ctx) return;
     const image = ctx.createImageData(W, H);
     let palette = readPalette(canvas);
-    const glass = createHourglass();
+    // One cycle of sand falling normally, played backwards: time runs in reverse, gravity doesn't.
+    const film = new Rewind(recordCycle());
     const draw = () => {
-      render(glass, palette, image.data);
+      render(film.glass, palette, image.data);
       ctx.putImageData(image, 0, 0);
     };
     const mo = new MutationObserver(() => {
@@ -53,8 +54,8 @@ export function HourglassCanvas({ className }: { className?: string }) {
     });
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (still) {
-      // No animation: a glass caught half way through.
-      for (let i = 0; i < 520; i++) step(glass);
+      // No animation: a glass caught half way through its rewind.
+      while (film.frame > film.cycle.frames * 0.45) film.step();
       draw();
       return () => mo.disconnect();
     }
@@ -65,7 +66,7 @@ export function HourglassCanvas({ className }: { className?: string }) {
       // The sand runs at 30 steps a second whatever the display's refresh rate.
       if (now - last < 33) return;
       last = now;
-      step(glass);
+      film.step();
       draw();
     };
     draw();
@@ -81,7 +82,7 @@ export function HourglassCanvas({ className }: { className?: string }) {
       width={W}
       height={H}
       role="img"
-      aria-label="A pixel-art hourglass with falling sand"
+      aria-label="A pixel-art hourglass whose falling sand plays backwards in time"
       className={cn("[image-rendering:pixelated]", className)}
     />
   );

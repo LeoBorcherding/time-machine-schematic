@@ -2,7 +2,9 @@
 // orbitLab, emittedPulse, ...) through `get`; nothing here re-implements his math. Sliders are bound
 // only to inputs his functions already take, with his defaults. Sampling density is the only thing
 // chosen here.
+
 import type { PlotSpec, Series } from "@/plot/contract";
+import { ROOM_LINE, ROOM_TARGET } from "./engineering";
 
 import { type Any, detailed, type LabGetter, lin, line, log, type PlotDef, RESOLUTION } from "./plot-def";
 import { visualPlotDefs } from "./plots-visuals";
@@ -764,15 +766,25 @@ export const defaultParams = (d: PlotDef) => Object.fromEntries((d.params ?? [])
 /** A PlotSpec from one of his models; `build` re-runs his functions when a slider moves. */
 export function makeSpec(d: PlotDef, get: LabGetter, params: Record<string, number> = {}): PlotSpec {
   const p = { ...defaultParams(d), ...params };
+  // Plots of the room's clock carry the design point every number in the lab is measured against.
+  const goal: Series[] = ROOM_LINE.has(d.id)
+    ? [
+        {
+          kind: "hline",
+          label: "Design point: the room at 0.0086 s/s (31 s per outside hour)",
+          y: ROOM_TARGET,
+        },
+      ]
+    : [];
   return {
     id: d.id,
     title: d.title,
     dims: d.dims ?? 2,
     axes: d.axes,
-    series: d.series(get, p, 0),
+    series: [...d.series(get, p, 0), ...goal],
     ...(d.params ? { params: d.params.map((q) => ({ ...q, value: p[q.id] ?? q.value })) } : {}),
     ...((d.params || d.animate) && !d.heavy
-      ? { build: (q: Record<string, number>, t: number) => d.series(get, { ...p, ...q }, t) }
+      ? { build: (q: Record<string, number>, t: number) => [...d.series(get, { ...p, ...q }, t), ...goal] }
       : {}),
     ...(d.animate ? { animate: true } : {}),
     ...(d.axisRange ? { axisRange: d.axisRange } : {}),

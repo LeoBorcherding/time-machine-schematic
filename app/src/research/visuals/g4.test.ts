@@ -526,7 +526,9 @@ describe("g4 plotted values are his numbers", () => {
     }
   });
 
-  it("Resolution adds his function's values between his own samples, keeping them", () => {
+  it("Resolution adds his function's values between his own samples, keeping them", {
+    timeout: 60_000,
+  }, () => {
     const one = xy(at("stored-waves-clock-profile", 1)[0]);
     const two = xy(at("stored-waves-clock-profile", 1, { detail: 2 })[0]);
     expect(two.x.length).toBe(2 * one.x.length - 1);

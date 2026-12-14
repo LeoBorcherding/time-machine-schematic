@@ -12,6 +12,7 @@ import {
   symbolColors,
   topicById,
 } from "@/research/registry";
+import { AboutPlot } from "@/research/ui/about-plot";
 import { SourceLink } from "@/research/ui/source-link";
 import { colorsFor } from "@/symbols/colors";
 import type { Formula, SymbolDef } from "@/symbols/contract";
@@ -211,6 +212,11 @@ export function InspectorPane({
 
   return (
     <div className="flex flex-col gap-2" data-inspector-sections>
+      {entry.kind === "research" && (
+        <Section id="about" title="About this plot">
+          <AboutPlot spec={spec} id={parseKey(entry.key).id} />
+        </Section>
+      )}
       <Section id="parameters" title="Parameters" always onReset={anyChanged ? onResetParams : undefined}>
         {paramDefs.length === 0 ? (
           <p className="text-sm text-ink-muted">

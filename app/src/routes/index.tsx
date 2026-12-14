@@ -8,9 +8,13 @@ import { plotDefById } from "@/research/plots";
 export const Route = createFileRoute("/")({ component: Overview });
 
 const MENU: MenuItem[] = [
-  { id: "/research", label: "Temporal research", hint: "his text and formulas by topic" },
-  { id: "/chat", label: "Chat with Claude", hint: "ask about the research" },
+  { id: "/machine", label: "The Machine", hint: "the Time Stasis Chamber, part by part" },
+  { id: "/machine/ledger", label: "Clock ledger", hint: "where 0.0086 s/s comes from" },
+  { id: "/investigations", label: "Investigations", hint: "what if… and can we…" },
+  { id: "/research", label: "Rules & theory", hint: "his text and formulas by topic" },
   { id: "/plot", label: "Plot workspace", hint: "every plot, its sliders and formulas" },
+  { id: "/history", label: "Design history", hint: "every design on the way here" },
+  { id: "/chat", label: "Chat with Claude", hint: "ask about the research" },
   { id: "/research/originals", label: "Original pages", hint: "the three pages as he wrote them" },
   { id: "/research/archive", label: "Research archive", hint: "studies, data and reports" },
   { id: "/papers", label: "Papers", hint: "write one, or read from the library" },

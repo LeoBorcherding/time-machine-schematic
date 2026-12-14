@@ -18,8 +18,8 @@ export interface PlotSearch {
   q?: string;
   /** Library filter: a topic group id, `agent` / `saved`, or `page:<id>`. */
   g?: string;
-  /** Library grouping: by topic (default) or by his original pages. */
-  by?: "page";
+  /** Library grouping: by machine part (default), by topic, or by his original pages. */
+  by?: "page" | "topic";
 }
 
 export const MAX_PINNED = 4;
@@ -86,6 +86,6 @@ export function parsePlotSearch(raw: Record<string, unknown>): PlotSearch {
     link: raw.link === true || raw.link === "true" || raw.link === 1 ? true : undefined,
     q: str(raw.q),
     g: str(raw.g),
-    by: raw.by === "page" ? "page" : undefined,
+    by: raw.by === "page" ? "page" : raw.by === "topic" ? "topic" : undefined,
   };
 }

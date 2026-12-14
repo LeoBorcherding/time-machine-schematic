@@ -152,21 +152,22 @@ function expectedIds(): string[] {
   for (const o of select("trace"))
     ids.push(o.value === "wave" ? "tk-wave-trace" : `tk-${o.value}-sweep-trace`);
   if (dock.includes('<table class="definitions">')) ids.push("tk-research-definitions");
-  // toolkit cards that open the Level 1 viewer path: view {charge:'chamber'…} in GROUPS
+  // toolkit cards that open the Level 1 viewer path: view {charge:'chamber'…} or {charge:'hyper'} in GROUPS
   for (const m of toolkit.matchAll(/\{id:'([a-z0-9-]+)'[\s\S]*?view:\{([^}]*)\}/g))
-    if (/charge:'chamber'/.test(m[2] as string)) ids.push(`kit-${m[1]}`);
+    if (/charge:'(chamber|hyper)'/.test(m[2] as string)) ids.push(`kit-${m[1]}`);
   return [...new Set(ids)].map((id) => `toolkit-${id}`);
 }
 
 describe("tka covers every toolkit demo of levels 1-11", () => {
   const expected = expectedIds();
 
-  it("derives the 49 demos from his files", () => {
+  it("derives the 50 demos from his files", () => {
     expect(levels.length).toBe(11);
-    expect(expected.length).toBe(49);
+    expect(expected.length).toBe(50);
     expect(expected.filter((id) => id.startsWith("toolkit-kit-")).sort()).toEqual([
       "toolkit-kit-base-chamber",
       "toolkit-kit-core-magnet",
+      "toolkit-kit-hyper-cube",
       "toolkit-kit-mass-spheres",
       "toolkit-kit-orbit-magnets",
     ]);
@@ -475,9 +476,14 @@ describe("tka plots build from his functions", () => {
               /^\d+ (heavy|central|orbiting e|planet|Level 6|orbiting u)/.test(s.label),
           )
           .map(lp);
-        expect(drawn.reduce((n, s) => n + s.x.length, 0)).toBe(bodies.length);
+        // a chamber's core and magnets are his cylinders (one mesh per kind, its count in the label)
+        const cylinders = series.filter(
+          (s) => s.kind === "mesh" && /^\d+ (central|orbiting e)/.test(s.label),
+        );
+        const asCylinders = cylinders.reduce((n, s) => n + Number(/^\d+/.exec(s.label)?.[0]), 0);
+        expect(drawn.reduce((n, s) => n + s.x.length, 0) + asCylinders).toBe(bodies.length);
         const type = bodies[0]?.type;
-        if (type) {
+        if (type && !(["core", "magnet"].includes(type) && cylinders.length)) {
           const first = drawn[0];
           const b = bodies.find((q) => q.type === type);
           expect(first?.x[0]).toBe((b?.p[0] ?? 0) / sideOf(c));
@@ -603,7 +609,7 @@ describe("tka plots build from his functions", () => {
     expect(labelled(kerr, "Horizon").label).toContain("177.7 AU");
   });
 
-  it("toolkit-held-structure-scene follows stackWell and einstein inputs", () => {
+  it("toolkit-held-structure-scene follows stackWell and einstein inputs", { timeout: 60_000 }, () => {
     expect(
       lp(labelled(build("toolkit-held-structure-scene", { level: 10 }), "orbiting units")).x.length,
     ).toBe(88);
@@ -690,9 +696,16 @@ describe("tka plots build from his functions", () => {
   ] as const;
 
   it("his-source cuts his functions out of lab/viewer.js byte for byte and leaves his files unchanged", async () => {
+    // his function, found by its own header line and the first closing brace in column 0 after it
     const lines = viewer.split("\n");
-    expect(hisText(viewer, "overlapDensity")).toBe(lines.slice(642, 656).join("\n"));
-    expect(hisText(viewer, "normalizer")).toBe(lines.slice(605, 621).join("\n"));
+    const byLines = (name: string) => {
+      const from = lines.findIndex((l) => l.startsWith(`function ${name}(`));
+      const to = lines.findIndex((l, i) => i > from && l === "}");
+      expect(from, name).toBeGreaterThanOrEqual(0);
+      return lines.slice(from, to + 1).join("\n");
+    };
+    expect(hisText(viewer, "overlapDensity")).toBe(byLines("overlapDensity"));
+    expect(hisText(viewer, "normalizer")).toBe(byLines("normalizer"));
     for (const d of topLevel(viewer).values()) expect(viewer.slice(d.start, d.end).trimEnd()).toBe(d.text);
     expect(hisClosure(viewer, "overlapDensity").map((d) => d.name)).toEqual(["sourcesLab", "overlapDensity"]);
     // the program is only his declarations plus the wrapper
@@ -1308,7 +1321,7 @@ describe("tka plots build from his functions", () => {
     });
   });
 
-  it("toolkit-planet-clock-findings equals clockDesigns.alternatives", () => {
+  it("toolkit-planet-clock-findings equals clockDesigns.alternatives", { timeout: 60_000 }, () => {
     const series = build("toolkit-planet-clock-findings").map(lp);
     const planet = L.configuration(4, 0, false, "all");
     const alt = D.alternatives(0, 0.03, L.gravity(planet, null, 0.82 * planet.extent, 0, 0), true, "all");

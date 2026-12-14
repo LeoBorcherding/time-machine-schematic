@@ -126,6 +126,8 @@ export type Series =
       kind: "mesh";
       sym?: SymbolId;
       label: string;
+      /** A fixed color (his own part colors); wins over the palette. Additive, optional. */
+      color?: string;
       positions: Float32Array;
       indices?: Uint32Array;
       normals?: Float32Array;

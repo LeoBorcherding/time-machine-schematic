@@ -37,11 +37,15 @@ export function FormulaStrip({
   spec: Pick<PlotSpec, "id" | "formulas">;
   colors: Record<SymbolId, string>;
 }) {
-  const open = useFormulaStrip((s) => s.open);
-  const toggle = useFormulaStrip((s) => s.toggle);
+  const formulaOpen = useFormulaStrip((s) => s.open);
+  const formulaToggle = useFormulaStrip((s) => s.toggle);
   // A raw call can run to seven lines; it opens as two, with the rest one click away.
   const [full, setFull] = useState(false);
+  // With no formula, the strip is only provenance (which of his functions ran): closed until asked for.
+  const [callsOpen, setCallsOpen] = useState(false);
   const { formulas, calls } = plotFormulas(spec);
+  const open = formulas.length ? formulaOpen : callsOpen;
+  const toggle = formulas.length ? formulaToggle : () => setCallsOpen((o) => !o);
   if (!formulas.length && !calls) return null;
   const all = { ...registryColors, ...colors };
   return (

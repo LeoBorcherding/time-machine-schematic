@@ -8,8 +8,23 @@ const paths = (pathname: string, showHidden = false, hidden = useSettings.getSta
 describe("sidebar", () => {
   beforeEach(() => useSettings.setState({ hiddenNav: DEFAULT_HIDDEN_NAV }));
 
-  it("leads with Overview, Temporal research, Chat, then the Plot workspace", () => {
-    expect(NAV.slice(0, 4).map((n) => n.to)).toEqual(["/", "/research", "/chat", "/plot"]);
+  it("leads with Overview, the Machine, its clock ledger, Investigations, the rules, then the Plot workspace", () => {
+    expect(NAV.slice(0, 7).map((n) => n.to)).toEqual([
+      "/",
+      "/machine",
+      "/machine/ledger",
+      "/investigations",
+      "/research",
+      "/plot",
+      "/history",
+    ]);
+    expect(NAV.map((n) => n.to)).not.toContain("/build");
+  });
+
+  it("marks the Machine and its ledger apart", () => {
+    expect(navActive("/machine", "/machine/core-magnet")).toBe(true);
+    expect(navActive("/machine", "/machine/ledger")).toBe(false);
+    expect(navActive("/machine/ledger", "/machine/ledger")).toBe(true);
   });
 
   it("has one Papers entry and no Jobs, LaTeX or Agent entities entry", () => {

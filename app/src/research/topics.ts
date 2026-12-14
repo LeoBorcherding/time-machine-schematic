@@ -34,17 +34,23 @@ export interface TopicGroup {
   title: string;
 }
 
+// The current build reads in its own order (base chamber → Hyper Time Cube → emitter → lasers →
+// crystals → stasis chamber). The superseded designs (Time Cubes, the Time Planet, the orbital and
+// held levels) are kept, but grouped last and labelled as earlier designs, so they never read as parts.
 export const groups: TopicGroup[] = [
   { id: "foundations", title: "Foundations: clocks, drag and the temporal field" },
   { id: "rules", title: "The six rules of temporal mechanics" },
-  { id: "chambers", title: "The Time Chamber and the build-up (levels 1–4)" },
-  { id: "orbits", title: "Orbital levels (5–8) and held structures (9–11)" },
-  { id: "waves", title: "Temporal waves: breathing chamber, Hyper Time Cube, emitters" },
+  { id: "chambers", title: "The base Time Chamber: its parts, its charge and its fields" },
+  { id: "waves", title: "The Hyper Time Cube and the Temporal Emitter" },
   { id: "lasers", title: "Temporal lasers and the beam" },
   { id: "crystals", title: "Temporal crystals, the Mantle and reflectors" },
   { id: "balance", title: "Self-gravitating waves and the passenger" },
   { id: "stasis", title: "The Time Stasis Chamber, part by part" },
   { id: "results", title: "Results, budget and claims" },
+  {
+    id: "orbits",
+    title: "Earlier designs (superseded): Time Cubes, the Time Planet, rings and held structures",
+  },
 ];
 
 const ix = (...ids: string[]): SectionRef[] => ids.map((id) => ({ page: "index.html", id }));
@@ -148,17 +154,17 @@ const drafts: Draft[] = [
   // Chambers
   {
     id: "time-chamber",
-    title: "The Time Chamber: Core Magnet, Orbit Magnets, Mass Spheres",
-    group: "chambers",
-    sections: ix("step-1", "step-2", "step-3"),
-    gifs: ["central-magnet.gif", "outer-electromagnets.gif", "01-chamber.gif"],
+    title: "The original Time Chamber (superseded by the breathing base chamber)",
+    group: "orbits",
+    sections: ix("step-3"),
+    gifs: ["01-chamber.gif"],
     toolkit: [1],
     related: ["time-cube", "breathing-chamber", "magnetic-sources"],
   },
   {
     id: "time-cube",
     title: "Time Cubes and the Time Network",
-    group: "chambers",
+    group: "orbits",
     sections: ix("step-4"),
     gifs: ["chamber-network.gif"],
     toolkit: [2, 3],
@@ -167,11 +173,34 @@ const drafts: Draft[] = [
   {
     id: "time-planet",
     title: "The Time Planet",
-    group: "chambers",
+    group: "orbits",
     sections: ix("step-5"),
     gifs: ["02-layered-lattice.gif"],
     toolkit: [4],
     related: ["time-cube", "time-pair", "planetary-lattice"],
+  },
+  {
+    id: "breathing-chamber",
+    title: "The base Time Chamber: Core Magnet, Orbit Magnets and charged Mass Spheres breathing in sync",
+    group: "chambers",
+    sections: [
+      ...ix("step-1", "step-2", "new-base-chamber"),
+      ...tm("s5", "s5.1", "s5.2", "s5.3", "s5.4", "s5.6", "s5.7"),
+    ],
+    gifs: ["central-magnet.gif", "outer-electromagnets.gif", "new-base-time-chamber.gif"],
+    formulas: ["paper-eq12", "paper-eq13"],
+    toolkit: [15],
+    related: ["temporal-charge", "hyper-time-cube", "time-chamber"],
+  },
+  {
+    id: "temporal-charge",
+    title: "Temporal Charge and the Strong-Wave Law",
+    group: "chambers",
+    sections: [...ix("base-chamber-hurdles"), ...tm("s4", "s4.1", "s4.2", "s4.3", "s5.5", "s12")],
+    gifs: [],
+    formulas: ["paper-eq10", "paper-eq11", "paper-eq14"],
+    toolkit: [15],
+    related: ["breathing-chamber", "rule-4", "claims"],
   },
   {
     id: "magnetic-sources",
@@ -236,26 +265,6 @@ const drafts: Draft[] = [
     related: ["ring-array", "lapse-identity"],
   },
   // Waves
-  {
-    id: "breathing-chamber",
-    title: "The breathing Time Chamber",
-    group: "waves",
-    sections: [...ix("new-base-chamber"), ...tm("s5", "s5.1", "s5.2", "s5.3", "s5.4", "s5.6", "s5.7")],
-    gifs: ["new-base-time-chamber.gif"],
-    formulas: ["paper-eq12", "paper-eq13"],
-    toolkit: [15],
-    related: ["temporal-charge", "hyper-time-cube", "time-chamber"],
-  },
-  {
-    id: "temporal-charge",
-    title: "Temporal Charge and the Strong-Wave Law",
-    group: "waves",
-    sections: [...ix("base-chamber-hurdles"), ...tm("s4", "s4.1", "s4.2", "s4.3", "s5.5", "s12")],
-    gifs: [],
-    formulas: ["paper-eq10", "paper-eq11", "paper-eq14"],
-    toolkit: [15],
-    related: ["breathing-chamber", "rule-4", "claims"],
-  },
   {
     id: "hyper-time-cube",
     title: "The Hyper Time Cube and the Temporal Emitter",

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { BAYER4, bayer, dither, ditherLevel } from "./dither";
-import { countSand, createHourglass, FLIP_FRAMES, H, sandAbove, step, W } from "./hourglass";
+import {
+  countSand,
+  createHourglass,
+  FLIP_FRAMES,
+  H,
+  Rewind,
+  recordCycle,
+  sandAbove,
+  step,
+  W,
+} from "./hourglass";
 import { isSelectKey, menuMove } from "./menu";
 
 describe("start menu keys", () => {
@@ -94,5 +104,47 @@ describe("hourglass sand", () => {
     expect(drained).toBeGreaterThan(0);
     expect(flipped).toBeGreaterThan(drained);
     expect(flipped - drained).toBeLessThan(FLIP_FRAMES + 120);
+  });
+});
+
+describe("hourglass rewind", () => {
+  const cycle = recordCycle();
+  const grains = cycle.first.reduce((n, v) => n + v, 0);
+  const above = (sand: Uint8Array) => {
+    let n = 0;
+    for (let i = 0; i < (H / 2) * W; i++) n += sand[i]!;
+    return n;
+  };
+
+  it("records a whole cycle that starts and ends edge-on", () => {
+    expect(cycle.flips[0]).toBe(FLIP_FRAMES / 2);
+    expect(cycle.flips[cycle.frames - 1]).toBe(FLIP_FRAMES / 2 - 1);
+    expect(cycle.last.reduce((n, v) => n + v, 0)).toBe(grains);
+  });
+
+  it("plays the recording backwards exactly, grain for grain", () => {
+    const film = new Rewind(cycle);
+    expect(above(film.glass.sand)).toBeLessThan(grains * 0.05);
+    let lowest = grains;
+    while (film.frame > 0) {
+      film.step();
+      expect(countSand(film.glass)).toBe(grains);
+      lowest = Math.min(lowest, above(film.glass.sand));
+    }
+    // Back at the start of the recording: the sand is in the top bulb again, exactly as recorded.
+    expect(film.glass.sand).toEqual(cycle.first);
+    expect(above(film.glass.sand)).toBeGreaterThan(grains * 0.95);
+    film.step();
+    expect(film.glass.sand).toEqual(cycle.last);
+  });
+
+  it("falls with gravity: free-falling grains speed up", () => {
+    const g = createHourglass();
+    let fastest = 0;
+    for (let i = 0; i < 400; i++) {
+      step(g);
+      for (const v of g.vel) fastest = Math.max(fastest, v);
+    }
+    expect(fastest).toBeGreaterThan(1.5);
   });
 });

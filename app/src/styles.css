@@ -27,7 +27,15 @@
   ::before,
   ::after {
     border-color: var(--line);
-    /* No rubber-banding past the ends of any scroller, which reads as a web page, not an app. */
+  }
+  /* No rubber-banding past the ends of a scroller, which reads as a web page, not an app. Only real
+     scroll panes get it: on a clipped box (overflow: hidden, e.g. every plot and card) Chrome also stops
+     the wheel from passing up to the page, so a plot swallowed the scroll wherever the cursor sat on it. */
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-scroll,
+  .overflow-y-scroll {
     overscroll-behavior: none;
   }
   :focus-visible {

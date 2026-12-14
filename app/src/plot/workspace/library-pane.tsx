@@ -3,7 +3,11 @@ import type { PlotRecord } from "@/agent/api";
 import { ChevronDown, ChevronRight, Gauge, Pin, Search } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { PART_EXTRA } from "@/machine/parts";
+import { useParts } from "@/machine/toolkit";
+import { cardFor, figureOf, isFollower, leadOf } from "@/research/engineering";
 import { groups } from "@/research/registry";
+import { QuantityTag } from "@/research/ui/clock-tags";
 import { FIELD, Segmented } from "../controls";
 import {
   flatOrder,
@@ -11,8 +15,11 @@ import {
   type LibrarySection,
   libraryChips,
   librarySections,
+  type PartGroupLike,
   pageChips,
   pageSections,
+  partChips,
+  partSections,
   searchLibrary,
 } from "./library";
 import { useThumb } from "./use-library";
@@ -106,7 +113,12 @@ function Row({
   useEffect(() => {
     if (cursor) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [cursor]);
+  const id = entry.kind === "research" ? entry.key : "";
+  const figure = figureOf(id);
+  const card = cardFor(id);
+  const title = figure?.title ?? entry.title;
   const facts = [
+    figure ? `${figure.views.length} views` : null,
     `${entry.dims}D`,
     entry.params.length ? `${entry.params.length} slider${entry.params.length > 1 ? "s" : ""}` : null,
     entry.heavy ? "full solver" : null,
@@ -133,17 +145,20 @@ function Row({
         <span className={cn("flex min-w-0 flex-1", compact ? "items-center gap-2" : "flex-col")}>
           <span
             className={cn(
-              "min-w-0 truncate text-sm leading-snug",
+              // Two lines before it clips: one line cut most titles to their first two words.
+              "min-w-0 text-sm leading-snug",
+              compact ? "truncate" : "line-clamp-2",
               selected ? "font-semibold text-ink" : "text-ink",
             )}
+            title={title}
           >
-            {entry.title}
+            {title}
           </span>
           {compact ? (
             <span className="ml-auto shrink-0 text-[10px] text-ink-muted">{entry.dims}D</span>
           ) : (
             <span className="flex items-center gap-1.5 text-[11px] text-ink-muted">
-              <KindBadge kind={entry.kind} />
+              {card ? <QuantityTag q={card.q} /> : <KindBadge kind={entry.kind} />}
               <span className="truncate">{facts.join(" · ")}</span>
             </span>
           )}
@@ -206,11 +221,11 @@ export function LibraryPane({
   agent: PlotRecord[];
   q: string;
   group: string | undefined;
-  /** Grouping: the research topic map, or his original pages. */
-  by: "topic" | "page";
+  /** Grouping: the machine's parts in build order, the research topic map, or his original pages. */
+  by: "part" | "topic" | "page";
   onQuery: (q: string) => void;
   onGroup: (g: string | undefined) => void;
-  onBy: (by: "topic" | "page") => void;
+  onBy: (by: "part" | "topic" | "page") => void;
   selected: string | undefined;
   cursor: string | undefined;
   pinned: string[];
@@ -226,10 +241,33 @@ export function LibraryPane({
   const [scope, setScope] = useState<"core" | "all">(() => (stored(SCOPE_KEY) === "all" ? "all" : "core"));
   const hasCore = useMemo(() => everything.some((e) => e.core), [everything]);
   const narrowed = hasCore && scope === "core" && q.trim().length === 0;
+  // The machine's parts and the plots that show each, from the toolkit's parts list and the Machine pages.
+  const { groups: kit } = useParts();
+  const machine = useMemo<PartGroupLike[]>(
+    () =>
+      kit.map((g) => ({
+        title: g.title,
+        parts: g.items.map((p) => {
+          const x = PART_EXTRA[p.id];
+          return { id: p.id, name: p.name, plots: x ? x.plots.map((q) => q.id) : [] };
+        }),
+      })),
+    [kit],
+  );
+  const byPart = by === "part" && machine.length > 0;
+  // In the parts view every plot of a part is listed, core or not.
+  const partKeys = useMemo(
+    () => new Set(byPart ? machine.flatMap((g) => g.parts.flatMap((p) => p.plots)) : []),
+    [machine, byPart],
+  );
   const entries = useMemo(
     () =>
-      narrowed ? everything.filter((e) => e.core || e.kind !== "research" || e.key === selected) : everything,
-    [everything, narrowed, selected],
+      narrowed
+        ? everything.filter(
+            (e) => e.core || e.kind !== "research" || e.key === selected || partKeys.has(e.key),
+          )
+        : everything,
+    [everything, narrowed, selected, partKeys],
   );
   const pickScope = (to: "core" | "all") => {
     setScope(to);
@@ -243,16 +281,33 @@ export function LibraryPane({
   });
   const hasPages = useMemo(() => entries.some((e) => e.demos.length > 0), [entries]);
   const paged = by === "page" && hasPages;
-  const chips = useMemo(() => (paged ? pageChips(entries) : libraryChips(entries, groups)), [entries, paged]);
+  const chips = useMemo(
+    () =>
+      paged
+        ? pageChips(entries)
+        : byPart
+          ? partChips(partSections(entries, machine, groups))
+          : libraryChips(entries, groups),
+    [entries, paged, byPart, machine],
+  );
   const sections: LibrarySection[] = useMemo(() => {
+    if (byPart) {
+      const all = partSections(searchLibrary(entries, { q }), machine, groups);
+      return group ? all.filter((s) => s.id === group) : all;
+    }
     const hits = searchLibrary(entries, { q, group });
     return paged ? pageSections(hits) : librarySections(hits, groups);
-  }, [entries, q, group, paged]);
+  }, [entries, q, group, paged, byPart, machine]);
   const searching = q.trim().length > 0;
   const big = entries.length > BIG_LIBRARY;
   const isOpen = (s: LibrarySection) =>
     searching ||
-    (folded.get(s.id) ?? (!big || !!group || s.runs.some((r) => r.entries.some((e) => e.key === selected))));
+    (folded.get(s.id) ??
+      (!big ||
+        !!group ||
+        s.runs.some((r) =>
+          r.entries.some((e) => e.key === selected || (!!selected && e.key === leadOf(selected))),
+        )));
   const open = new Set(sections.filter(isOpen).map((s) => s.id));
   const openSig = [...open].join("|");
   const order = useMemo(() => {
@@ -265,6 +320,8 @@ export function LibraryPane({
   }, [sections, openSig]);
   useEffect(() => onOrder(order), [order, onOrder]);
   const total = order.length;
+  // By part, a figure's views count once, as the library lists them.
+  const listed = byPart ? entries.filter((e) => !isFollower(e.key)).length : entries.length;
   const shown = sections.reduce((n, s) => n + s.count, 0);
   const allOpen = sections.every((s) => open.has(s.id));
   const foldAll = (to: boolean) => setFolded(new Map(sections.map((s) => [s.id, to])));
@@ -314,13 +371,15 @@ export function LibraryPane({
         )}
         <div className="flex gap-1.5">
           <select
-            aria-label={paged ? "Filter by original page" : "Filter by topic group"}
+            aria-label={
+              paged ? "Filter by original page" : byPart ? "Filter by build step" : "Filter by topic group"
+            }
             value={group ?? ""}
             onChange={(e) => onGroup(e.target.value || undefined)}
             className={cn(FIELD, "w-0 flex-1 pr-1")}
           >
             <option value="">
-              {paged ? "All pages" : "All topics"} ({entries.length})
+              {paged ? "All pages" : byPart ? "All parts" : "All topics"} ({listed})
             </option>
             {chips.map((c) => (
               <option key={c.id} value={c.id}>
@@ -328,29 +387,29 @@ export function LibraryPane({
               </option>
             ))}
           </select>
-          {hasPages && (
-            <select
-              aria-label="Group the library"
-              title="Group like the research topic map, or by his original pages in page order"
-              value={by}
-              onChange={(e) => {
-                const id = e.target.value === "page" ? "page" : "topic";
-                if (by === id) return;
-                setFolded(new Map());
-                onBy(id);
-              }}
-              className={cn(FIELD, "w-[7.5rem] shrink-0 pr-1")}
-            >
-              <option value="topic">By topic</option>
-              <option value="page">By page</option>
-            </select>
-          )}
+          <select
+            aria-label="Group the library"
+            title="Group by the machine's parts in build order, like the research topic map, or by his original pages"
+            value={by}
+            onChange={(e) => {
+              const v = e.target.value;
+              const id = v === "page" ? "page" : v === "topic" ? "topic" : "part";
+              if (by === id) return;
+              setFolded(new Map());
+              onBy(id);
+            }}
+            className={cn(FIELD, "w-[7.5rem] shrink-0 pr-1")}
+          >
+            <option value="part">By part</option>
+            <option value="topic">By topic</option>
+            {hasPages && <option value="page">By page</option>}
+          </select>
         </div>
         <div className="flex items-center gap-3 px-0.5 text-xs text-ink-muted">
           <span className="tabular-nums" aria-live="polite">
-            {shown === entries.length || (paged && !searching && !group)
-              ? `${entries.length} plots`
-              : `${total || shown} of ${entries.length} plots`}
+            {shown === listed || (paged && !searching && !group)
+              ? `${listed} plots`
+              : `${total || shown} of ${listed} plots`}
           </span>
           <span className="flex-1" />
           <button type="button" className="hover:text-ink" onClick={() => foldAll(!allOpen)}>
@@ -396,17 +455,20 @@ export function LibraryPane({
                   className="sticky top-0 z-10 flex min-h-8 w-full items-center gap-1.5 rounded-item bg-surface-sunken px-1.5 py-1 text-left text-xs font-semibold text-ink-muted hover:text-ink [&_svg]:size-4 [&_svg]:shrink-0"
                 >
                   {isOn ? <ChevronDown /> : <ChevronRight />}
-                  <span className="min-w-0 flex-1 truncate" title={s.title}>
+                  <span className="line-clamp-2 min-w-0 flex-1" title={s.title}>
                     {s.title}
                   </span>
                   <span className="font-normal tabular-nums opacity-70">{s.count}</span>
                 </button>
+                {isOn && s.note && (
+                  <p className="px-2 pt-1 pb-0.5 text-[11px] leading-snug text-ink-muted">{s.note}</p>
+                )}
                 {isOn &&
                   s.runs.map((r) => (
                     <div key={r.topic ?? "all"} className="ml-2 border-l border-line pl-1.5">
                       {r.title && (
                         <div
-                          className="truncate px-1.5 pt-2 pb-0.5 text-[11px] tracking-wide text-ink-muted uppercase"
+                          className="line-clamp-2 px-1.5 pt-2 pb-0.5 text-[11px] tracking-wide text-ink-muted uppercase"
                           title={r.where ? `${r.title} (${r.where})` : r.title}
                         >
                           {r.title}
@@ -418,7 +480,7 @@ export function LibraryPane({
                             key={e.key}
                             entry={e}
                             agent={agent}
-                            selected={e.key === selected}
+                            selected={e.key === selected || (!!selected && e.key === leadOf(selected))}
                             cursor={e.key === cursor}
                             pinned={pinned.includes(e.key)}
                             compact={compact}

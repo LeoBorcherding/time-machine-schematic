@@ -1,6 +1,7 @@
 // The Plot workspace's library: one flat index of everything plottable (Austin's models from the
 // research registry, plots the agent saved, plots saved locally), searchable and grouped like the
 // research topic tree. Pure functions; the hooks that feed it live in use-library.ts.
+import { isFollower, STEP_ROLE } from "@/research/engineering";
 import type { SourceRef } from "@/symbols/contract";
 import type { Param, PlotJSON, PlotSpec, Series } from "../contract";
 import { paramOptions } from "../options";
@@ -347,6 +348,8 @@ export function searchLibrary(entries: LibraryEntry[], f: LibraryFilter = {}): L
 export interface LibrarySection {
   id: string;
   title: string;
+  /** One line under the heading: what this build step does to the room clock. */
+  note?: string;
   /** Runs of entries under one heading: a topic, or a demo of his page (none for agent and saved plots). */
   runs: { topic?: string; title?: string; where?: string; entries: LibraryEntry[] }[];
   count: number;
@@ -450,6 +453,66 @@ export function librarySections(entries: LibraryEntry[], groups: GroupLike[]): L
   }
   return out;
 }
+
+/** The machine's parts as the library lists them: build groups, each part with its plots, best first. */
+export interface PartGroupLike {
+  title: string;
+  parts: { id: string; name: string; plots: string[] }[];
+}
+
+/**
+ * Entries grouped by the machine part they show, in build order: one section per build group, one run
+ * per part; a plot is listed once, under the first part that claims it. Research plots no part claims follow, grouped
+ * by topic as in the topic view (the earlier designs, foundations and readouts), then the user's own,
+ * the agent's and saved plots.
+ */
+export function partSections(
+  entries: LibraryEntry[],
+  machine: PartGroupLike[],
+  groups: GroupLike[],
+): LibrarySection[] {
+  const byKey = new Map(entries.map((e) => [e.key, e]));
+  const claimed = new Set<string>();
+  const out: LibrarySection[] = [];
+  machine.forEach((g, i) => {
+    const runs = g.parts
+      .map((p) => {
+        const seen = new Set<string>();
+        const list = p.plots
+          .map((id) => byKey.get(id))
+          .filter(
+            (e): e is LibraryEntry => !!e && !claimed.has(e.key) && !seen.has(e.key) && !!seen.add(e.key),
+          );
+        for (const e of list) claimed.add(e.key);
+        // A figure's later views are claimed by their part but listed once, as the figure's first view.
+        const shown = list.filter((e) => !isFollower(e.key));
+        return { topic: `part:${p.id}`, title: p.name, entries: shown };
+      })
+      .filter((r) => r.entries.length > 0);
+    if (runs.length)
+      out.push({
+        id: `machine:${i + 1}`,
+        title: `${i + 1} · ${g.title}`,
+        note: STEP_ROLE[i + 1],
+        runs,
+        count: runs.reduce((n, r) => n + r.entries.length, 0),
+      });
+  });
+  const rest = librarySections(
+    // A figure's later views stay out of "Other plots" too, even when their part was filtered out.
+    entries.filter((e) => e.kind === "research" && !claimed.has(e.key) && !isFollower(e.key)),
+    groups,
+  ).map((s) => ({ ...s, title: `Other plots · ${s.title}` }));
+  const own = librarySections(
+    entries.filter((e) => e.kind !== "research"),
+    groups,
+  );
+  return [...out, ...rest, ...own];
+}
+
+/** Filter chips for the by-part view: its sections. */
+export const partChips = (sections: LibrarySection[]) =>
+  sections.map((s) => ({ id: s.id, label: s.title.replace(/^Other plots · /, "Other: "), count: s.count }));
 
 /** The order the tree shows, which is the order up/down and [ ] walk. */
 export const flatOrder = (sections: LibrarySection[]) =>

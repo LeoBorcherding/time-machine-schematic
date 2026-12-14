@@ -1,9 +1,11 @@
 // A pixel-art hourglass, simulated and drawn in code at a low resolution (the canvas is scaled up
-// with image-rendering: pixelated). Sand is a falling-sand automaton inside the glass; when the top
-// bulb runs out the glass turns over and it starts again. Shading is ordered dithering between a
-// few steps of the app's own palette. It's a time machine's hourglass: the sand runs backwards,
-// rising from the bottom bulb through the neck and piling against the top (the automaton still
-// falls; the glass is symmetric, so it is drawn mirrored top to bottom).
+// with image-rendering: pixelated). Sand is a falling-sand automaton inside the glass, with real
+// gravity: a grain in free fall speeds up every frame. When the top bulb runs out the glass turns
+// over and it starts again. Shading is ordered dithering between a few steps of the app's palette.
+// It's a time machine's hourglass, so the sand runs backwards in TIME, not against gravity: one full
+// cycle is recorded falling normally (recordCycle) and the canvas plays that recording in reverse
+// (Rewind). Grains roll up the bottom cone, leap into the neck fastest and slow as they climb, and
+// the funnel in the top bulb fills in: a film run backwards, not sand falling up.
 import { dither, ditherLevel } from "./dither";
 
 export const W = 96;
@@ -30,6 +32,10 @@ export const inside = (x: number, y: number) => Math.abs(x + 0.5 - CX) < halfWid
 export interface Hourglass {
   /** 1 where a grain is, row-major W×H. */
   sand: Uint8Array;
+  /** Downward speed of the grain in each cell, in rows per frame (0 at rest). */
+  vel: Float32Array;
+  /** Fraction of a row a falling grain has covered toward its next row. */
+  part: Float32Array;
   /** Frames since the last grain moved. */
   still: number;
   /** 0 while running; counts up through the turn-over. */
@@ -44,8 +50,12 @@ export function createHourglass(fill = 0.72): Hourglass {
   const sand = new Uint8Array(W * H);
   const from = Math.round(MID - 3 - (MID - 3 - TOP) * fill);
   for (let y = from; y < MID - 2; y++) for (let x = 0; x < W; x++) if (inside(x, y)) sand[y * W + x] = 1;
-  return { sand, still: 0, flip: 0, tick: 0 };
+  return { sand, vel: new Float32Array(W * H), part: new Float32Array(W * H), still: 0, flip: 0, tick: 0 };
 }
+
+/** Gravity, in rows per frame per frame, and the fastest a grain falls (rows per frame). */
+export const GRAVITY = 0.12;
+export const MAX_SPEED = 3.5;
 
 export const countSand = (g: Hourglass) => g.sand.reduce((n, v) => n + v, 0);
 
@@ -56,8 +66,12 @@ export function sandAbove(g: Hourglass): number {
   return n;
 }
 
-/** One frame: grains fall straight down, else slide diagonally. Returns how many moved. */
-export function step(g: Hourglass): number {
+/**
+ * One frame: a grain with empty glass below falls, gaining speed each frame (it can cover several
+ * rows); a grain that lands stops; one that can't fall slides diagonally. Every move is passed to
+ * `record(from, to)` (cell indices) so a cycle can be played backwards exactly. Returns how many moved.
+ */
+export function step(g: Hourglass, record?: (from: number, to: number) => void): number {
   g.tick++;
   if (g.flip > 0) {
     g.flip++;
@@ -66,6 +80,8 @@ export function step(g: Hourglass): number {
       const next = new Uint8Array(W * H);
       for (let y = 0; y < H; y++) next.set(g.sand.subarray(y * W, y * W + W), (H - 1 - y) * W);
       g.sand = next;
+      g.vel.fill(0);
+      g.part.fill(0);
     }
     if (g.flip >= FLIP_FRAMES) {
       g.flip = 0;
@@ -75,34 +91,133 @@ export function step(g: Hourglass): number {
   }
   let moved = 0;
   const s = g.sand;
+  const move = (from: number, to: number, v: number, part: number) => {
+    s[from] = 0;
+    s[to] = 1;
+    g.vel[from] = 0;
+    g.part[from] = 0;
+    g.vel[to] = v;
+    g.part[to] = part;
+    record?.(from, to);
+    moved++;
+  };
   for (let y = BOTTOM - 1; y >= TOP; y--) {
     // Alternate the sweep direction so piles grow evenly.
     const ltr = (y + g.tick) % 2 === 0;
     for (let i = 0; i < W; i++) {
       const x = ltr ? i : W - 1 - i;
-      if (!s[y * W + x]) continue;
-      const free = (nx: number) => inside(nx, y + 1) && !s[(y + 1) * W + nx];
-      const side = (x * 7 + y * 13 + g.tick) % 2 === 0 ? 1 : -1;
-      const to = free(x) ? x : free(x + side) ? x + side : free(x - side) ? x - side : -1;
-      if (to < 0) {
-        // Resting on the glass itself (a ledge of the curved wall): slide toward the middle.
-        const mid = x + 0.5 < CX ? x + 1 : x - 1;
-        if (!inside(x, y + 1) && inside(mid, y) && !s[y * W + mid]) {
-          s[y * W + x] = 0;
-          s[y * W + mid] = 1;
-          moved++;
+      const at = y * W + x;
+      if (!s[at]) continue;
+      const free = (nx: number, ny: number) => inside(nx, ny) && !s[ny * W + nx];
+      if (free(x, y + 1)) {
+        // Free fall: speed up, then drop as many whole rows as the speed carries it.
+        const v = Math.min(MAX_SPEED, g.vel[at]! + GRAVITY);
+        let part = g.part[at]! + v;
+        let rows = Math.floor(part);
+        part -= rows;
+        let ny = y;
+        while (rows > 0 && free(x, ny + 1)) {
+          ny++;
+          rows--;
         }
+        if (ny === y) {
+          // Not a whole row yet: it gathers speed where it is.
+          g.vel[at] = v;
+          g.part[at] = part;
+          continue;
+        }
+        // Stopped short by a grain or the glass: it lands at rest.
+        const landed = rows > 0 || !free(x, ny + 1);
+        move(at, ny * W + x, landed ? 0 : v, landed ? 0 : part);
         continue;
       }
-      s[y * W + x] = 0;
-      s[(y + 1) * W + to] = 1;
-      moved++;
+      const side = (x * 7 + y * 13 + g.tick) % 2 === 0 ? 1 : -1;
+      const to = free(x + side, y + 1) ? x + side : free(x - side, y + 1) ? x - side : -1;
+      if (to < 0) {
+        g.vel[at] = 0;
+        g.part[at] = 0;
+        // Resting on the glass itself (a ledge of the curved wall): slide toward the middle.
+        const mid = x + 0.5 < CX ? x + 1 : x - 1;
+        if (!inside(x, y + 1) && inside(mid, y) && !s[y * W + mid]) move(at, y * W + mid, 0, 0);
+        continue;
+      }
+      // Rolling down a slope: one row down, sideways, slowed by the pile.
+      move(at, (y + 1) * W + to, Math.min(1, g.vel[at]!), 0);
     }
   }
   g.still = moved ? 0 : g.still + 1;
   // Empty and settled for a beat: turn it over.
   if (g.still > 50) g.flip = 1;
   return moved;
+}
+
+/**
+ * One full cycle of the glass running normally, recorded so it can be played backwards. It starts
+ * and ends with the glass edge-on in the middle of a turn-over (where the sand is hidden), so the
+ * reversed film loops without a visible seam. `frames` states: 0 is the start, `frames - 1` the end.
+ */
+export interface Cycle {
+  first: Uint8Array;
+  last: Uint8Array;
+  /** Moves of the step from state k to k+1: pairs (from, to) in moves[offsets[k]..offsets[k+1]). */
+  moves: Int32Array;
+  offsets: Int32Array;
+  /** The glass's turn-over counter at each state. */
+  flips: Uint8Array;
+  frames: number;
+}
+
+export function recordCycle(fill = 0.72): Cycle {
+  const g = createHourglass(fill);
+  // Warm up to the edge-on moment of a turn-over: the sand has just swapped ends.
+  for (let i = 0; i < 40_000 && g.flip !== FLIP_FRAMES / 2; i++) step(g);
+  const first = g.sand.slice();
+  const moves: number[] = [];
+  const offsets = [0];
+  const flips = [g.flip];
+  // Run until the next turn-over is one frame from edge-on.
+  for (let i = 0; i < 40_000; i++) {
+    if (g.flip === FLIP_FRAMES / 2 - 1) break;
+    step(g, (from, to) => moves.push(from, to));
+    offsets.push(moves.length);
+    flips.push(g.flip);
+  }
+  return {
+    first,
+    last: g.sand.slice(),
+    moves: Int32Array.from(moves),
+    offsets: Int32Array.from(offsets),
+    flips: Uint8Array.from(flips),
+    frames: flips.length,
+  };
+}
+
+/** Plays a recorded cycle backwards, frame by frame, looping. `glass` is what render() draws. */
+export class Rewind {
+  glass: Hourglass;
+  /** The state now shown (counts down from cycle.frames - 1 to 0). */
+  frame: number;
+  constructor(readonly cycle: Cycle) {
+    this.glass = { ...createHourglass(0), sand: cycle.last.slice(), flip: cycle.flips[cycle.frames - 1]! };
+    this.frame = cycle.frames - 1;
+  }
+  /** One frame back in time: undo the moves that led into the current state. */
+  step(): void {
+    const { cycle, glass } = this;
+    if (this.frame === 0) {
+      glass.sand.set(cycle.last);
+      this.frame = cycle.frames - 1;
+    } else {
+      const k = this.frame - 1;
+      // Undo in reverse order: a grain can move twice in one frame's sweep only via distinct cells.
+      for (let m = cycle.offsets[k + 1]! - 2; m >= cycle.offsets[k]!; m -= 2) {
+        glass.sand[cycle.moves[m + 1]!] = 0;
+        glass.sand[cycle.moves[m]!] = 1;
+      }
+      this.frame = k;
+    }
+    glass.flip = cycle.flips[this.frame]!;
+  }
 }
 
 export type RGB = [number, number, number];
@@ -124,8 +239,8 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [
 
 /** Draws the glass into RGBA `out` (W×H×4). Pure: same state and palette, same pixels. */
 export function render(g: Hourglass, p: HourglassPalette, out: Uint8ClampedArray): Uint8ClampedArray {
-  // Mirrored read of the simulation, so grains travel upwards on screen.
-  const grain = (x: number, sy: number) => g.sand[(H - 1 - sy) * W + x];
+  // Drawn as simulated: gravity points down the screen. The rewind is in the film, not the glass.
+  const grain = (x: number, sy: number) => g.sand[sy * W + x];
   // Turning over: the glass is squashed toward its waist and back, like a coin seen edge-on.
   const turn = g.flip > 0 ? Math.abs(Math.cos((g.flip / FLIP_FRAMES) * Math.PI)) : 1;
   const squash = Math.max(0.08, turn);

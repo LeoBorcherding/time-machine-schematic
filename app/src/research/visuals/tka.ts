@@ -4,6 +4,7 @@
 // temporalSources, clockDesigns, levelEight, temporalResearch, clockRateSweepData) with the
 // arguments the viewer passes. Readouts the viewer computes with math typed inline are left out and
 // named in each Visual's `reason`.
+
 import type { Series } from "@/plot/contract";
 import {
   type Any,
@@ -16,6 +17,7 @@ import {
   type PlotDef,
   RESOLUTION,
 } from "../plot-def";
+import { type Magnet, magnetSeries } from "./magnet";
 import type { Difference, Visual } from "./types";
 
 const TM = "time_machine.html";
@@ -105,6 +107,7 @@ const GALAXY_PC = 2639.728456;
 const LOOP = 9.5;
 
 interface Controls {
+  hyper: boolean;
   level: number;
   beta: number;
   source: string;
@@ -134,6 +137,7 @@ function controls(p: Any): Controls {
     source: pick(SOURCES, p.source ?? 0),
     original: (p.original ?? 0) >= 0.5,
     charge: Boolean(p.charge),
+    hyper: Boolean(p.hyper),
     layout: pick(LAYOUTS, p.layout ?? 0),
     networkSize: pick(NETWORK_SIZES, p.networkSize ?? 1),
     pulse: p.pulse ?? 0,
@@ -209,7 +213,9 @@ function config(get: LabGetter, c: Controls): Any {
       }
     }
     // Level 15 part 1 (the four base-chamber toolkit cards): his clone at viewer.js:123
-    if (level === 1 && c.charge) return { ...L.configuration(1, beta, false, source), pattern: "sync" };
+    // Hyper Time Cube: twelve of those chambers on an icosahedron, all breathing in step (model.js hyper)
+    if (level === 1 && c.charge)
+      return { ...L.configuration(1, beta, false, source, Boolean(c.hyper)), pattern: "sync" };
     return L.configuration(level, beta, c.original && level === 1, source);
   });
 }
@@ -344,6 +350,52 @@ function chargeRider(get: LabGetter, c: Controls): string {
   const rounded = get<(v: number) => string>("his:rounded");
   return ` · Clock riding a charged sphere · ${lag(3600 * (c.beta ? L.deficit(c.beta) : r.loss))} · breathing ±0.25 m at 50 MHz, mean speed ${rounded(r.speed / L.C)}c, peak ${rounded(r.peak / L.C)}c`;
 }
+/**
+ * What makes the new base chamber new, drawn by his own paintChargeChamber (viewer.js, run unmodified on
+ * a recording display list): a coil from each chamber's Core Magnet to each of its spheres, and two round
+ * wave rings leaving the assembly. His sphere glow (a canvas-only halo whose strength is the breathing
+ * speed |sin 2πφ|) is drawn as a gold halo on each sphere.
+ */
+function chargeSeries(get: LabGetter, s: Stage): Series[] {
+  const paint = memo(get, "tka-paint-charge", () =>
+    get<(list: Any, f: Any) => void>("his:paintChargeChamber"),
+  );
+  const { cfg, side } = s;
+  const phase = cfg.period ? (s.time / cfg.period) % 1 : 0;
+  const coils: Drawn["segs"] = [];
+  const rings: Drawn["segs"] = [];
+  paint(
+    {
+      seg: (a: P3, b: P3, rgb: number[]) => (rgb[0] === 145 ? coils : rings).push({ a, b, v: 0 }),
+      custom: () => {},
+    },
+    { bodies: { bodies: s.bodies }, project: (q: P3) => q, side, gravityPhase: phase },
+  );
+  const speed = Math.abs(Math.sin(2 * Math.PI * phase));
+  const out: Series[] = [];
+  const u = (q: P3): P3 => [(q[0] ?? 0) / side, (q[1] ?? 0) / side, (q[2] ?? 0) / side];
+  const strokes = (label: string, segs: Drawn["segs"], color: string, width: number) =>
+    path(
+      label,
+      segs.flatMap((q) => [u(q.a), u(q.b), [Number.NaN, Number.NaN, Number.NaN] as P3]),
+      { color, width } as Partial<Series>,
+    );
+  if (coils.length)
+    out.push(strokes("Coils: the Core Magnet's spring to each sphere", coils, "#91dcff", 1.3));
+  if (rings.length)
+    out.push(strokes("Temporal waves leaving the assembly (one ring per breath)", rings, "#78c8ff", 1.4));
+  const spheres = s.bodies.filter((b) => b.type === "body");
+  if (speed > 0.05 && spheres.length)
+    out.push(
+      pts(
+        `Spheres glowing at speed (${Math.round(speed * 100)}% of their 0.26c peak)`,
+        spheres.map((b) => u(b.p)),
+        (spheres.length > 12 ? 0.45 : 1) * (7 + 9 * speed),
+        { color: "#ffd18c", opacity: 0.45 * speed } as Partial<Series>,
+      ),
+    );
+  return out;
+}
 /** The 3D stage of one level: bodies, guides and the two probes inside the view (renderMap). */
 function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
   // his well view draws the bodies at the well's depth; the surface alone keeps the depth honest
@@ -356,7 +408,7 @@ function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
   const out: Series[] = [];
   const guide = (label: string, P: P3[]) => out.push(path(label, P.map(u), { dashed: true }));
 
-  if (cfg.kind === "chamber" && cfg.level === 1) {
+  if (cfg.kind === "chamber" && cfg.level === 1 && !c.hyper) {
     const Q = L.chamberFrame(((s.time / cfg.period) % 1) * cfg.period, cfg.scale);
     guide(
       `Clearance envelope, radius ${distText(cfg.envelope)}`,
@@ -405,6 +457,10 @@ function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
   }
 
   const types = [...new Set(s.bodies.map((b) => b.type as string))];
+  // A chamber's core and magnets are his cylinders (his viewer: radius 0.01 s and 0.02 s long along the
+  // body's axis, at least a sliver wide on screen), the same striped magnets as the explainer's steps, while
+  // there are few enough to see (one chamber, one Hyper Time Cube); beyond that, dots like his far view.
+  const magnets: Magnet[] = [];
   types.forEach((type, i) => {
     const list = s.bodies.filter((b) => b.type === type);
     const small = list.length > 1000 ? 0.25 : list.length > 100 ? 0.45 : 1;
@@ -412,6 +468,20 @@ function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
     const scale =
       i === 0 ? ` · 1 unit = ${distText(side)} · loop = ${timeText(s.period)}${chargeRider(get, c)}` : "";
     const lit = c.charge && pick(["", "core", "magnet", "body"], p.light ?? 0) === type;
+    const label = `${list.length} ${name}${lit ? " (lit)" : ""}${scale}`;
+    if ((type === "core" || type === "magnet") && list.length <= 64 && list.every((b) => b.axis)) {
+      const size = Math.max((0.01 * (cfg.scale ?? 1)) / side, 0.012) * (lit ? 1.6 : 1);
+      for (const b of list)
+        magnets.push({
+          label,
+          p: u(b.p),
+          n: b.axis,
+          r: size,
+          half: size,
+          color: type === "core" ? "#f18b91" : "#62c6f3",
+        });
+      return;
+    }
     out.push(
       pts(
         `${list.length} ${name}${lit ? " (lit)" : ""}${scale}`,
@@ -420,6 +490,10 @@ function sceneSeries(get: LabGetter, p: Any, t: number): Series[] {
       ),
     );
   });
+
+  // the stripes turn at a display rate (once per 2.4 s), as in the explainer steps
+  if (magnets.length) out.push(...magnetSeries(magnets, t / 2.4));
+  if (c.charge) out.push(...chargeSeries(get, s));
 
   const near = nearRadius(get, cfg, p.near ?? 0);
   const far = farRadius(get, cfg, near, p.distance ?? 1);
@@ -1026,7 +1100,7 @@ function layerDefs(layer: FieldLayer): PlotDef[] {
 // Leo: one Style choice (his lattice, arrows, field lines, slices, well) and one Layer choice (his
 // field buttons) instead of a plot per combination. Every value is his: sampledField and normalizer
 // from lab/viewer.js run unmodified, his source fields for the magnetic arrows and lines.
-const FIELD_STYLES = ["lattice", "vectors", "lines", "slices", "well"] as const;
+const FIELD_STYLES = ["lattice", "vectors", "lines", "slices", "well", "none"] as const;
 const styleParam = {
   id: "style",
   label: "Style",
@@ -1041,6 +1115,13 @@ const styleParam = {
     "Contour slices (his)",
     "Clock-rate well (his)",
   ),
+};
+/** The part scenes add "Parts only" to his views; they open on his page-load view (warped lattice). */
+const partStyleParam = {
+  ...styleParam,
+  max: 5,
+  value: 0,
+  options: [...styleParam.options, { value: 5, label: "Parts only (no field)" }],
 };
 const layerParam = (value = 3) => ({
   id: "layer",
@@ -1242,6 +1323,7 @@ function styledField(get: LabGetter, p: Any, t: number): Series[] {
   const time = frameTime(t);
   const detail = p.detail ?? 1;
   const key = `${JSON.stringify(c)}-${tesla}-${time}-${detail}`;
+  if (style === "none") return [];
   if (style === "lattice") return latticeSeries(get, layer.key, c, t, tesla);
   if (style === "slices")
     return memoLast(get, "tka-style-slices", `${layer.key}-${p.slice ?? 0}-${key}`, () => {
@@ -1623,27 +1705,63 @@ export const defs: PlotDef[] = [
   {
     id: "toolkit-base-chamber-scene",
     title: "The base Time Chamber: Core Magnet, Orbit Magnets, Mass Spheres breathing in sync",
-    topics: ["time-chamber", "breathing-chamber"],
+    topics: ["breathing-chamber", "temporal-charge", "magnetic-sources", "field-interference"],
     source: { file: VIEWER, lines: [120, 123] },
-    calls: `cfg = {...fieldLab.configuration(1, β, false, 'all'), pattern: 'sync'} (viewer.js:123, Level 15 part 1; the card's light picks the part marked “lit”); ${SCENE_CALLS.replace("tesla,", "1,").replace("nearRadius(near)", "cfg.near").replace("farRadius(distance)", "far")}`,
+    calls: `cfg = {...fieldLab.configuration(1, β, false, 'all'), pattern: 'sync'} (viewer.js:123, the toolkit's base chamber; light picks the card's highlighted part; detail sets the field's sample density); coils, wave rings and glow by his paintChargeChamber(list, f); ${SCENE_CALLS.replace("tesla,", "tesla,")}; field drawn by style (his view: lattice, vectors, lines, slices, well) of layer (his field button) with sampledField(f, p) and normalizer(values)`,
     params: [
       {
         id: "light",
-        label: "toolkit card: light",
+        label: "highlight a part",
         min: 0,
         max: 3,
         step: 1,
         value: 0,
-        options: opts("Base Time Chamber", "Core Magnet", "Orbit Magnets", "Mass Spheres"),
+        options: opts("Whole chamber", "Core Magnet", "Orbit Magnets", "Mass Spheres"),
       },
+      partStyleParam,
+      layerParam(),
+      sliceParam,
+      teslaParam,
       betaParam,
+      nearParam,
+      RESOLUTION,
     ],
     dims: 3,
     animate: true,
     axes: unitBox(),
-    note: `The four base-chamber toolkit cards all show this scene; “light” is the part each card highlights. ${SCENE_NOTE}`,
-    his: SCENE_HIS,
+    note: `The current base chamber, built as the research archive builds it (scale s = 5, 4.61 m across, 5,050 t): a Core Magnet at the centre, three Orbit Magnets on tilted orbits, and six charged Mass Spheres in three opposite pairs, all three pairs breathing in step, ±0.25 m about 1.75 m at 50 MHz (peak 0.26c). The coils are the Core Magnet's spring to each sphere; the rings are the temporal waves it sends out, one per breath. Style and Layer draw any of its fields around it: the temporal field, gravity alone, the magnets' field energy, their interference, or the field lines. ${SCENE_NOTE}`,
+    his: [
+      ...SCENE_HIS,
+      "paintChargeChamber",
+      "paintSlices|field|element",
+      "paintWell|field|element",
+      "sampledField|field",
+      "normalizer|field",
+      "paintLines|viewState",
+    ],
     series: (get, p, t) => sceneSeries(get, { ...p, level: 1, charge: 1 }, t),
+  },
+  {
+    id: "toolkit-hyper-cube-scene",
+    title: "The Hyper Time Cube: twelve base chambers on an icosahedron, breathing together",
+    topics: ["hyper-time-cube", "temporal-charge"],
+    source: { file: "lab/model.js", lines: [1, 1] },
+    calls: `cfg = {...fieldLab.configuration(1, β, false, 'all', true), pattern: 'sync'}: twelve base chambers at the icosahedron's vertices, 7 m from the centre, the whole set sliding ±0.25 m in step with the spheres (detail sets the field's sample density); coils, wave rings and glow by his paintChargeChamber(list, f); ${SCENE_CALLS}; field drawn by style (his view: lattice, vectors, lines, slices, well) of layer (his field button) with sampledField(f, p) and normalizer(values), slice for his #slice`,
+    params: [partStyleParam, layerParam(), sliceParam, teslaParam, betaParam, nearParam, RESOLUTION],
+    dims: 3,
+    animate: true,
+    axes: unitBox(),
+    note: `Twelve base Time Chambers on the corners of an icosahedron, 7 m from the centre. Every chamber's spheres breathe in step, and the chambers themselves slide in and out together (±0.25 m), so the whole cube breathes as one: this is also the Temporal Emitter's machinery. Style and Layer draw its temporal field, gravity, the magnets' field energy, their interference, or the field lines. The probe at the centre is the empty middle of the cube. ${SCENE_NOTE}`,
+    his: [
+      ...SCENE_HIS,
+      "paintChargeChamber",
+      "paintSlices|field|element",
+      "paintWell|field|element",
+      "sampledField|field",
+      "normalizer|field",
+      "paintLines|viewState",
+    ],
+    series: (get, p, t) => sceneSeries(get, { ...p, level: 1, charge: 1, hyper: 1 }, t),
   },
   ...FIELD_LAYERS.flatMap(layerDefs),
   {
@@ -2527,7 +2645,7 @@ const STAGE_DIFFS: Difference[] = [
     "Axes are x, y, z divided by the viewer's half-width for the level (the unit in metres is printed in the first body label); his canvas has no axes.",
   ),
   C(
-    "Bodies are dots of fixed size per type; his are spheres sized by their radius, with magnets as short cylinders along their axis. Lattice segments have one width; his widen and brighten with the value.",
+    "Spheres and planets are dots of fixed size per type; his are spheres sized by their radius. Magnets are his cylinders along their axis (at least a sliver wide, as his are at least 2.4 px) while 64 or fewer are shown, dots beyond. Lattice segments have one width; his widen and brighten with the value.",
   ),
   M(
     "The distant clock lies outside the box: its marker is missing and only its reading shows (in the nearby label).",
@@ -2654,15 +2772,15 @@ const KIT_REASON =
 const kit = (id: string, title: string, line: number, light: number, shows: string): Visual =>
   tk(`kit-${id}`, title, `lab/toolkit.js:${line}`, {
     shows: `${shows} The Level 1 viewer stage with the chamber's three sphere pairs breathing in sync (±0.25 m at 1.75 m; one breath per cycle standing for 50 MHz), the highlighted part circled in dashed gold and the others dimmed, zig-zag “springs” from the core to each sphere, two outgoing rings, the warped lattice of the temporal field, and the card text with its numbers. Rider readout “Clock riding a charged sphere · 62.59 s/h”; clocks 8.271 as/h / 5.716 as/h / 5.21e-31 s/h.`,
-    live: "The level stage for his configuration clone (pattern 'sync'): the ten parts, the clearance envelope, his warped lattice, his probe markers with his card headlines, and his rider readout for the charged sphere (riderMotion with the Level 15 branch, run unmodified: 62.59 s/h, mean 0.1668c, peak 0.262c) in the first label; the lit part's dots are larger and its label says “(lit)”. Plays his 9.5 s loop over the 2 s window. Controls: light (his card names), chamber speed β.",
+    live: "The level stage for his configuration clone (pattern 'sync'): the ten parts, the clearance envelope, his coils, outgoing wave rings and sphere glow (paintChargeChamber, run unmodified on a recording list), his probe markers with his card headlines, and his rider readout for the charged sphere (riderMotion with the Level 15 branch, run unmodified: 62.59 s/h, mean 0.1668c, peak 0.262c) in the first label; the lit part's dots are larger and its label says “(lit)”. Plays his 9.5 s loop over the 2 s window. Controls: light (his card names), Style and Layer (his view and field buttons: temporal field, gravity, magnetic energy, magnetic interference; lattice, vectors, field lines, slices, well, or parts only), slice, pole field, chamber speed β, nearby probe.",
     differences: [
       ...(light ? [C(`The plot opens on the Base Time Chamber card; choose this card under light.`)] : []),
       C(
         "Highlight is a larger dot and “(lit)” in the label; his is a dashed gold circle with the other parts dimmed to 22%.",
       ),
       C("“light” is a select on the plot; on his page the card you open sets it."),
-      M(
-        "The zig-zag springs, the glow and the two outgoing rings (paintChargeChamber, decoration) are not drawn.",
+      C(
+        "His sphere glow is a canvas halo whose strength follows the breathing speed; here it is a translucent gold dot of that strength.",
       ),
       M("The card text and its “numbers” list are not shown."),
       ...STAGE_DIFFS.filter(notStage),
@@ -3338,4 +3456,22 @@ export const visuals: Visual[] = [
     0,
     "Card “Base Time Chamber · The brick everything is built from” (Across 4.61 m; Mass 5,050 t; Frequency 50 MHz; Share of the best round wave 98%; Wave at 10 m ±2.5 × 10⁻¹²).",
   ),
+  tk("kit-hyper-cube", "Hyper Time Cube", "lab/toolkit.js:33", {
+    shows:
+      "Card “Hyper Time Cube · 12 chambers on an icosahedron”: the viewer stage with twelve base chambers on the icosahedron's vertices 7 m from the centre, every chamber's spheres breathing in sync and the chambers sliding ±0.25 m in and out together, coils and outgoing rings drawn, and every field layer (temporal field, gravity, magnetic energy, magnetic interference, field lines) under the View and field buttons.",
+    live: "The level stage for fieldLab.configuration(1, β, false, 'all', true) with pattern 'sync' (model.js placements: the icosahedron, radius 7 + 0.25·cos 2πt/s), his coils, wave rings and glow (paintChargeChamber), his probe markers (the centre probe is the empty middle of the cube), and the field by Style and Layer. Controls: Style, Layer, slice, pole field, chamber speed β, nearby probe.",
+    differences: [
+      C("His sphere glow is a canvas halo; here it is a translucent gold dot of the same strength."),
+      M("The card text and its “numbers” list are not shown."),
+      ...STAGE_DIFFS.filter(notStage),
+    ],
+    sources: [
+      "lab/toolkit.js:33 GROUPS (card text and view {charge:'hyper'})",
+      "lab/model.js placements(config, t): config.hyper, the icosahedron at HYPER_RADIUS 7 ± HYPER_STROKE 0.25",
+      "lab/viewer.js paintChargeChamber (coils per chamber, rings centred on the cube)",
+      ...SCENE_SOURCES,
+    ],
+    plots: ["toolkit-hyper-cube-scene"],
+    reason: KIT_REASON,
+  }),
 ];

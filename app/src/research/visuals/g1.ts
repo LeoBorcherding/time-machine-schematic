@@ -1,5 +1,6 @@
 // Group g1: the first 13 GIFs of the explainer (index.html order), redrawn live. Every plotted number
 // is a call of his fieldLab / orbitLab functions or a read of his ringExperiment / inspectionData files.
+
 import type { Series } from "@/plot/contract";
 import {
   type Any,
@@ -12,6 +13,7 @@ import {
   type PlotDef,
   RESOLUTION,
 } from "../plot-def";
+import { magnetSeries } from "./magnet";
 import type { Visual } from "./types";
 
 const MODEL = "lab/model.js";
@@ -164,6 +166,20 @@ const orbitLoop = (q: Any, m: number): V[] => {
 };
 // His GIF's three part colors (pink central magnet, blue electromagnets, orange masses).
 const HIS = { core: "#ff9a9f", magnet: "#76d2ff", body: "#ffc979" };
+/**
+ * A chamber magnet as he draws it (magnet.ts): his lab viewer's cylinder, radius = the part's .r (0.01 s for
+ * the Core Magnet, √2·0.01 s for an Orbit Magnet), 0.02 s long. The stripe turns once per 2.4 s of display:
+ * his model gives the axis, not a spin rate, so the turning stripe is a picture of spin, not a measured rate.
+ */
+const magnetOf = (get: LabGetter, part: Any, label: string, color: string) => ({
+  label,
+  p: part.p,
+  n: part.n,
+  r: part.r,
+  half: 0.01 * lab(get).research.s,
+  color,
+});
+const stripeTurns = (t: number) => t / 2.4;
 // The other colours his GIFs use (sampled from assets/*.gif).
 const GIF = {
   green: "#77ddbe",
@@ -312,7 +328,7 @@ export const defs: PlotDef[] = [
   {
     id: "core-magnet-axes",
     title: "Start with the Core Magnet",
-    topics: ["time-chamber"],
+    topics: ["breathing-chamber", "magnetic-sources"],
     source: { file: MODEL, lines: [43, 58] },
     calls:
       "fieldLab.chamberLocal(t, 5)[6] (.n, .p); fieldLab.chamberFrame(t, 5)([0, 0, 1]); sweep: fieldLab.chamberLocal(t + 0.5, 5, research.pattern, h)[6].n for h from 0 to 1/(t + 0.5), at 72·detail + 1 values of h",
@@ -338,7 +354,7 @@ export const defs: PlotDef[] = [
         path("Chamber axis", [times(axis, -L), times(axis, L)], { color: HIS.magnet }),
         path("Spin axis of the magnet", [times(core.n, -L), times(core.n, L)], { color: HIS.core }),
         path("Sweep of the tilted spin axis", cone, { color: GIF.sweep }),
-        pts("Core Magnet", [core.p], { size: 8, color: HIS.core }),
+        ...magnetSeries([magnetOf(get, core, "Core Magnet", HIS.core)], stripeTurns(t)),
       ];
     },
   },
@@ -346,7 +362,7 @@ export const defs: PlotDef[] = [
   {
     id: "orbit-magnets-paths",
     title: "Give it three Orbit Magnets",
-    topics: ["time-chamber"],
+    topics: ["breathing-chamber", "magnetic-sources"],
     source: { file: MODEL, lines: [43, 66] },
     calls: "fieldLab.chamberLocal(t, 5)[6..9] (.p, .n, .plane), each loop at 96·detail + 1 points",
     params: [RESOLUTION],
@@ -357,31 +373,22 @@ export const defs: PlotDef[] = [
       y: { label: "y", unit: "m", ...cube(1) },
       z: { label: "z", unit: "m", ...cube(1) },
     },
-    note: "Each goes around the center as it spins. Each orbit plane can turn on two axes. Each loop is the magnet's orbit right now: the circle of radius .track in the plane normal to its .n, which turns as the plane turns. Each magnet's long axis is drawn as a stub 0.15 m long each way, the Core Magnet's 0.3 m. Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop.",
+    note: "Each goes around the center as it spins. Each orbit plane can turn on two axes. Each loop is the magnet's orbit right now: the circle of radius .track in the plane normal to its .n, which turns as the plane turns. Every magnet is the same striped cylinder as in “Start with the Core Magnet” (his lab viewer's: radius .r, 0.02 s long, along .n). Slowed so that one turn of his 2 Hz precession plays in 4.8 s, the GIF's loop.",
     series: (get, p, t) => {
       const parts = chamber(get, t);
       const names = ["XY", "YZ", "ZX"];
       const colors = [HIS.magnet, GIF.green, GIF.purple];
       const m97 = detailed(p, 97);
       const out: Series[] = [];
+      const magnets = [magnetOf(get, parts[6], "Core Magnet", HIS.core)];
       for (const i of [7, 8, 9]) {
         const m = parts[i];
         const name = names[m.plane];
-        const color = colors[m.plane];
+        const color = colors[m.plane] as string;
         out.push(path(`${name} orbit`, orbitLoop(m, m97), { color }));
-        out.push(pts(`${name} electromagnet`, [m.p], { size: 6, color }));
-        out.push(
-          path(
-            `${name} magnet body`,
-            [
-              m.p.map((c: number, k: number) => c - 0.15 * m.n[k]),
-              m.p.map((c: number, k: number) => c + 0.15 * m.n[k]),
-            ],
-            { color },
-          ),
-        );
+        magnets.push(magnetOf(get, m, `${name} electromagnet`, color));
       }
-      out.push(path("Core Magnet", [times(parts[6].n, -0.3), times(parts[6].n, 0.3)], { color: HIS.core }));
+      out.push(...magnetSeries(magnets, stripeTurns(t)));
       return out;
     },
   },
@@ -409,29 +416,17 @@ export const defs: PlotDef[] = [
       parts.forEach((q) => {
         if (q.type === "body")
           out.push(path(`Heavy mass pair ${q.pair + 1} orbit`, orbitLoop(q, m97), { color: HIS.body }));
-        if (q.type === "magnet") {
+        if (q.type === "magnet")
           out.push(path(`Electromagnet ${q.plane + 1} orbit`, orbitLoop(q, m97), { color: GIF.loop }));
-          out.push(
-            path(
-              `Electromagnet ${q.plane + 1} body`,
-              [-0.18, 0.18].map((h) => q.p.map((v: number, k: number) => v + h * q.n[k]) as V),
-              { color: HIS.magnet },
-            ),
-          );
-        }
-        if (q.type === "core")
-          out.push(path("Central magnet body", [times(q.n, -0.3), times(q.n, 0.3)], { color: HIS.core }));
       });
+      // the magnets as the same striped cylinders as in the first two steps
       out.push(
-        pts(
-          `${of("core").length} central magnet`,
-          of("core").map((q) => q.p),
-          { size: 6, color: HIS.core },
-        ),
-        pts(
-          `${of("magnet").length} outer electromagnets`,
-          of("magnet").map((q) => q.p),
-          { size: 5, color: HIS.magnet },
+        ...magnetSeries(
+          [
+            ...of("core").map((q) => magnetOf(get, q, `${of("core").length} central magnet`, HIS.core)),
+            ...of("magnet").map((q) => magnetOf(get, q, `Outer electromagnet ${q.plane + 1}`, HIS.magnet)),
+          ],
+          stripeTurns(t),
         ),
         pts(
           `${of("body").length} heavy masses`,
@@ -1090,11 +1085,11 @@ export const visuals: Visual[] = [
     where: where(210),
     shows:
       "One striped cylinder magnet (the white stripe shows it spinning about its long axis), a pink arrow along its spin axis, a blue arrow along the chamber axis, and the closed loop the tilted spin axis sweeps around the chamber axis. Legend 'Two axes': Spin axis of the magnet, Chamber axis. No numbers, no axes, no controls.",
-    live: "A 3D plot (x, y, z in meters) in the frame chamberLocal returns: the chamber axis in blue (his chamberFrame applied to z), the magnet's spin axis in pink from chamberLocal's core part, 45° from it, the closed cone its tip sweeps around the chamber axis, and the magnet as a dot at its position. No readouts; a Resolution control for the cone.",
+    live: "A 3D plot (x, y, z in meters) in the frame chamberLocal returns: the chamber axis in blue (his chamberFrame applied to z), the magnet's spin axis in pink from chamberLocal's core part, 45° from it, the closed cone its tip sweeps around the chamber axis, and the magnet as his striped cylinder at its position (his lab viewer's size: radius 0.01 s, 0.02 s long, along its axis), with a white stripe turning about that axis. No readouts; a Resolution control for the cone.",
     differences: [
       {
-        severity: "missing-feature",
-        text: "The magnet is a dot, not a striped cylinder, so its spin about its own long axis (the white stripe) is not drawn.",
+        severity: "value",
+        text: "His model gives the magnet's axis but not how fast it spins about it, so the white stripe turns at a display rate (once per 2.4 s), not a model rate.",
       },
       { severity: "cosmetic", text: "The two axes are plain lines without arrowheads." },
       { severity: "cosmetic", text: "Metric x, y, z axes are shown; the GIF has none." },
@@ -1115,7 +1110,7 @@ export const visuals: Visual[] = [
     plots: ["core-magnet-axes"],
     status: "live",
     reason:
-      "The stripe showing the magnet spinning about its own long axis, and the cylinder's drawn length, are not model outputs (chamberLocal gives only the axis direction and a radius) and were left out.",
+      "The cylinder's length is his lab viewer's (0.02 s); the stripe's turning rate is not a model output (chamberLocal gives only the axis direction and a radius), so it turns at a stated display rate.",
   },
   {
     id: "outer-electromagnets.gif",
@@ -1124,15 +1119,15 @@ export const visuals: Visual[] = [
     where: where(219),
     shows:
       "The Core Magnet at the center and three small cylinder magnets, each on its own orbit loop; the loops turn. Legend 'Starting planes': XY electromagnet, YZ electromagnet, ZX electromagnet. No numbers, no axes, no controls.",
-    live: "A 3D plot in his chamber frame (meters): the three magnets from chamberLocal at their positions, each on its current orbit loop with a stub along its long axis, in the GIF's three colours (blue XY, green YZ, purple ZX), and the Core Magnet as a pink stub along its axis. Same three names. No readouts; a Resolution control for the loops.",
+    live: "A 3D plot in his chamber frame (meters): the three magnets from chamberLocal at their positions, each on its current orbit loop, drawn as his striped cylinders along their axes in the GIF's three colours (blue XY, green YZ, purple ZX), and the Core Magnet as the same pink striped cylinder as in “Start with the Core Magnet”. Same three names. No readouts; a Resolution control for the loops.",
     differences: [
       {
         severity: "value",
         text: "His material: the GIF draws each orbit as a closed loop that re-orients, schematically; the loop drawn is the circle of radius .track normal to chamberLocal's .n at each instant.",
       },
       {
-        severity: "missing-feature",
-        text: "Magnets are dots with an axis stub, not striped cylinders; their spin about their own axes is not drawn.",
+        severity: "value",
+        text: "The white stripes turn at a display rate (once per 2.4 s); his model gives each magnet's axis, not its spin rate.",
       },
       { severity: "cosmetic", text: "Metric x, y, z axes are shown; the GIF has none." },
       {
@@ -1157,7 +1152,7 @@ export const visuals: Visual[] = [
     where: where(229),
     shows:
       "'Ten moving parts': 1 central magnet (pink bar), 3 outer electromagnets (blue bars) and 6 heavy masses (orange balls), with the thin orbit loops of the magnets and the masses turning. Note 'Motion shown schematically.' No numbers beyond the counts, no axes, no controls.",
-    live: "A 3D plot in his chamber frame (meters): the ten parts from chamberLocal as dots in the GIF's pink, blue and orange with the same three legend entries and counts, each magnet's bar along its axis, and each outer part's current orbit loop. A Resolution control for the loops.",
+    live: "A 3D plot in his chamber frame (meters): the six heavy masses from chamberLocal as dots in the GIF's orange, the central magnet and three outer electromagnets as the same striped cylinders as in the first two steps (his lab viewer's size, along each magnet's axis), and each outer part's current orbit loop. A Resolution control for the loops.",
     differences: [
       {
         severity: "value",
@@ -1165,7 +1160,7 @@ export const visuals: Visual[] = [
       },
       {
         severity: "missing-feature",
-        text: "Magnets are dots, not bars; their orientation and the spots that show the masses spinning are not drawn.",
+        text: "The spots that show the masses spinning are not drawn, and the magnets' white stripes turn at a display rate (his model gives their axes, not their spin rates).",
       },
       { severity: "cosmetic", text: "Metric x, y, z axes are shown; the GIF has none." },
       {

@@ -5,6 +5,7 @@ import { AppIcon } from "@/components/app-icon";
 import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
+  Activity,
   Archive,
   Brain,
   Eye,
@@ -14,13 +15,16 @@ import {
   Gauge,
   ImageIcon,
   LayoutDashboard,
+  Lightbulb,
   type LucideIcon,
   MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelRight,
+  RotateCcw,
   Settings,
   Shapes,
+  Sparkle,
   Sparkles,
   Wrench,
 } from "@/components/icons";
@@ -47,9 +51,13 @@ export type NavItem = { to: string; label: string; icon: LucideIcon };
 // Leo's order: Overview, Temporal research, Chat, then the Plot workspace, then the rest.
 export const NAV: NavItem[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/research", label: "Temporal research", icon: Brain },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/machine", label: "The Machine", icon: Sparkle },
+  { to: "/machine/ledger", label: "Clock ledger", icon: Activity },
+  { to: "/investigations", label: "Investigations", icon: Lightbulb },
+  { to: "/research", label: "Rules & theory", icon: Brain },
   { to: "/plot", label: "Plot workspace", icon: Gauge },
+  { to: "/history", label: "Design history", icon: RotateCcw },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/gallery", label: "Gallery", icon: ImageIcon },
   { to: "/research/originals", label: "Original pages", icon: FileText },
   { to: "/research/archive", label: "Research archive", icon: Archive },
@@ -70,6 +78,7 @@ export const NAV: NavItem[] = [
 export function navActive(to: string, pathname: string): boolean {
   if (to === "/") return pathname === "/";
   if (to === "/papers" && pathname.startsWith("/latex")) return true;
+  if (to === "/machine" && pathname.startsWith("/machine/ledger")) return false;
   // "Temporal research" is the topic map and its topics, not the two pages that have their own entry.
   if (to === "/research")
     return (

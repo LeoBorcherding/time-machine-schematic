@@ -1,5 +1,8 @@
-// Austin's research files are the source of truth and must never change in this app.
-// `node scripts/math-integrity.mjs --write` records their hashes; with no flag it checks them.
+// Austin's frozen research files (his pages, assets and archived results) are the source of truth and must never
+// change in this app. `node scripts/math-integrity.mjs --write` records their hashes; with no flag it checks them.
+// The live engine is not frozen: lab/, time_machine.html and the archive's mirror of the lab's top-level engine files
+// are rebuilt from tests/temporal-field-lab whenever the research moves on, so they are left out here (their own
+// tests pin the functions the app runs).
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -11,14 +14,15 @@ const here = import.meta.url.startsWith("file:")
   : join(process.cwd(), "scripts");
 const repo = join(here, "..", "..");
 const manifest = join(here, "..", "math-integrity.json");
-const roots = [
-  "lab",
-  "assets",
-  "research-archive",
-  "index.html",
-  "temporal-mechanics.html",
-  "time_machine.html",
-];
+const roots = ["assets", "research-archive", "index.html", "temporal-mechanics.html"];
+const LIVE_MIRROR = "research-archive/temporal-field-tests/temporal-field-lab/";
+/** The archive's copy of the live lab's top-level engine files: scripts, styles and pages (its reports, studies
+ * and data stay frozen). */
+export const isLive = (path) => {
+  if (!path.startsWith(LIVE_MIRROR)) return false;
+  const rest = path.slice(LIVE_MIRROR.length);
+  return !rest.includes("/") && /\.(js|css|html)$/.test(rest);
+};
 
 function walk(p) {
   const st = statSync(p);
@@ -30,7 +34,8 @@ export function hashes() {
   const out = {};
   for (const r of roots)
     for (const f of walk(join(repo, r)).sort()) {
-      out[relative(repo, f)] = createHash("sha256").update(readFileSync(f)).digest("hex");
+      const rel = relative(repo, f);
+      if (!isLive(rel)) out[rel] = createHash("sha256").update(readFileSync(f)).digest("hex");
     }
   return out;
 }

@@ -13,6 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AgentRouteImport } from './routes/agent'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as GalleryRouteImport } from './routes/gallery'
+import { Route as HistoryRouteImport } from './routes/history'
+import { Route as InvestigationsRouteImport } from './routes/investigations'
+import { Route as MachineRouteImport } from './routes/machine'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as PlotRouteImport } from './routes/plot'
 import { Route as PlotLabRouteImport } from './routes/plot-lab'
@@ -20,8 +23,13 @@ import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as ResearchRouteImport } from './routes/research'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as InvestigationsIndexRouteImport } from './routes/investigations.index'
+import { Route as InvestigationsIdRouteImport } from './routes/investigations.$id'
 import { Route as LatexIndexRouteImport } from './routes/latex.index'
 import { Route as LatexPaperIdRouteImport } from './routes/latex.$paperId'
+import { Route as MachineIndexRouteImport } from './routes/machine.index'
+import { Route as MachinePartRouteImport } from './routes/machine.$part'
+import { Route as MachineLedgerRouteImport } from './routes/machine.ledger'
 import { Route as PapersIndexRouteImport } from './routes/papers.index'
 import { Route as PapersPaperIdRouteImport } from './routes/papers.$paperId'
 import { Route as ResearchIndexRouteImport } from './routes/research.index'
@@ -48,6 +56,21 @@ const ChatRoute = ChatRouteImport.update({
 const GalleryRoute = GalleryRouteImport.update({
   id: '/gallery',
   path: '/gallery',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HistoryRoute = HistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InvestigationsRoute = InvestigationsRouteImport.update({
+  id: '/investigations',
+  path: '/investigations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MachineRoute = MachineRouteImport.update({
+  id: '/machine',
+  path: '/machine',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotesRoute = NotesRouteImport.update({
@@ -85,6 +108,16 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InvestigationsIndexRoute = InvestigationsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => InvestigationsRoute,
+} as any)
+const InvestigationsIdRoute = InvestigationsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => InvestigationsRoute,
+} as any)
 const LatexIndexRoute = LatexIndexRouteImport.update({
   id: '/latex/',
   path: '/latex/',
@@ -94,6 +127,21 @@ const LatexPaperIdRoute = LatexPaperIdRouteImport.update({
   id: '/latex/$paperId',
   path: '/latex/$paperId',
   getParentRoute: () => rootRouteImport,
+} as any)
+const MachineIndexRoute = MachineIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => MachineRoute,
+} as any)
+const MachinePartRoute = MachinePartRouteImport.update({
+  id: '/$part',
+  path: '/$part',
+  getParentRoute: () => MachineRoute,
+} as any)
+const MachineLedgerRoute = MachineLedgerRouteImport.update({
+  id: '/ledger',
+  path: '/ledger',
+  getParentRoute: () => MachineRoute,
 } as any)
 const PapersIndexRoute = PapersIndexRouteImport.update({
   id: '/papers/',
@@ -136,6 +184,9 @@ export interface FileRoutesByFullPath {
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
   '/gallery': typeof GalleryRoute
+  '/history': typeof HistoryRoute
+  '/investigations': typeof InvestigationsRouteWithChildren
+  '/machine': typeof MachineRouteWithChildren
   '/notes': typeof NotesRoute
   '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
@@ -143,13 +194,18 @@ export interface FileRoutesByFullPath {
   '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/investigations/$id': typeof InvestigationsIdRoute
   '/latex/$paperId': typeof LatexPaperIdRoute
+  '/machine/$part': typeof MachinePartRoute
+  '/machine/ledger': typeof MachineLedgerRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/investigations/': typeof InvestigationsIndexRoute
   '/latex/': typeof LatexIndexRoute
+  '/machine/': typeof MachineIndexRoute
   '/papers/': typeof PapersIndexRoute
   '/research/': typeof ResearchIndexRoute
 }
@@ -158,19 +214,25 @@ export interface FileRoutesByTo {
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
   '/gallery': typeof GalleryRoute
+  '/history': typeof HistoryRoute
   '/notes': typeof NotesRoute
   '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/investigations/$id': typeof InvestigationsIdRoute
   '/latex/$paperId': typeof LatexPaperIdRoute
+  '/machine/$part': typeof MachinePartRoute
+  '/machine/ledger': typeof MachineLedgerRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/investigations': typeof InvestigationsIndexRoute
   '/latex': typeof LatexIndexRoute
+  '/machine': typeof MachineIndexRoute
   '/papers': typeof PapersIndexRoute
   '/research': typeof ResearchIndexRoute
 }
@@ -180,6 +242,9 @@ export interface FileRoutesById {
   '/agent': typeof AgentRoute
   '/chat': typeof ChatRoute
   '/gallery': typeof GalleryRoute
+  '/history': typeof HistoryRoute
+  '/investigations': typeof InvestigationsRouteWithChildren
+  '/machine': typeof MachineRouteWithChildren
   '/notes': typeof NotesRoute
   '/plot': typeof PlotRoute
   '/plot-lab': typeof PlotLabRoute
@@ -187,13 +252,18 @@ export interface FileRoutesById {
   '/research': typeof ResearchRouteWithChildren
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/investigations/$id': typeof InvestigationsIdRoute
   '/latex/$paperId': typeof LatexPaperIdRoute
+  '/machine/$part': typeof MachinePartRoute
+  '/machine/ledger': typeof MachineLedgerRoute
   '/papers/$paperId': typeof PapersPaperIdRoute
   '/research/$topic': typeof ResearchTopicRoute
   '/research/archive': typeof ResearchArchiveRoute
   '/research/catalog': typeof ResearchCatalogRoute
   '/research/originals': typeof ResearchOriginalsRoute
+  '/investigations/': typeof InvestigationsIndexRoute
   '/latex/': typeof LatexIndexRoute
+  '/machine/': typeof MachineIndexRoute
   '/papers/': typeof PapersIndexRoute
   '/research/': typeof ResearchIndexRoute
 }
@@ -204,6 +274,9 @@ export interface FileRouteTypes {
     | '/agent'
     | '/chat'
     | '/gallery'
+    | '/history'
+    | '/investigations'
+    | '/machine'
     | '/notes'
     | '/plot'
     | '/plot-lab'
@@ -211,13 +284,18 @@ export interface FileRouteTypes {
     | '/research'
     | '/settings'
     | '/ui'
+    | '/investigations/$id'
     | '/latex/$paperId'
+    | '/machine/$part'
+    | '/machine/ledger'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/catalog'
     | '/research/originals'
+    | '/investigations/'
     | '/latex/'
+    | '/machine/'
     | '/papers/'
     | '/research/'
   fileRoutesByTo: FileRoutesByTo
@@ -226,19 +304,25 @@ export interface FileRouteTypes {
     | '/agent'
     | '/chat'
     | '/gallery'
+    | '/history'
     | '/notes'
     | '/plot'
     | '/plot-lab'
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/investigations/$id'
     | '/latex/$paperId'
+    | '/machine/$part'
+    | '/machine/ledger'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/catalog'
     | '/research/originals'
+    | '/investigations'
     | '/latex'
+    | '/machine'
     | '/papers'
     | '/research'
   id:
@@ -247,6 +331,9 @@ export interface FileRouteTypes {
     | '/agent'
     | '/chat'
     | '/gallery'
+    | '/history'
+    | '/investigations'
+    | '/machine'
     | '/notes'
     | '/plot'
     | '/plot-lab'
@@ -254,13 +341,18 @@ export interface FileRouteTypes {
     | '/research'
     | '/settings'
     | '/ui'
+    | '/investigations/$id'
     | '/latex/$paperId'
+    | '/machine/$part'
+    | '/machine/ledger'
     | '/papers/$paperId'
     | '/research/$topic'
     | '/research/archive'
     | '/research/catalog'
     | '/research/originals'
+    | '/investigations/'
     | '/latex/'
+    | '/machine/'
     | '/papers/'
     | '/research/'
   fileRoutesById: FileRoutesById
@@ -270,6 +362,9 @@ export interface RootRouteChildren {
   AgentRoute: typeof AgentRoute
   ChatRoute: typeof ChatRoute
   GalleryRoute: typeof GalleryRoute
+  HistoryRoute: typeof HistoryRoute
+  InvestigationsRoute: typeof InvestigationsRouteWithChildren
+  MachineRoute: typeof MachineRouteWithChildren
   NotesRoute: typeof NotesRoute
   PlotRoute: typeof PlotRoute
   PlotLabRoute: typeof PlotLabRoute
@@ -311,6 +406,27 @@ declare module '@tanstack/react-router' {
       path: '/gallery'
       fullPath: '/gallery'
       preLoaderRoute: typeof GalleryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/history': {
+      id: '/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof HistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/investigations': {
+      id: '/investigations'
+      path: '/investigations'
+      fullPath: '/investigations'
+      preLoaderRoute: typeof InvestigationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/machine': {
+      id: '/machine'
+      path: '/machine'
+      fullPath: '/machine'
+      preLoaderRoute: typeof MachineRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notes': {
@@ -362,6 +478,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/investigations/': {
+      id: '/investigations/'
+      path: '/'
+      fullPath: '/investigations/'
+      preLoaderRoute: typeof InvestigationsIndexRouteImport
+      parentRoute: typeof InvestigationsRoute
+    }
+    '/investigations/$id': {
+      id: '/investigations/$id'
+      path: '/$id'
+      fullPath: '/investigations/$id'
+      preLoaderRoute: typeof InvestigationsIdRouteImport
+      parentRoute: typeof InvestigationsRoute
+    }
     '/latex/': {
       id: '/latex/'
       path: '/latex'
@@ -375,6 +505,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/latex/$paperId'
       preLoaderRoute: typeof LatexPaperIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/machine/': {
+      id: '/machine/'
+      path: '/'
+      fullPath: '/machine/'
+      preLoaderRoute: typeof MachineIndexRouteImport
+      parentRoute: typeof MachineRoute
+    }
+    '/machine/$part': {
+      id: '/machine/$part'
+      path: '/$part'
+      fullPath: '/machine/$part'
+      preLoaderRoute: typeof MachinePartRouteImport
+      parentRoute: typeof MachineRoute
+    }
+    '/machine/ledger': {
+      id: '/machine/ledger'
+      path: '/ledger'
+      fullPath: '/machine/ledger'
+      preLoaderRoute: typeof MachineLedgerRouteImport
+      parentRoute: typeof MachineRoute
     }
     '/papers/': {
       id: '/papers/'
@@ -428,6 +579,35 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface InvestigationsRouteChildren {
+  InvestigationsIdRoute: typeof InvestigationsIdRoute
+  InvestigationsIndexRoute: typeof InvestigationsIndexRoute
+}
+
+const InvestigationsRouteChildren: InvestigationsRouteChildren = {
+  InvestigationsIdRoute: InvestigationsIdRoute,
+  InvestigationsIndexRoute: InvestigationsIndexRoute,
+}
+
+const InvestigationsRouteWithChildren = InvestigationsRoute._addFileChildren(
+  InvestigationsRouteChildren,
+)
+
+interface MachineRouteChildren {
+  MachinePartRoute: typeof MachinePartRoute
+  MachineLedgerRoute: typeof MachineLedgerRoute
+  MachineIndexRoute: typeof MachineIndexRoute
+}
+
+const MachineRouteChildren: MachineRouteChildren = {
+  MachinePartRoute: MachinePartRoute,
+  MachineLedgerRoute: MachineLedgerRoute,
+  MachineIndexRoute: MachineIndexRoute,
+}
+
+const MachineRouteWithChildren =
+  MachineRoute._addFileChildren(MachineRouteChildren)
+
 interface ResearchRouteChildren {
   ResearchTopicRoute: typeof ResearchTopicRoute
   ResearchArchiveRoute: typeof ResearchArchiveRoute
@@ -453,6 +633,9 @@ const rootRouteChildren: RootRouteChildren = {
   AgentRoute: AgentRoute,
   ChatRoute: ChatRoute,
   GalleryRoute: GalleryRoute,
+  HistoryRoute: HistoryRoute,
+  InvestigationsRoute: InvestigationsRouteWithChildren,
+  MachineRoute: MachineRouteWithChildren,
   NotesRoute: NotesRoute,
   PlotRoute: PlotRoute,
   PlotLabRoute: PlotLabRoute,

@@ -39,6 +39,30 @@ function find<K extends Series["kind"]>(ss: Series[], kind: K, label: string) {
   if (!s) throw new Error(`no ${kind} "${label}" in ${ss.map((q) => q.label).join(" | ")}`);
   return s as Extract<Series, { kind: K }>;
 }
+/**
+ * A magnet mesh is his cylinder: every vertex within radius r of the axis through p along n and within
+ * half of p along it, with the + cap's centre at p + half·n.
+ */
+function expectMagnet(
+  mesh: Extract<Series, { kind: "mesh" }>,
+  p: number[],
+  n: number[],
+  r: number,
+  half: number,
+) {
+  const v = mesh.positions;
+  let cap = false;
+  for (let i = 0; i < v.length; i += 3) {
+    const d = [0, 1, 2].map((k) => (v[i + k] as number) - (p[k] as number));
+    const h = d.reduce((sum, c, k) => sum + c * (n[k] as number), 0);
+    expect(Math.abs(h)).toBeLessThanOrEqual(half * (1 + 1e-5));
+    expect(Math.hypot(...d.map((c, k) => c - h * (n[k] as number)))).toBeLessThanOrEqual(
+      r * (1 + 1e-5) + 1e-6,
+    );
+    if (d.every((c, k) => Math.abs(c - half * (n[k] as number)) < 1e-6)) cap = true;
+  }
+  expect(cap, `${mesh.label}: + cap centre`).toBe(true);
+}
 const xyz = (s: Extract<Series, { kind: "points" | "line" }>, i = 0) =>
   [s.x[i], s.y[i], s.z?.[i] ?? 0] as [number, number, number];
 
@@ -120,7 +144,8 @@ describe("g1 plotted values equal his functions", () => {
         expect(xyz(axis, 1)[k]).toBe(0.4 * core.n[k]);
         expect(xyz(axis, 0)[k]).toBe(-0.4 * core.n[k]);
       });
-      expect(xyz(find(ss, "points", "Core Magnet"))).toEqual(core.p);
+      // his lab viewer's cylinder: radius .r (0.01 s), 0.02 s long, along .n
+      expectMagnet(find(ss, "mesh", "Core Magnet"), core.p, core.n, core.r, 0.05);
       // the chamber axis is his chamberFrame applied to z, in the same frame as chamberLocal's n
       const chamberAxis = find(ss, "line", "Chamber axis");
       const Qz = L.chamberFrame(t * SLOW, 5)([0, 0, 1]);
@@ -159,7 +184,13 @@ describe("g1 plotted values equal his functions", () => {
       const parts = L.chamberLocal(t * SLOW, 5);
       ["XY", "YZ", "ZX"].forEach((name, i) => {
         expect(parts[7 + i].plane).toBe(i);
-        expect(xyz(find(ss, "points", `${name} electromagnet`))).toEqual(parts[7 + i].p);
+        expectMagnet(
+          find(ss, "mesh", `${name} electromagnet`),
+          parts[7 + i].p,
+          parts[7 + i].n,
+          parts[7 + i].r,
+          0.05,
+        );
         const orbit = find(ss, "line", `${name} orbit`);
         // the loop is closed, passes through the magnet, and stays at his .track from the center
         xyz(orbit, 0).forEach((v, k) => {
@@ -170,10 +201,12 @@ describe("g1 plotted values equal his functions", () => {
         });
         for (const j of [10, 40, 70])
           expect(Math.hypot(...xyz(orbit, j))).toBeCloseTo(parts[7 + i].track, 12);
-        const body = find(ss, "line", `${name} magnet body`);
-        expect(xyz(body, 1)[0]).toBe(parts[7 + i].p[0] + 0.15 * parts[7 + i].n[0]);
       });
-      expect(xyz(find(ss, "line", "Core Magnet"), 1)[2]).toBe(0.3 * parts[6].n[2]);
+      // the Core Magnet is the same object, drawn the same way, as in "Start with the Core Magnet"
+      expectMagnet(find(ss, "mesh", "Core Magnet"), parts[6].p, parts[6].n, parts[6].r, 0.05);
+      expect(find(ss, "mesh", "Core Magnet").positions).toEqual(
+        find(at("core-magnet-axes", t), "mesh", "Core Magnet").positions,
+      );
     }
   });
 
@@ -184,12 +217,15 @@ describe("g1 plotted values equal his functions", () => {
       const masses = find(ss, "points", "6 heavy masses");
       expect(masses.x.length).toBe(6);
       for (let i = 0; i < 6; i++) expect(xyz(masses, i)).toEqual(parts[i].p);
-      const magnets = find(ss, "points", "3 outer electromagnets");
-      for (let i = 0; i < 3; i++) expect(xyz(magnets, i)).toEqual(parts[7 + i].p);
-      expect(xyz(find(ss, "points", "1 central magnet"))).toEqual(parts[6].p);
-      // 9 orbit loops (6 masses, 3 magnets), 3 magnet bars, 1 core bar
+      // the magnets are the same cylinders as in the first two steps
+      for (let i = 0; i < 3; i++) {
+        const m = parts[7 + i];
+        expectMagnet(find(ss, "mesh", `Outer electromagnet ${m.plane + 1}`), m.p, m.n, m.r, 0.05);
+      }
+      expectMagnet(find(ss, "mesh", "1 central magnet"), parts[6].p, parts[6].n, parts[6].r, 0.05);
+      // 9 orbit loops (6 masses, 3 magnets)
       const lines = ss.filter((s) => s.kind === "line");
-      expect(lines.length).toBe(13);
+      expect(lines.length).toBe(9);
       // each mass loop passes through its mass and keeps its distance from the center
       lines.slice(0, 6).forEach((loop, i) => {
         xyz(loop, 0).forEach((v, k) => {

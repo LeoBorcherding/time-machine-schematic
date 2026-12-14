@@ -406,46 +406,161 @@ function sustained(id: string, title: string, topics: string[], geometry: number
     topics,
     source: { file: "lab/viewer.js", lines: [1112, 1134] },
     calls: `sustainedBeam(${BEAM_CALL}).{axial.at(i, j).db, A, width, back, lag, power, grLag} × temporalEnergyFactor(); .emitters, .probes, .steady(p)`,
-    params: beamParams(geometry, timing),
+    params: [...beamParams(geometry, timing), BEAM_FIELD],
     his: BEAM_HIS,
+    animate: true,
     axes: { x: metres("x (beam axis)"), y: metres("y") },
     note: "His own sustainedBeam (viewer.js:1112-1134) run as he wrote it: the axial plane on his grid (every 0.5 m, 0.6 m for the dish), |ψ|² of his steady wave in decibels against the focus, on his colour scale −30 to +3 dB with his −3 dB and −10 dB outlines. The label is his note's numbers in his formats; the beam power and its gravity lag are his, scaled by his energy menu at its page-load setting (free temporal wave), as his note scales them. Emitters are projected onto the slice.",
-    series: (get, p) =>
-      slot(get, `sustained-${id}`, beamKey(p), () => {
-        const m = beamModel(get, p);
-        const dish = m.geometry === "dish";
-        const B = hisBeam(get, m);
-        const F = fmt(get);
-        const factor = get<(v: Any) => () => number>("his:temporalEnergyFactor|element")(ENERGY_MENU)();
-        const note = get<(v: Any) => (A: number) => string>("his:temporalEnergyNote|element")(ENERGY_MENU)(
-          B.A,
-        );
-        // viewer.js:1202-1203: the power and gravity sentence of his note.
-        const power = B.power * factor;
-        const gravity =
-          (1.5 * B.power * factor * lab(get).G) / lab(get).C ** 5 < 0.8
-            ? `the gravity of that energy would slow the focus clock by ${F.lag(3600 * B.grLag * factor)}`
-            : "far past the holding limit: it could not exist";
-        const front: Any[] = m.emitters.filter((e: Any) => !e.rear).map((e: Any) => e.p);
-        const rear: Any[] = m.emitters.filter((e: Any) => e.rear).map((e: Any) => e.p);
-        return [
-          {
-            kind: "heatmap",
-            sym: "psi",
-            label: `beam intensity vs focus (dB) · ${m.emitters.length} emitters · ${F.rounded(m.frequency / 1e6)} MHz · wavelength ${F.distanceText(m.wavelength)} · Width at the focus: ${F.distanceText(B.width)} · behind the array ${B.back < 0.001 ? "under 0.1%" : `${F.rounded(100 * B.back)}%`} of the focus intensity · at the focus a clock ${m.coupling === "linear" ? "loses nothing on average" : `loses ${F.lag(3600 * B.lag)}`} (amplitude ${B.A.toPrecision(5)}) · ${note}the beam carries ≈ ${F.sci(power)} W; ${gravity}`,
-            ...(dish ? hisPlane(B.axial, -30, -50, 0.6) : hisPlane(B.axial, -32, -18, 0.5)),
-            range: [-30, 3],
-            contours: [-3, -10],
-            colormap: "inferno",
-          },
-          pts2(`${front.length} emitters`, front, { size: 3 }),
-          ...(rear.length ? [pts2(`${rear.length} rear-layer emitters`, rear, { size: 2 })] : []),
-          ...m.probes.map((q: Any) =>
-            pts2(`${q.label} · |ψ| ${(m.steady(q.p) ?? Number.NaN).toPrecision(4)}`, [q.p], { size: 6 }),
-          ),
-        ] as Series[];
-      }),
+    series: (get, p, t) =>
+      slot(
+        get,
+        `sustained-${id}`,
+        `${beamKey(p)}-${p.field ?? 0}-${(p.field ?? 0) === 1 ? once(t) : 0}`,
+        () => {
+          const m = beamModel(get, p);
+          const dish = m.geometry === "dish";
+          const B = hisBeam(get, m);
+          const F = fmt(get);
+          const factor = get<(v: Any) => () => number>("his:temporalEnergyFactor|element")(ENERGY_MENU)();
+          const note = get<(v: Any) => (A: number) => string>("his:temporalEnergyNote|element")(ENERGY_MENU)(
+            B.A,
+          );
+          // viewer.js:1202-1203: the power and gravity sentence of his note.
+          const power = B.power * factor;
+          const gravity =
+            (1.5 * B.power * factor * lab(get).G) / lab(get).C ** 5 < 0.8
+              ? `the gravity of that energy would slow the focus clock by ${F.lag(3600 * B.grLag * factor)}`
+              : "far past the holding limit: it could not exist";
+          const front: Any[] = m.emitters.filter((e: Any) => !e.rear).map((e: Any) => e.p);
+          const rear: Any[] = m.emitters.filter((e: Any) => e.rear).map((e: Any) => e.p);
+          const field = pick(BEAM_FIELDS, p.field ?? 0);
+          const plane = dish ? hisPlane(B.axial, -30, -50, 0.6) : hisPlane(B.axial, -32, -18, 0.5);
+          const marks = [
+            pts2(`${front.length} emitters`, front, { size: 3 }),
+            ...(rear.length ? [pts2(`${rear.length} rear-layer emitters`, rear, { size: 2 })] : []),
+            ...m.probes.map((q: Any) =>
+              pts2(`${q.label} · |ψ| ${(m.steady(q.p) ?? Number.NaN).toPrecision(4)}`, [q.p], { size: 6 }),
+            ),
+          ] as Series[];
+          if (field !== "energy") return [beamLayer(get, m, B.axial, plane, field, t), ...marks];
+          return [
+            {
+              kind: "heatmap",
+              sym: "psi",
+              label: `beam intensity vs focus (dB) · ${m.emitters.length} emitters · ${F.rounded(m.frequency / 1e6)} MHz · wavelength ${F.distanceText(m.wavelength)} · Width at the focus: ${F.distanceText(B.width)} · behind the array ${B.back < 0.001 ? "under 0.1%" : `${F.rounded(100 * B.back)}%`} of the focus intensity · at the focus a clock ${m.coupling === "linear" ? "loses nothing on average" : `loses ${F.lag(3600 * B.lag)}`} (amplitude ${B.A.toPrecision(5)}) · ${note}the beam carries ≈ ${F.sci(power)} W; ${gravity}`,
+              ...(dish ? hisPlane(B.axial, -30, -50, 0.6) : hisPlane(B.axial, -32, -18, 0.5)),
+              range: [-30, 3],
+              contours: [-3, -10],
+              colormap: "inferno",
+            },
+            ...marks,
+          ] as Series[];
+        },
+      ),
   };
+}
+
+/** The toolkit's beam field buttons (time_machine.html data-beamfield): what the beam plane is coloured by. */
+const BEAM_FIELDS = ["energy", "crests", "temporal", "gravity"] as const;
+const BEAM_FIELD: Param = {
+  id: "field",
+  label: "Field layer",
+  min: 0,
+  max: 3,
+  step: 1,
+  value: 0,
+  options: [
+    { value: 0, label: "Wave energy (dB vs focus)" },
+    { value: 1, label: "Wave crests (this instant)" },
+    { value: 2, label: "Temporal field (clock drag)" },
+    { value: 3, label: "Gravity (pull c²|∇D|)" },
+  ],
+};
+/**
+ * The other three beam layers on his axial plane, from the same steady wave his sustainedBeam solves:
+ * crests are Re(ψ·e^{−iθ}) at θ = 2π·48·phase (his paintBeamField crest, viewer.js:1619); the temporal
+ * field is his model.steadyLag(|ψ|), the cycle-average clock drag under the chosen coupling; gravity is
+ * c²|∇D| by central differences on that grid (viewer.js:1629-1633).
+ */
+function beamLayer(get: LabGetter, m: Any, g: Any, plane: Any, field: string, t: number): Series {
+  const nx = plane.nx;
+  const ny = plane.ny;
+  const v = new Float32Array(nx * ny);
+  const C = lab(get).C as number;
+  if (field === "crests") {
+    const th = 2 * Math.PI * 48 * once(t);
+    let max = 0;
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const c = g.at(i, j);
+        if (c.db === null) {
+          v[j * nx + i] = Number.NaN;
+          continue;
+        }
+        max = Math.max(max, Math.hypot(c.re, c.im));
+        v[j * nx + i] = c.re * Math.cos(th) - c.im * Math.sin(th);
+      }
+    // scaled to the focus, not to the spikes beside each emitter (the focus is what the laser is for)
+    const focus = m.steady(m.focus) || max || 1;
+    for (let q = 0; q < v.length; q++) v[q] = Math.max(-1, Math.min(1, (v[q] as number) / focus));
+    return {
+      kind: "heatmap",
+      sym: "psi",
+      label:
+        "Wave field ψ at this instant: one colour for crests, the other for troughs; press play to watch them stream to the focus",
+      ...plane,
+      v,
+      range: [-1, 1],
+      colormap: "wave-blue-gold",
+    } as Series;
+  }
+  const D = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const c = g.at(i, j);
+      const A = c.db === null ? null : m.steady(c.p);
+      D[j * nx + i] = A == null ? Number.NaN : m.steadyLag(A);
+    }
+  if (field === "temporal") {
+    let max = 0;
+    for (let q = 0; q < D.length; q++) {
+      v[q] = 3600 * (D[q] as number);
+      if (Number.isFinite(v[q])) max = Math.max(max, v[q] as number);
+    }
+    return {
+      kind: "heatmap",
+      sym: "Lam",
+      label: `Temporal drag of a clock held here, cycle average (s per hour, ${m.coupling === "linear" ? "linear coupling: zero on average" : "square-root coupling"}) · ${(3600 * m.steadyLag(m.steady(m.focus))).toPrecision(3)} s/h at the focus, up to ${max.toPrecision(3)} s/h beside an emitter (colour tops out at 1.5× the focus)`,
+      ...plane,
+      v,
+      range: [0, 1.5 * 3600 * m.steadyLag(m.steady(m.focus)) || max],
+      colormap: "field-temporal",
+    } as Series;
+  }
+  const step = Math.hypot(...[0, 1, 2].map((k) => g.at(1, 0).p[k] - g.at(0, 0).p[k]));
+  let max = 0;
+  for (let j = 1; j < ny - 1; j++)
+    for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i;
+      const dx = ((D[k + 1] as number) - (D[k - 1] as number)) / (2 * step);
+      const dy = ((D[k + nx] as number) - (D[k - nx] as number)) / (2 * step);
+      v[k] = C * C * Math.hypot(dx, dy);
+      if (Number.isFinite(v[k])) max = Math.max(max, v[k] as number);
+    }
+  for (let i = 0; i < nx; i++) v[i] = v[(ny - 1) * nx + i] = Number.NaN;
+  const sorted = Array.from(v)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const top = sorted[Math.floor(0.97 * (sorted.length - 1))] || max;
+  for (let j = 0; j < ny; j++) v[j * nx] = v[j * nx + nx - 1] = Number.NaN;
+  return {
+    kind: "heatmap",
+    label: `Gravity of the clock-rate field: the pull c²|∇D| a held object feels (m/s², assumed coupling) · up to ${max.toPrecision(3)} m/s² beside an emitter (colour tops out at the 97th percentile, ${top.toPrecision(3)} m/s²)`,
+    ...plane,
+    v,
+    range: [0, top],
+    colormap: "field-gravity",
+  } as Series;
 }
 
 function pulseCloud(id: string, title: string, topics: string[], geometry: number, timing: number): PlotDef {
@@ -921,7 +1036,7 @@ export const CALM_PARTS = [
 function calmProfile(part: string, index: number): PlotDef {
   return {
     id: `${part}-profile`,
-    title: "Time stasis chamber, part by part · held clocks at every radius",
+    title: "Held clocks at every radius, part by part",
     topics: ["time-stasis-chamber", "fill"],
     source: { file: "lab/calm-chamber.js", lines: [42, 62] },
     calls:
@@ -1171,7 +1286,7 @@ const TRAIL = { body: "#e2c48c", magnet: "#67bbec" };
 export const defs: PlotDef[] = [
   {
     id: "l15-chamber-scene",
-    title: "1 · New base Time Chamber · charged sphere pairs breathing in sync",
+    title: "The base chamber breathing: trails, springs and breath rings",
     topics: ["breathing-chamber", "temporal-charge"],
     source: { file: "lab/model.js", lines: [43, 70] },
     calls:
@@ -1288,14 +1403,14 @@ export const defs: PlotDef[] = [
   ),
   icosaScene(
     "l15-hyper-scene",
-    "2 · Hyper Time Cube · 12 chambers on an icosahedron",
+    "The Hyper Time Cube sliding in step",
     ["hyper-time-cube", "temporal-charge"],
     HYPER,
     HYPER_TEXT,
   ),
   icosaMap(
     "l15-hyper-lag-map",
-    "2 · Hyper Time Cube · the field of the moving masses",
+    "The Hyper Time Cube: field of the moving masses",
     ["hyper-time-cube", "temporal-charge"],
     HYPER,
     HYPER_TEXT,
@@ -1441,16 +1556,10 @@ export const defs: PlotDef[] = [
     0,
     0,
   ),
-  sustained(
-    "l15-laser-beam",
-    "4 · Temporal Laser · 48 emitters on a hemispherical dish",
-    ["temporal-laser"],
-    4,
-    0,
-  ),
+  sustained("l15-laser-beam", "The Temporal Laser's steady beam along its axis", ["temporal-laser"], 4, 0),
   crossSection(
     "l15-laser-cross-section",
-    "4 · Temporal Laser · cross-section through the focus",
+    "The Temporal Laser's steady beam across the focus",
     ["temporal-laser"],
     4,
     0,
@@ -1458,14 +1567,14 @@ export const defs: PlotDef[] = [
   pulseCloud("l12-beam-pulse", "Pulse in motion", ["temporal-laser"], 0, 0),
   pulseCloud(
     "l15-emitter-pulse",
-    "3 · Temporal Emitter · the Hyper Time Cube breathing",
+    "One emitter's burst in 3D, at five clocks",
     ["hyper-time-cube", "temporal-charge"],
     3,
     1,
   ),
   {
     id: "l12-pulse-trace",
-    title: "Chamber beam clock-rate trace · one pulse at five clocks",
+    title: "One pulse at five clocks",
     topics: ["temporal-laser"],
     source: { file: "lab/emitted-pulse.js", lines: [52, 149] },
     calls: `m = ${BEAM_CALL}; m.lag(m.at(probe.p).sample(t)) at 256·detail + 1 times over the period; accumulated = m.at(probe.p).integral(t) + emittedPulse.timeline(m.period, 1536, m.probes) of m.nonlinearLag(…).read(i, t).lag`,
@@ -1530,7 +1639,7 @@ export const defs: PlotDef[] = [
   },
   {
     id: "l13-crystal-map",
-    title: "13 · Temporal crystal",
+    title: "The crystal's wave map and core clock",
     topics: ["temporal-crystal"],
     source: { file: "lab/temporal-crystal.js", lines: [56, 120] },
     calls: `temporalCrystal.solve(temporalCrystal.build(${L13_ARGS}.field(p); crystalMap({run, crystal}).axial.at(i, j).db; beam.steadyLag(|field(probe)|); temporalCrystal.braggSpacing(pattern, c/frequency)`,
@@ -2000,7 +2109,7 @@ export const defs: PlotDef[] = [
   },
   {
     id: "kit-reflector",
-    title: "Temporal Reflector · One sheet of chambers: a mirror",
+    title: "A 13 × 13 sheet of chambers as a mirror",
     topics: ["temporal-reflector"],
     source: { file: "lab/toolkit.js", lines: [232, 257] },
     calls:

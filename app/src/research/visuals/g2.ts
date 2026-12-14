@@ -81,11 +81,15 @@ const HIS = {
   clock: "#c7d7e6", // the empty centre
 };
 
-const box = (label: string, unit: string, half: number) => ({
-  x: { label: `x (${label})`, unit, range: [-half, half] as [number, number] },
-  y: { label: `y (${label})`, unit, range: [-half, half] as [number, number] },
-  z: { label: `z (${label})`, unit, range: [-half, half] as [number, number] },
-});
+// When the label is the unit itself, the unit is shown once ("x [m]", not "x (m) [m]").
+const box = (label: string, unit: string, half: number) => {
+  const name = (axis: string) => (label === unit ? axis : `${axis} (${label})`);
+  return {
+    x: { label: name("x"), unit, range: [-half, half] as [number, number] },
+    y: { label: name("y"), unit, range: [-half, half] as [number, number] },
+    z: { label: name("z"), unit, range: [-half, half] as [number, number] },
+  };
+};
 
 // --- Level 7 ---------------------------------------------------------------------------------------
 // The explainer's Level 7 numbers come from assets/sim/orbital-levels.js, whose model is private to its

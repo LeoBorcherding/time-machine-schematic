@@ -12,7 +12,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { shortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { PART_EXTRA } from "@/machine/parts";
 import { legacyPlot } from "@/research/core";
+import { figureOf } from "@/research/engineering";
 import { groups, plotDefById, symbolColors } from "@/research/registry";
 import { useSettings } from "@/stores/settings";
 import type { PlotSpec } from "../contract";
@@ -289,12 +291,15 @@ export function PlotWorkspace({
   const comparing = pinned.length >= 2;
   const layout: CompareLayout = search.layout ?? "side";
 
-  // Nothing in the URL: jump back in where you left off, else the first plot of the library.
-  const fallback = recentPlots().find((k) => byKey.has(k)) ?? entries[0]?.key;
+  // Nothing in the URL: jump back in where you left off, else the start of the build (step 1's first plot).
+  const start = Object.values(PART_EXTRA)[0]?.plots[0]?.id;
+  const fallback =
+    recentPlots().find((k) => byKey.has(k)) ?? (start && byKey.has(start) ? start : entries[0]?.key);
   const requested = search.id && find(search.id) ? search.id : undefined;
   const focusedKey =
     comparing && (!requested || !pinned.includes(requested)) ? pinned[0] : (requested ?? fallback);
   const focused = find(focusedKey);
+  const figure = focused?.kind === "research" ? figureOf(focused.key) : undefined;
   const unknown = search.id && !find(search.id) ? search.id : undefined;
 
   useEffect(() => {
@@ -595,10 +600,8 @@ export function PlotWorkspace({
           agent={agent}
           q={q}
           group={search.g}
-          by={search.by ?? "topic"}
-          onBy={(by) =>
-            setSearch({ by: by === "page" ? "page" : undefined, g: undefined }, { replace: true })
-          }
+          by={search.by ?? "part"}
+          onBy={(by) => setSearch({ by: by === "part" ? undefined : by, g: undefined }, { replace: true })}
           onQuery={setQ}
           onGroup={(g) => setSearch({ g }, { replace: true })}
           selected={focusedKey}
@@ -724,6 +727,23 @@ export function PlotWorkspace({
             onClick={toggleInspector}
           />
         </div>
+        {figure && !comparing && !formula && (
+          <div
+            className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-line px-3 py-1.5"
+            data-figure-views
+          >
+            <span className="shrink-0 text-xs text-ink-muted">{figure.title}:</span>
+            <SegmentedControl
+              size="sm"
+              aria-label={`Views of ${figure.title}`}
+              value={focused?.key ?? ""}
+              onValueChange={(v) => open(v)}
+              options={figure.views
+                .filter((v) => byKey.has(v.id))
+                .map((v) => ({ value: v.id, label: v.label }))}
+            />
+          </div>
+        )}
         {formula && !comparing && (
           <FormulaBar
             draft={formula}
